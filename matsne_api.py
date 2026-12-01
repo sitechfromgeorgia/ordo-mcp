@@ -2425,7 +2425,8 @@ class MatsneAPI:
             info["consolidation_note"] = (
                 "text taken from matsne's linked API because the view page was unavailable: for a law "
                 "or code this is the current consolidated text, but for a SUBORDINATE act (order, "
-                "resolution) the linked API returns the ORIGINAL text - check matsne_list_versions "
+                "resolution) the linked API returns the ORIGINAL text unless the server is signed in "
+                "with a subscription (see `authenticated`) - check matsne_list_versions "
                 "(`paywalled`, amendments) before relying on it")
         else:
             return {**info, "error": err}, []

@@ -728,12 +728,17 @@ Verified 2026-12-01 (matsne help page `/ka/node/206` + live pages); the earlier 
   with only a notice in the page — e.g. MoF Order №996 (1167887): 402 amending acts, anonymous text = 2011.
   The wrapper flags this (`paywalled`) instead of passing the original off as current; nothing bypasses it
 - **With the user's own account** (`MATSNE_USERNAME` / `MATSNE_PASSWORD`): the server signs in and reads what
-  that subscription covers. NOT verified live (no account was available to the developer agent): the signed-in
-  page layout, and whether `linked/` returns consolidated text when signed in — the offline fixtures for the
-  signed-in pages are synthetic; `python matsne_api.py --auth-check` is the live check, run by the account owner
+  that subscription covers. Confirmed 2026-12-01 in a browser session the account owner signed in to (doc
+  4578118 and 1167887): every page has `<body class="… logged-in …">`; `/ka/user` shows no login form; the
+  current page is the latest publication (notice block = "კონსოლიდირებული ვერსია (საბოლოო)", tree URL
+  `/tree/{id}/31`, PDF `/download/{id}/31/ge/pdf`); `?publication=30` and `=0` serve exactly that version
+  (notice "ყურადღება! ვერსია … არ წარმოადგენს დოკუმენტის ბოლო რედაქციას"); `linked/{id}/document` returns the
+  CONSOLIDATED text; laws look the same as signed out. Still unverified: the wrapper's own form POST end to end
+  (`python matsne_api.py --auth-check`, run by the account owner), the page a wrong password gets, and the
+  notice for an account without a right to the act — those offline fixtures are synthetic
 - Accounts are personal: each user configures their own; do not ship or share one account
-- **Access Denied documents** (e.g. 6382847, 6427001) answer the generic denial page on every endpoint; `suggest`
-  still lists them. Whether an account opens them is unknown — keep them in results with metadata only
+- **Access Denied documents** (e.g. 6382847, 6427001) answer the generic denial page on every endpoint, also for
+  a signed-in subscriber; `suggest` still lists them — keep them in results with metadata only
 
 ## Reference
 

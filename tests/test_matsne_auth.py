@@ -11,11 +11,14 @@ Fixtures (tests/fixtures/matsne/):
     "დოკუმენტის კონსოლიდირებული ვარიანტის ნახვა ფასიანია".
   * login_form.html     - REAL signed-out /ka/user page (Drupal login form), scripts removed.
   * login_bad_credentials.html, login_success.html - SYNTHETIC: the real login page plus Drupal's
-    standard error box / with the form replaced and <body class="… logged-in …">.  No real
-    account was used to build these; the signed-in layout is an assumption checked live by
-    `python matsne_api.py --auth-check`.
+    standard error box / with the form replaced and <body class="… logged-in …">.
   * the signed-in (consolidated) views of doc 4578118 are derived from sub_paywalled.html in
-    `consolidated()` below - also synthetic.
+    `consolidated()` below - also synthetic (the added article text is invented).
+  The markers these synthetic pages rely on were confirmed on 2026-12-01 in a browser session the
+  account owner signed in to: <body class="… logged-in …"> on every page, /ka/user without the login
+  form, the notice block reading "კონსოლიდირებული ვერსია (საბოლოო)", the requested publication marked
+  active, tree URL …/tree/{id}/{publication}.  Not captured: the page Drupal answers a WRONG password
+  with, and the notice shown to an account that has no right to an act.
 """
 
 import json
@@ -57,6 +60,12 @@ def consolidated(pub: int) -> str:
     the paid-access notice, <body class="logged-in">, the version marked active, extra text in art. 2."""
     h = PAYWALLED.replace("not-logged-in", "logged-in", 1)
     h = re.sub(r'<div class="alert alert-info">.*?</div>', '', h, count=1, flags=re.S)
+    # the hint texts below are matsne's real ones for a signed-in visitor (seen 2026-12-01)
+    hint = "კონსოლიდირებული ვერსია (საბოლოო)" if pub == 31 else (
+        "ყურადღება! ვერსია, რომელსაც ამჟამად ეცნობით, არ წარმოადგენს დოკუმენტის ბოლო რედაქციას. დოკუმენტის ბოლო "
+        "რედაქციის გასაცნობად აირჩიეთ შესაბამისი კონსოლიდირებული ვერსია. კონსოლიდირებული ვერსია (01/10/2026 - 02/11/2026)")
+    h, n = re.subn(r'პირველადი სახე \([^)]*\)', hint, h, count=1)
+    assert n == 1
     h = h.replace('class="active list-group-item">', 'class=" list-group-item">')
     h, n = re.subn(r'(publication=%d"\s*class=")( list-group-item">)' % pub, r'\1active\2', h)
     assert n == 1 and MARK in h

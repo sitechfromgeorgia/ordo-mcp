@@ -187,9 +187,12 @@ View pages carry everything needed for "which text applied when":
 - **`account_status(check=False)`** (tool `matsne_account_status`): `configured`, `authenticated`, `state`
   (`anonymous` | `ok` | `failed` | `expired`), `error_code`, `error`, `logged_in_at`.
 - **Live check:** the user sets the two variables in their own terminal and runs `python matsne_api.py
-  --auth-check [doc_id]` - it prints states and counts only. The signed-in page layout (and the notice shown to an
-  account without a right to the act) could not be captured without an account: the offline fixtures for those are
-  synthetic.
+  --auth-check [doc_id]` - it prints states and counts only.
+- **Signed-in pages** (confirmed 2026-12-01 in the account owner's browser session): `<body class="… logged-in …">`;
+  `/ka/user` without the login form; the current page of a paid act = its latest publication with the notice block
+  "კონსოლიდირებული ვერსია (საბოლოო)"; `?publication=N` serves exactly N (older ones with "ყურადღება! ვერსია … არ
+  წარმოადგენს დოკუმენტის ბოლო რედაქციას"); `linked/{id}/document` returns the consolidated text. Not captured: the
+  page for a wrong password and the notice for an account without a right to the act (synthetic fixtures).
 
 ## Tree, back references, comments, linked
 
@@ -217,8 +220,8 @@ View pages carry everything needed for "which text applied when":
   blocked; direct `/ka/search?text=` URLs are blocked. The JSON endpoints (suggest, search with `is-ajax=1`, tree,
   backReferences, comment read, linked, annotation search) work reliably. No explicit rate limit was observed.
 - A few documents (e.g. 6382847, 6427001) answer the generic Access Denied page on every endpoint — only their
-  metadata / suggest rows exist. Whether a signed-in account can open them is unverified (the page is the same one
-  the firewall sends). This is unrelated to the paid consolidated versions above, which answer HTTP 200.
+  metadata / suggest rows exist; a signed-in subscriber gets the same page (checked 2026-12-01). This is unrelated
+  to the paid consolidated versions above, which answer HTTP 200.
 - Pre-2010 publications: unquoted attributes, numeric entities, U+FFFD indent junk, no anchors (parsed; a U+FFFD
   inside text = source corruption). Word conditional comments are stripped.
 - Pitfalls: `DocumentPart` object-or-array; titles can contain `<b>` (keyword highlight) — strip HTML; the homepage
