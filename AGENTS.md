@@ -157,7 +157,10 @@ to the Claude Desktop entry, or `"environment": {…}` to the opencode entry. Ne
 repo, a test, a log or a chat message; an agent must not type or ask for the password.
 
 The owner's opencode runs a separate clone (`C:\Users\Louie\ordo-mcp`), not this working directory:
-after pushing `master`, run `git pull` there or opencode keeps serving the old tool set.
+after pushing `master`, run `git pull` there or opencode keeps serving the old tool set. Restarting the OpenCode
+window is NOT enough: the MCP servers are children of the background service `opencode-cli.exe serve --service`,
+which survives the window (seen 2026-12-01: ordo still ran the 12:24 code after a 13:21 window restart). Check with
+`Get-CimInstance Win32_Process | ? CommandLine -match mcp_server` and stop that service (or reboot / sign out) to load new code.
 
 ## Architecture
 
