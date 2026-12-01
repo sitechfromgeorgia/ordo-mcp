@@ -40,6 +40,8 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from typing import ClassVar, Optional
 
+import matsne_reconstruct as _recon
+
 _SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 _UNSUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
 # Article heading: "მუხლი 361. …", "მუხლი 1507¹. …", English "Article 361 – …"
@@ -154,7 +156,9 @@ PAYWALL_NOTE = (
     "matsne served the ORIGINAL (first-published) text of this act, NOT its consolidated version: the "
     "consolidated versions of subordinate normative acts (orders, resolutions) are a paid matsne "
     "service. The amending acts listed for this document are NOT applied to this text - never present "
-    "it as the wording in force. Call matsne_law_changes to get the amending acts and their text. ")
+    "it as the wording in force. For ONE article, matsne_reconstruct_article gives its current wording "
+    "cheaply without a subscription (UNOFFICIAL, rebuilt from the free amending acts, with a confidence "
+    "level); matsne_law_changes lists the amending acts and their text. ")
 # ── saved session (`python matsne_api.py --login`) ─────────────────────────
 # The user signs in ONCE in their own terminal; only the session cookie is saved, in a per-user file
 # OUTSIDE the repo.  The password is never stored.  The file is a credential while the session lives.
@@ -3349,7 +3353,11 @@ class MatsneAPI:
                                    f"({from_v['date']}) and version {to_v['publication']} ({to_v['date']}). "
                                    f"matsne does not serve the consolidated text of this act to this session, "
                                    f"so the changes are given as the amending acts' own text (newest "
-                                   f"{len(shown)} included); read an omitted one with matsne_get_document."))
+                                   f"{len(shown)} included); read an omitted one with matsne_get_document. "
+                                   f"For the current wording of ONE article call matsne_reconstruct_article "
+                                   f"(article, doc_id={doc_id}): it applies these acts to the original text for "
+                                   f"you - unofficial, with a confidence level - instead of reading them all."),
+                          reconstruct_tool="matsne_reconstruct_article")
             return result
 
         if access.get("paywalled"):
@@ -3419,6 +3427,235 @@ class MatsneAPI:
         if total > len(details):
             result["note"] = ("articles_omitted > 0: repeat with article='<key>' (or a larger max_articles) "
                               "for the remaining keys listed in added / removed / modified")
+        return result
+
+    # ── unofficial article reconstruction (paywalled subordinate acts) ───────
+    RECON_DIR_NAME = "amendment_index"
+    RECON_MAX_FETCH = 20       # amending acts fetched per call by default
+    RECON_MAX_FETCH_CAP = 60   # hard cap per call (about a minute at the site's pace)
+    _RECON_MEM: ClassVar[dict] = {}   # doc_id -> {"data": stored texts, "parsed": {act_id: parsed}}
+
+    def _recon_store(self) -> "_recon.IndexStore":
+        return _recon.IndexStore(os.path.join(state_dir(), self.RECON_DIR_NAME))
+
+    def amendment_index(self, doc_id: int, cur_html: Optional[str] = None,
+                        max_fetch: int = RECON_MAX_FETCH) -> dict:
+        """
+        Parsed instructions of every amending act of a document, built incrementally.
+
+        The amending acts' plain text is kept in process AND in the per-user state directory
+        (`state_dir()/amendment_index/<doc_id>.json.gz`, never inside the repo), so each act is
+        fetched once; a later call fetches only the acts added since (matsne's list of amending
+        acts on the current page is the key).  At most `max_fetch` acts are fetched per call,
+        oldest first, sequentially at the normal rate limit - a big act needs several calls.
+
+        Returns {"doc_id", "target", "acts": [parsed act, chronological] (only complete when
+        complete=true), "acts_total", "acts_indexed", "fetched_this_call", "complete",
+        "fetch_errors"?, "store_error"?} or {"error"}.
+        """
+        if isinstance(max_fetch, bool) or not isinstance(max_fetch, int) or max_fetch < 0:
+            return {"error": "max_fetch must be an integer >= 0"}
+        max_fetch = min(max_fetch, self.RECON_MAX_FETCH_CAP)
+        if cur_html is None:
+            cur_html = self.get_document_html(doc_id)
+        err = self._html_error(cur_html)
+        if err:
+            return {"doc_id": doc_id, "error": err}
+        meta = self.parse_document_meta(cur_html, doc_id)
+        target = {"doc_id": doc_id, "number": meta.number, "title": meta.title}
+        listed = sorted((a for a in self._parse_amendments(cur_html) if a.get("amending_doc_id")),
+                        key=lambda a: (a.get("publication") is None, a.get("publication") or 0))
+        mem = self._RECON_MEM.get(doc_id)
+        store = self._recon_store()
+        if mem is None:
+            mem = {"data": store.load(doc_id), "parsed": {}}
+            self._RECON_MEM[doc_id] = mem
+        data = mem["data"]
+        if data.get("parser_version") != _recon.PARSER_VERSION:
+            mem["parsed"] = {}
+            data["parser_version"] = _recon.PARSER_VERSION
+        stored = data.setdefault("acts", {})
+        missing = [a for a in listed if str(a["amending_doc_id"]) not in stored]
+        fetched, errors, dirty = 0, [], False
+        for a in missing:
+            if fetched >= max_fetch or len(errors) >= 3:
+                break
+            fetched += 1
+            html = self.get_document_html(a["amending_doc_id"])
+            aerr = self._html_error(html)
+            if aerr:
+                errors.append({"amending_doc_id": a["amending_doc_id"], "number": a.get("number"), "error": aerr})
+                continue
+            stored[str(a["amending_doc_id"])] = {
+                "meta": {"amending_doc_id": a["amending_doc_id"], "number": a.get("number", ""),
+                         "date": a.get("date_received", ""), "date_published": a.get("date_published", ""),
+                         "publication": a.get("publication"), "title": a.get("title", ""), "url": a.get("url", "")},
+                "text": self._maindoc_text(html)}
+            dirty = True
+        data["amending_acts_total"] = len(listed)
+        out = {"doc_id": doc_id, "target": target, "acts_total": len(listed),
+               "acts_indexed": sum(1 for a in listed if str(a["amending_doc_id"]) in stored),
+               "fetched_this_call": fetched}
+        if dirty:
+            store_error = store.save(doc_id, data)
+            if store_error:
+                out["store_error"] = f"index not saved to disk ({store_error}); kept in memory only"
+        if errors:
+            out["fetch_errors"] = errors
+        out["complete"] = out["acts_indexed"] == len(listed)
+        acts = []
+        for a in listed:
+            key = str(a["amending_doc_id"])
+            if key not in stored:
+                continue
+            if key not in mem["parsed"]:
+                rec = stored[key]
+                mem["parsed"][key] = _recon.parse_amending_act(rec["text"], rec["meta"], target)
+            acts.append(mem["parsed"][key])
+        out["acts"] = acts
+        return out
+
+    def reconstruct_article(self, article: str, doc_id: int = 0, law: str = "",
+                            part: Optional[int | str] = None, max_fetch: int = RECON_MAX_FETCH,
+                            max_chars: int = 6000) -> dict:
+        """
+        Current wording of ONE article of an act whose consolidated text this session cannot read.
+
+        For a paywalled subordinate act (order, resolution) it returns the ORIGINAL article, every
+        instruction of the (free) amending acts that touches it - verbatim, chronological - and an
+        UNOFFICIAL `reconstructed_text` built by applying only the instructions that can be applied
+        unambiguously, with a per-instruction `status` and an overall `confidence`
+        (high = every relevant instruction applied).  When matsne serves the consolidated text to
+        this session (laws and codes; a signed-in subscriber) it simply returns that real article
+        (mode "consolidated").
+
+        A large act is indexed over several calls (`complete`, `acts_indexed`, `acts_total`); the
+        index is cached on disk, so every later call is quick and fetches only new amending acts.
+        """
+        key = self._article_key(article)
+        if not key:
+            return {"error": f"Unrecognized article number '{article}'"}
+        want = None
+        if part is not None and str(part).strip() != "":
+            want = self._part_key(part)
+            if want is None:
+                return {"error": f"Invalid part '{part}': use a positive number such as 2, '2¹' or '2^1'"}
+        part_key = f"{want[0]}^{want[1]}" if want and want[1] else (str(want[0]) if want else None)
+        for name, val in (("max_fetch", max_fetch), ("max_chars", max_chars)):
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                return {"error": f"{name} must be an integer >= 0"}
+        extra = {}
+        if not doc_id:
+            resolved = self.resolve_law(law)
+            if "error" in resolved:
+                return resolved
+            doc_id = resolved["doc_id"]
+            extra["law_resolved_as"] = resolved.get("title") or str(doc_id)
+        cur_html = self.get_document_html(doc_id)
+        err = self._html_error(cur_html)
+        if err:
+            return {"doc_id": doc_id, "article": key, "error": err}
+        meta = self.parse_document_meta(cur_html, doc_id)
+        access = self._access_fields(cur_html)
+        _, primary, others = self._group_articles(self._split_articles(cur_html))
+        url = f"{self.BASE}/ka/document/view/{doc_id}"
+        base = {"doc_id": doc_id, "title": meta.title, "status": meta.status, "article": key, **extra,
+                "authenticated": access["authenticated"]}
+        if want:
+            base["part"] = f"{want[0]}{want[1].translate(_SUPERSCRIPT)}"
+
+        def part_of(text):
+            return self._extract_part(text, part) if (want and text) else None
+
+        if not access.get("paywalled"):
+            if key not in primary:
+                return {**base, "mode": "consolidated", "error": f"Article {key} not found in the current version"}
+            art = primary[key]
+            out = {**base, "mode": "consolidated", "reconstructed": False, "official_consolidated_text": True,
+                   "heading": art["label"], "text": art["text"],
+                   "amendment_notes": self._article_notes(art["text"]),
+                   "version": self._active_version(cur_html),
+                   "url": url + (f"#{art['anchor']}" if art.get("anchor") else ""),
+                   "note": ("matsne serves the CONSOLIDATED text of this act to this session (a law or code, or "
+                            "a signed-in subscriber), so this is matsne's own current wording - no reconstruction "
+                            "was needed. Cite it with matsne_get_article.")}
+            if want:
+                out["part_text"] = part_of(art["text"])
+            out.update(self._alternates_info(key, others[key]))
+            return out
+
+        idx = self.amendment_index(doc_id, cur_html=cur_html, max_fetch=max_fetch)
+        if "error" in idx:
+            return {**base, "mode": "reconstruction", "error": idx["error"]}
+        original = primary.get(key)
+        result = {**base, "mode": "reconstruction", "paywalled": True, "reconstructed": True, "unofficial": True,
+                  "warning": _recon.UNOFFICIAL_WARNING,
+                  "complete": idx["complete"], "acts_total": idx["acts_total"],
+                  "acts_indexed": idx["acts_indexed"], "fetched_this_call": idx["fetched_this_call"],
+                  "original_text": original["text"] if original else None,
+                  "original_url": url + (f"#{original['anchor']}" if original and original.get("anchor") else ""),
+                  "access_warning": access.get("access_warning", "")}
+        for k in ("fetch_errors", "store_error"):
+            if idx.get(k):
+                result[k] = idx[k]
+        if want and original:
+            result["original_part_text"] = part_of(original["text"])
+        if not idx["complete"]:
+            left = idx["acts_total"] - idx["acts_indexed"]
+            per = max(1, min(max_fetch or self.RECON_MAX_FETCH, self.RECON_MAX_FETCH_CAP))
+            result.update(
+                reconstructed_text=None, confidence="none", text_complete=False,
+                next_step=(f"INDEXING IN PROGRESS: {idx['acts_indexed']} of {idx['acts_total']} amending acts read "
+                           f"so far. Call matsne_reconstruct_article again with the same arguments to continue "
+                           f"(about {-(-left // per)} more call(s)); the work is saved, nothing is fetched twice. "
+                           f"Do NOT use original_text as the wording in force meanwhile."))
+            if idx["fetched_this_call"] == 0 and idx.get("fetch_errors"):
+                result["next_step"] += " The last attempts failed (fetch_errors): try again later."
+            return result
+        chapters = _recon.chapter_map(self._maindoc_text(cur_html))
+        rec = _recon.reconstruct(original["text"] if original else None, key, idx["acts"], chapters, part_key)
+        if original is None and not rec["instructions"]:
+            return {**result, "error": (f"Article {key} is not in the original text and no amending act adds it "
+                                        f"(or the instruction that adds it was not recognised - see "
+                                        f"matsne_law_changes)."), "reconstructed_text": None}
+        cap = max_chars or None
+        rows = []
+        for r in rec["instructions"]:
+            r = dict(r)
+            if cap and r.get("new_text") and len(r["new_text"]) > cap:
+                r["new_text"], r["new_text_truncated"] = self._cap(r["new_text"], cap)
+            rows.append(r)
+        future = sorted({d for f in rec["entry_into_force"] for d in _recon.clause_dates(f["text"])
+                         if d > self._georgia_today().isoformat()})
+        text = rec["reconstructed_text"]
+        result.update(
+            reconstructed_text=text, confidence=rec["confidence"], text_complete=rec["confidence"] == "high",
+            instructions=rows, instructions_relevant=len(rows), applied=rec["applied"],
+            not_applied=rec["not_applied"], unparsed=rec["unparsed"],
+            entry_into_force=rec["entry_into_force"], other_provisions=rec["other_provisions"][:10])
+        if want:
+            result["reconstructed_part_text"] = part_of(text) if text else None
+        if rec["unattributed_count"]:
+            result["unattributed_instructions"] = rec["unattributed_count"]
+            result["unattributed_sample"] = rec["unattributed_sample"]
+        if future:
+            result["future_dates_in_entry_into_force"] = future
+        notes = []
+        if rec["confidence"] != "high":
+            notes.append("reconstructed_text is INCOMPLETE or may be WRONG: "
+                         + (f"{rec['not_applied'] + rec['unparsed']} instruction(s) touching this article could not "
+                            f"be applied automatically (status not_applied / unparsed, with the reason) - read them "
+                            f"verbatim in `instructions` and tell the user. " if rec["not_applied"] + rec["unparsed"] else "")
+                         + (f"{rec['unattributed_count']} instruction(s) in the amending acts could not be tied to "
+                            f"any article and might touch this one (unattributed_sample). " if rec["unattributed_count"] else ""))
+        if future:
+            notes.append("An entry-into-force clause of an amending act that touches this article names a date after "
+                         "today (" + ", ".join(future) + "): that change may not be in force yet - read entry_into_force.")
+        if not rows:
+            notes.append("No amending act changes this article: the original wording appears to be the current one "
+                         "(still unofficial).")
+        if notes:
+            result["notes"] = notes
         return result
 
     def check_status(self, doc_id: int) -> dict:

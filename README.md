@@ -58,7 +58,7 @@ Please walk me through each step and check as we go.
 
 **Ordo** (ლათ. „წესრიგი“) არის **MCP (Model Context Protocol) სერვერი**, რომელიც AI ასისტენტს (Claude Desktop, VS Code, Cursor, Windsurf) აძლევს საშუალებას, ერთ სივრცეში მოძებნოს, წაიკითხოს და გადაამოწმოს ქართული სამართლის წყაროები: [matsne.gov.ge](https://matsne.gov.ge)-ის კანონმდებლობა რედაქციებით, საერთო სასამართლოების, უზენაესისა და საკონსტიტუციო სასამართლოს პრაქტიკა, ECHR (HUDOC), პარლამენტის კანონპროექტები, ადმინისტრაციული ორგანოები და მარეგულირებლები, სახელმწიფო აუდიტის სამსახური და პერსონალურ მონაცემთა დაცვის სამსახური, ანტიკორუფციული რეესტრები, საქპატენტი, საჯარო რეესტრები, სასამართლო შეტყობინებები და გადახდისუუნარობის საქმეები. ასევე — საპროცესო ვადებისა და სახელმწიფო ბაჟის გამოთვლა კანონის ცოცხალი ტექსტიდან და ციტატების გადამოწმება.
 
-**ინსტრუმენტების სრული სია** (146 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
+**ინსტრუმენტების სრული სია** (147 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
 
 - ყოველ სასამართლო/ორგანოს შედეგს აქვს `authority_level` (7 ECHR → 6 საკონსტიტუციო → 5 უზენაესის დიდი პალატა → 4 უზენაესი → 3 სააპელაციო → 2 პირველი ინსტანცია → 1 ადმინისტრაციული ორგანოები და რეესტრები).
 - **შეცდომა არ ნიშნავს „შედეგი არ არის“.** ინსტრუმენტები ცალკე აბრუნებენ `error`-ს; AI-მ უნდა თქვას, რა ვერ შესრულდა.
@@ -66,6 +66,7 @@ Please walk me through each step and check as we go.
 - პერსონალური მონაცემები (რეესტრები, სასამართლო შეტყობინებები, დეკლარაციები, შემოწირულობები): სახელის დამთხვევა არ არის პიროვნების იდენტიფიკაცია — მხოლოდ `id_confirmed` ჩანაწერი შეიძლება მიეწეროს პირს.
 - არ არის მოცემული CAPTCHA-თი დაცული ან ავტორიზაციის მომთხოვნი წყაროები (ერთადერთი გამონაკლისი — მომხმარებლის საკუთარი მაცნეს ანგარიში, იხ. ქვემოთ).
 - **„კანონი შეიცვალა — რა შეიცვალა?“** — `matsne_law_changes`: ერთი გამოძახებით აბრუნებს პერიოდში მიღებულ ცვლილების აქტებს, შეცვლილ მუხლებს, განსხვავებას და ახალ რედაქციას.
+- **ერთი მუხლის მიმდინარე რედაქცია გამოწერის გარეშე (არაოფიციალური)** — `matsne_reconstruct_article`: ფასიანი კანონქვემდებარე აქტისთვის აბრუნებს მუხლის პირველად ტექსტს, ამ მუხლის შემცვლელ ყველა დანაწესს ცვლილების აქტებიდან (სიტყვასიტყვით, ქრონოლოგიურად) და პროგრამულად აღდგენილ ტექსტს, რომელშიც მხოლოდ ცალსახად შესრულებადი ცვლილებებია ასახული (მუხლის / პუნქტის / ქვეპუნქტის ახალი რედაქცია, დამატება, ამოღება; სიტყვების შეცვლა, თუ სიტყვები ერთხელ გვხვდება). თითოეულ დანაწესს აქვს სტატუსი, მთელ შედეგს — სანდოობა (`high` მხოლოდ მაშინ, როცა ყველა დანაწესი აისახა). ამოქმედების ვადები ციტირდება, მაგრამ არ ფასდება; ოფიციალური კონსოლიდირებული ვერსია უპირატესია. დიდი აქტი (მაგ. 402 ცვლილება) რამდენიმე გამოძახებით ინდექსირდება და ინახება მომხმარებლის საქაღალდეში — მეორედ აღარ იტვირთება. შემოწმდა კანონებზე (სადაც სიმართლე ღიაა): `high`-ის 54-დან 52 ზუსტად დაემთხვა მაცნეს ტექსტს.
 - **მაცნეს ფასიანი გამოწერა (არასავალდებულო).** კანონებისა და კოდექსების კონსოლიდირებული ტექსტი ყველასთვის ღიაა. **კანონქვემდებარე აქტების** (ბრძანება, დადგენილება) კონსოლიდირებული ვერსია მაცნეზე ფასიანია: გამოწერის გარეშე მაცნე აბრუნებს აქტის **პირველად ტექსტს**, და Ordo ამას ნიშნავს (`paywalled: true` + გაფრთხილება), ხოლო ცვლილებებს ცვლილების აქტების ტექსტით აჩვენებს. თუ გაქვთ **საკუთარი** ფასიანი ანგარიში, **უმარტივესი გზა — შესვლის ფანჯარა**: როცა Ordo ფასიან აქტს წააწყდება, აგენტი შემოგთავაზებთ ფასიანი რეჟიმის ჩართვას; თანხმობის შემდეგ თქვენს ეკრანზე გაიხსნება matsne.gov.ge-ს პატარა შესვლის ფორმა (`matsne_login_window`). მომხმარებელს და პაროლს **ამ ფანჯარაში** შეიყვანთ — ჩატში არასდროს. წარმატების შემდეგ ფანჯარა 10 წამში თავად იხურება. თუ მონიშნავთ „დაიმახსოვრე პაროლი“, პაროლი შეინახება Windows Credential Manager-ში (Windows-ის დაშიფრული საცავი, მხოლოდ თქვენი მომხმარებლისთვის) და როცა მაცნე სესიას დახურავს, სერვერი თავად შევა ხელახლა — ფანჯრის გარეშე; `--logout` მას შლის. მონიშვნის გარეშე პაროლი არსად ინახება; ინახება მხოლოდ სესია მომხმარებლის საქაღალდეში (`%APPDATA%\ordo-mcp\matsne_session.json`, რეპოზიტორიის გარეთ) და სერვერი მას გადატვირთვის გარეშე იყენებს. ჯერ გამოდით matsne.gov.ge-დან ბრაუზერში. ეს ფაილი, სანამ სესია ცოცხალია, **პაროლის ტოლფასია** — არავის გაუზიაროთ. როცა მაცნე სესიას დახურავს, აგენტი ფანჯარას ხელახლა შემოგთავაზებთ. **ალტერნატივები:** (1) MCP კლიენტის კონფიგურაციაში `MATSNE_USERNAME` და `MATSNE_PASSWORD` (იხ. „Paid matsne account“ ქვემოთ) — სერვერი თავად შედის, მაგრამ პაროლი იმ ფაილში ღია ტექსტადაა, ამიტომ მაცნესთვის ცალკე პაროლი გამოიყენეთ; (2) ტერმინალში `uv --directory <Ordo-ს საქაღალდე> run python matsne_api.py --login` (გასვლა: `--logout`). პაროლი არასდროს იწერება ჩატში, ლოგში ან პასუხში. ანგარიში პერსონალურია: ყველა მომხმარებელი საკუთარს იყენებს.
 
 ინსტალაცია — იხ. „Install" ქვემოთ (`uv run mcp_server.py`; Claude Desktop-ის კონფიგურაცია იგივეა).
@@ -87,9 +88,9 @@ How the tools behave:
 - Deadlines and state fees are computed from the live text of the law (quoted, with a warning) and never come from stored numbers.
 - Person data: a name match is not an identity match. Registry-type tools tag hits `id_confirmed` or `name_only`, and every such result carries a personal-data warning.
 
-### Tools (146)
+### Tools (147)
 
-#### Legislation — matsne.gov.ge (20)
+#### Legislation — matsne.gov.ge (21)
 
 | Tool | Purpose |
 |---|---|
@@ -102,6 +103,7 @@ How the tools behave:
 | `matsne_list_versions` | All consolidated versions and the amending acts |
 | `matsne_compare_versions` | Article-level diff between two versions |
 | `matsne_law_changes` | "The act was amended — what changed?" in one call: amending acts in a period + per-article diff and new wording (or the amending acts' text when the consolidated version is paid) |
+| `matsne_reconstruct_article` | Current wording of ONE article of a paywalled subordinate act without a subscription: original text + every amending-act instruction touching it (verbatim) + an UNOFFICIAL reconstructed text with per-instruction status and a confidence level; a law returns its real consolidated article |
 | `matsne_account_status` | Whether the server is signed in with the user's own (paid) matsne account |
 | `matsne_login_window` | Opens a matsne.gov.ge sign-in form on the user's screen (paid mode without a terminal; the password is typed only there, only the session is saved) |
 | `matsne_check_status` | In force or not, expiry, latest amendments |
@@ -304,7 +306,7 @@ Sakpatenti's robots.txt disallows automated access to its search path. Ordo perf
 |---|---|
 | `person_find` | One call across registries, court notices, hearings and political donations. Name mode (first + last name) or number mode (11-digit personal number / 9-digit ID code). Name hits are `name_only` candidates with `candidate_identities`; number hits are `id_confirmed`. Lists `missing_sources` when a registry failed. Asset declarations and Sakpatenti are opt-in only |
 
-Total: 20 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 24 + 9 + 1 = 146.
+Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 24 + 9 + 1 = 147.
 
 #### Prompts (3)
 
@@ -354,7 +356,11 @@ For [opencode](https://opencode.ai), add this to `~/.config/opencode/opencode.js
 
 #### Paid matsne account (optional)
 
-Laws and codes are consolidated for everybody and need no account. matsne.gov.ge sells the **consolidated versions of subordinate acts** (ministerial orders, government resolutions): without an account it serves their *original* text, which Ordo flags (`paywalled: true`, `access_warning`) and for which `matsne_law_changes` returns the amending acts' own text. If you have **your own** paid matsne account:
+Laws and codes are consolidated for everybody and need no account. matsne.gov.ge sells the **consolidated versions of subordinate acts** (ministerial orders, government resolutions): without an account it serves their *original* text, which Ordo flags (`paywalled: true`, `access_warning`) and for which `matsne_law_changes` returns the amending acts' own text.
+
+**Without an account — one article, unofficially:** `matsne_reconstruct_article` takes the original article and applies the amending acts' instructions itself, but only those it can apply unambiguously (a whole article, numbered part or sub-point replaced, added or repealed; words replaced when they occur exactly once). Every instruction that touches the article is returned verbatim with a status (`applied`, `not_applied` + reason, `unparsed`), and `confidence` is `high` only when all of them were applied. Entry-into-force and transitional clauses are quoted, not evaluated, and the official consolidated version prevails. A large act is indexed over several calls (`complete: false`, `acts_indexed` / `acts_total`) and cached per user (`<state dir>/amendment_index/`), so each amending act is read once. Measured on laws, where the truth is public (4 codes, 182 changed articles): 52 of 54 `high` results matched matsne's consolidated text exactly (the 2 misses: typos matsne fixed silently, in no amending act); 100 of 122 `partial` and 0 of 6 `none` matched. Weak spots: renumbered articles, tables, Constitutional Court judgments, chapters named by words.
+
+If you have **your own** paid matsne account:
 
 **Easiest — the sign-in window** (no terminal, no password in any file): when a result is paywalled, the agent offers paid mode; once you agree it calls `matsne_login_window`, and a small matsne.gov.ge sign-in form opens on your screen. Type the username and password **into that window** — never into the chat; after a successful sign-in it closes itself in 10 s. Tick **Remember password** (Windows only) to keep the password in the Windows Credential Manager (encrypted by Windows for your user account, never in a file): the server then signs in again by itself whenever matsne ends the session, and the window opens prefilled; `--logout` deletes it. Without the tick it saves only the session (same file and rules as `--login` below), and the running server uses it right away. This needs the server to run on your own computer (Claude Desktop, opencode); on a remote server the tool returns the terminal command instead.
 
@@ -432,7 +438,7 @@ On Windows use a path such as `C:\\Users\\you\\ordo-mcp`. Restart Claude Desktop
 ### Development and tests
 
 ```sh
-# offline suite (no network): 381 tests + 7 smoke checks
+# offline suite (no network): 405 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py

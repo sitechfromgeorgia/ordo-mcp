@@ -7,6 +7,9 @@ tools/resources/prompts for AI agents that assist lawyers (the server is built f
 agents — keep tool descriptions self-explanatory and outputs citeable):
 
 - **`matsne_api.py`** — matsne.gov.ge legislation (საკანონმდებლო მაცნე)
+- **`matsne_reconstruct.py`** — unofficial "current wording of one article" for paywalled subordinate acts:
+  parses the free amending acts' instructions and applies the unambiguous ones (pure text, no HTTP;
+  `MatsneAPI.reconstruct_article` fetches)
 - **`court_api.py`** — court practice: `EcdCourtAPI` (ecd.court.ge common courts) +
   `SupremeCourtAPI` (supremecourt.ge cassation + Grand Chamber + hearing schedule); also the shared
   `_BaseAPI` core and the SSRF guard
@@ -51,7 +54,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 381 tests in 14 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 405 tests in 15 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -108,7 +111,9 @@ raises `UnicodeEncodeError` (e.g. `matsne_api.py`), run `$env:PYTHONIOENCODING="
 
 Offline test files: `test_parsers`, `test_matsne_search`, `test_matsne_text`, `test_matsne_auth` (20;
 login / paywall / `changes`), `test_parliament`,
-`test_research`, `test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (36; agencies +
+`test_research`, `test_matsne_reconstruct` (24; parser patterns, statuses / confidence, law ground
+truth, disk cache + incremental refresh, per-call cap, consolidated short-circuit, nothing written in the repo),
+`test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (36; agencies +
 regulators), `test_registries` (37), `test_person_search`, `test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
 argument must exist on the wrapper method it calls). `tests/_harness.py` is the tiny runner that
@@ -213,6 +218,26 @@ which survives the window (seen 2026-12-01: ordo still ran the 12:24 code after 
 - **`changes()`** (tool `matsne_law_changes`): versions picked by index or date (default previous → current);
   modes `article_diff` (key lists + per-article diff, new `text`, `amended_by`), `amending_acts_only` (paywalled:
   the amending acts' own text, which is free), `text_diff`, `no_change`, `no_versions`
+- **Unofficial article reconstruction** (`matsne_reconstruct.py`, tool `matsne_reconstruct_article`): for a
+  paywalled act, `reconstruct_article(article, doc_id|law, part)` returns the original article, every amending-act
+  instruction touching it (verbatim, chronological, `status` applied / not_applied + reason / unparsed) and
+  `reconstructed_text` from the unambiguous ones only (whole article / numbered part / sub-point replaced, added or
+  repealed - repeal = `(ამოღებულია - dd.mm.yyyy, №N)` keeping the old `;`/`.`; title, note; exact word replacement
+  when the words occur once in the unit). `confidence` high = all relevant applied and no unattributed instruction
+  in the act's history; else partial / none. Entry-into-force clauses are quoted (`future_dates_in_entry_into_force`)
+  but never evaluated. Not paywalled (law, subscriber) → `mode: "consolidated"`, the real article. Index:
+  `amendment_index()` keeps each amending act's PLAIN TEXT (parsed on load, `PARSER_VERSION`) in `_RECON_MEM` and in
+  `state_dir()/amendment_index/<doc>.json.gz`; missing acts (vs the current page's list) are fetched oldest first,
+  `max_fetch` per call (default 20, cap `RECON_MAX_FETCH_CAP` 60), `complete` / `acts_indexed` / `acts_total`.
+  Parser: amending act split into its own articles (quote-aware); the intro line is cut after the act citation
+  (`)`, `შეტანილ იქნეს ცვლილება და`, act words); a citation whose last `№N` differs from the target's, or a quoted
+  „… ცვლილების შეტანის …“ title, is another act (`other_act`); `N. 28-ე მუხლის:` / `ა) მე-5 პუნქტის:` lines are
+  context for the items below; `თავი` / `კარი` additions are split into per-article instructions. Measured on laws
+  (old publication + amending laws vs matsne's consolidated article, 4 codes, 182 changed articles): 52 of 54 `high` results matched matsne's consolidated text exactly (the 2 misses: typos matsne fixed silently, in no amending act); 100 of 122 `partial` and 0 of 6 `none` matched.
+  Main failure patterns: renumbering (an "added" article that already exists), tables, Constitutional Court judgments,
+  chapters named by words, editorial corrections. Article notes: a "შენიშვნა" is owned by the sub-point ("ამ
+  ქვეპუნქტ…", or ends with ';'), the part ("ეს ნაწილი…", or mid-article) or is the article's final note; a sub-point
+  appended last turns the previous last '.' into ';' (matsne convention)
 - `check_status` statuses: active / active_until (future expiry) / expired / unknown; `checked_on` =
   Georgia date. Publication feed: `published_on()`, `has_today()`, `today_documents()` use the
   PUBLICATION date and the Georgia date (UTC+4), not the signing date
@@ -515,7 +540,7 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **146 tools**, by prefix: 20 `matsne_*` (incl. `matsne_login_window`); 8 `court_*` (decisions, article, get, classifiers,
+- **147 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
   verify_act, notices_search, notice_types, hearings_search) + 2 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`
@@ -750,7 +775,8 @@ Verified 2026-12-01 (matsne help page `/ka/node/206` + live pages); the earlier 
 - **Paid (39 GEL/month per user, or 4 GEL per act):** consolidated versions of SUBORDINATE normative acts.
   Signed out, the view page AND `linked/{id}/document` return the ORIGINAL text for any publication, HTTP 200,
   with only a notice in the page — e.g. MoF Order №996 (1167887): 402 amending acts, anonymous text = 2011.
-  The wrapper flags this (`paywalled`) instead of passing the original off as current; nothing bypasses it
+  The wrapper flags this (`paywalled`) instead of passing the original off as current; nothing bypasses it.
+  Free alternative for ONE article: `matsne_reconstruct_article` (unofficial, from the free amending acts only)
 - **With the user's own account** (`--login` saved session, or `MATSNE_USERNAME` / `MATSNE_PASSWORD`): the server signs in and reads what
   that subscription covers. Confirmed 2026-12-01 in a browser session the account owner signed in to (doc
   4578118 and 1167887): every page has `<body class="… logged-in …">`; `/ka/user` shows no login form; the

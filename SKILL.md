@@ -14,7 +14,7 @@ description: >
 ## Overview
 
 Every module is a stdlib-only wrapper (except `pdf_text.py`, which needs `pypdfium2`) over sites that have no
-official API. `mcp_server.py` exposes them as **146 tools, 3 prompts and 6 resources**. Run it with
+official API. `mcp_server.py` exposes them as **147 tools, 3 prompts and 6 resources**. Run it with
 `uv run mcp_server.py`. Everything below was reverse-engineered; endpoints can change, so every wrapper
 returns `{"error": ...}` (never a silent empty result) when a page does not parse. **An `error` is never "no
 results".** Offline tests: `uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests`.
@@ -234,6 +234,51 @@ View pages carry everything needed for "which text applied when":
   წარმოადგენს დოკუმენტის ბოლო რედაქციას"); `linked/{id}/document` returns the consolidated text. Not captured: the
   page for a wrong password and the notice for an account without a right to the act (synthetic fixtures).
 
+## Unofficial article reconstruction (no subscription)
+
+`MatsneAPI.reconstruct_article(article, doc_id=0, law="", part=None, max_fetch=20, max_chars=6000)` (tool
+`matsne_reconstruct_article`; parser and applier in `matsne_reconstruct.py`, stdlib, no HTTP).
+
+- **Not paywalled** (laws, codes, a signed-in subscriber): `mode: "consolidated"`, matsne's real article - no
+  amending act is fetched.
+- **Paywalled:** `amendment_index(doc_id, max_fetch)` reads the amending acts listed on the current page, oldest
+  first, at most `max_fetch` per call (cap 60), sequentially at the normal rate limit; their plain text is kept in
+  memory and in `state_dir()/amendment_index/<doc_id>.json.gz` (outside the repo; parsed on load, so a parser change
+  never refetches). Until `complete` the result carries `acts_indexed` / `acts_total`, `next_step` and no text.
+  Doc 4578118 (31 acts): 2 calls, ~13 s, anonymous.
+- **Result:** `original_text`, `instructions` (every instruction touching the article, chronological: amending act
+  number / date / publication / url, `op` replace | add | delete | replace_words | delete_words | add_words |
+  replace_attached | unparsed, `unit`, `target`, verbatim `instruction`, `new_text`, `status` applied /
+  not_applied + `reason` / unparsed, `note`), `reconstructed_text` (+ `reconstructed_part_text`), `confidence`
+  (`high` = every relevant instruction applied and no instruction in the act's history left unattributed; `partial`;
+  `none`), `text_complete`, `entry_into_force` / `other_provisions` of the touching acts (quoted, not evaluated;
+  `future_dates_in_entry_into_force` lists dates after today), `unattributed_instructions` / `unattributed_sample`,
+  `warning` (UNOFFICIAL; the official consolidated version prevails), `notes`.
+- **Instruction patterns** (catalogued from the 31 amending acts of Resolution №257 / doc 4578118, 34 of the 402 of
+  Order №996 / doc 1167887 and 70 amending laws of four codes): `N. <target> ჩამოყალიბდეს შემდეგი რედაქციით:` + a
+  quoted block „…“. or „…“; (quotes nest; `,,` opens too; `”` closes too); `… დაემატოს შემდეგი შინაარსის <unit>:`,
+  optionally `<sibling>-ის შემდეგ|შემდგომ`; `… ამოღებულ იქნეს`; `… ჩამოყალიბდეს / დაემატოს თანდართული რედაქციით`
+  (attachment, not inline -> not_applied); targets `პირველი | მე-N | N-ე | N¹ მუხლი / პუნქტი / ნაწილი`, sub-points
+  „ა“, „ა.ბ“, „ჰ⁴“, ranges „ბ - დ“, „კ“ − „მ“; units `სათაური`, `შენიშვნა`, `თავი` / `კარი` (an added chapter is
+  split into its articles), `დანართი`, `მაგალითი`, `ცხრილი`. Context lines (`2. 36-ე მუხლის:`, `ა) მე-2 პუნქტის:`,
+  or the intro `… შეტანილ იქნეს ცვლილება და დადგენილების 50-ე მუხლის მე-2 პუნქტის:`) apply to the items below. The
+  intro line is cut after the act citation; another act's citation (last `№N` differs, or a quoted
+  „… ცვლილების შეტანის …“ title) makes its instructions `other_act` (never applied). Acts that are not amending
+  instruments (e.g. a Constitutional Court judgment in the list) are one `unparsed` entry, relevant when they
+  mention the article.
+- **Measured accuracy** (2026-12-01, laws, no account: Tax Code 1043717 from publication 228, Civil Code 31702 from
+  120, Labour Code 1155567 from 14, General Administrative Code 16270 from 30; every article whose text changed
+  since, rebuilt from the old article + the amending laws and compared with matsne's current consolidated article
+  after normalising footnotes, quotes, dashes, spaces and repeal markers; 9 articles excluded because matsne's text
+  holds a bracketed not-yet-in-force block): 52 of 54 `high` results matched matsne's consolidated text exactly (the 2 misses: typos matsne fixed silently, in no amending act); 100 of 122 `partial` and 0 of 6 `none` matched. Overall 152 of 182 exact.
+  By code: Tax Code 29 high / 29 exact (+2 partial); GAC 23 of 25 high exact; Civil Code and Labour Code are all
+  `partial` because one instruction in their history is unattributable (Civil Code: a chapter named in words,
+  "მესამე წიგნის … მეთერთმეტე თავი"; Labour Code: the 2020 overhaul re-structuring კარი / თავი with renumbering).
+  Failure patterns: renumbering (an "added" article that already exists, 26 instructions), tables (`ცხრილის …
+  გრაფა`), Constitutional Court judgments, editorial corrections matsne makes without an amending act, moved
+  entry-into-force dates. Subordinate acts cannot be checked without an account; their instructions use the same
+  formulas (doc 4578118: every instruction classified; articles 14, 50, 67² `high`).
+
 ## Tree, back references, comments, linked
 
 - **Tree:** `get_tree(doc_id, publication=None)` = the CURRENT publication (0 = original, not for every document).
@@ -278,7 +323,7 @@ View pages carry everything needed for "which text applied when":
 
 `matsne_suggest`, `matsne_search`, `matsne_get_document`, `matsne_get_article`, `matsne_list_articles`,
 `matsne_get_articles`, `matsne_list_versions`, `matsne_compare_versions`, `matsne_law_changes`,
-`matsne_account_status`, `matsne_check_status`, `matsne_get_tree`,
+`matsne_reconstruct_article`, `matsne_account_status`, `matsne_check_status`, `matsne_get_tree`,
 `matsne_get_back_references`, `matsne_get_comments`, `matsne_get_linked`, `matsne_search_by_keyword`,
 `matsne_has_today`, `matsne_today_documents`, `matsne_published`. Resources: `matsne://document/{doc_id}`
 (first 20,000 chars, no tree/comments/back-references), `matsne://today`.
@@ -692,7 +737,7 @@ MCP tools: `pdf_get_text`, `pdf_search`.
 
 # MCP server (`mcp_server.py`)
 
-**146 tools** (20 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 23 registry, 4 companyinfo,
+**147 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 23 registry, 4 companyinfo,
 5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find),
 **3 prompts** (`legal_memo`, `case_analysis`, `law_change_review`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
 `supreme://case/{case_id}/{palata}`, `constitutional://act/{legal_id}`, `echr://case/{itemid}`). Server instructions and `_RULES` tell agents: sources with URLs; apply the law as of the facts; check status; weigh by
