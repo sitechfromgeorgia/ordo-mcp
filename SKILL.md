@@ -276,8 +276,27 @@ View pages carry everything needed for "which text applied when":
   "მესამე წიგნის … მეთერთმეტე თავი"; Labour Code: the 2020 overhaul re-structuring კარი / თავი with renumbering).
   Failure patterns: renumbering (an "added" article that already exists, 26 instructions), tables (`ცხრილის …
   გრაფა`), Constitutional Court judgments, editorial corrections matsne makes without an amending act, moved
-  entry-into-force dates. Subordinate acts cannot be checked without an account; their instructions use the same
-  formulas (doc 4578118: every instruction classified; articles 14, 50, 67² `high`).
+  entry-into-force dates.
+- **Checked against the PAID consolidated text** (2026-12-01, the account owner's own saved session; every article
+  of both acts, reconstructed anonymously from the original text + all amending acts; "cosmetic" = equal once
+  spaces and punctuation are ignored):
+  - Resolution №257 (doc 4578118, 31 acts, 75 articles): 74 `high` - 64 identical, 10 cosmetic (matsne writes
+    "მ ³", turns a closing '.' into ';'); 1 `partial`, correctly: two acts both add a part numbered "1¹" to art. 32.
+  - MoF Order №996 (doc 1167887, 402 acts, 231 articles): 205 `high` - 132 identical, 64 cosmetic, 1 not yet in
+    force (matsne shows both wordings), 8 that differ only where matsne itself fixed a typo or the source has junk
+    (art. 11¹, 18, 30¹ heading "მუხლის", 33³ layout, 75¹³, 79¹ "ა _ არაყი", 86¹) - no `high` article differs in
+    wording; 26 `partial` (5 of them match anyway), flagged with the instructions that could not be applied.
+  - Patterns this comparison added: a later act rewriting an earlier AMENDING act's item before it took effect
+    (№16/2021 over №331/2020 -> `as_amended_by`); ordinals in words ("მეორე პუნქტი"); "მუხლი 75⁷ ამოღებულ იქნეს";
+    a verb given once for a list ("1. 33-ე მუხლის შემდეგ დაემატოს:" / "ბ) … 33¹ და 33² მუხლები:"); "80². …" without
+    "მუხლი" for an announced article; list labels "2 ."; new text without its opening „ or opened by an ASCII ";
+    inner quotation marks never closed (a block ends at the next numbered instruction / the act's next article);
+    "შედეგი რედაქციით" typo; examples (მაგალითი N) and part / sub-point notes as their own units; a replaced
+    part keeps its examples but loses its notes; a new last part goes before the closing block of examples; forms
+    (დანართი) printed inside an article are skipped; the order's own articles 1-4 vs the approved instruction's
+    1-N (the plain-text splitter takes the instruction).
+  - Still `partial` on №996 (the result says why): examples' "შეფასება" sub-units, notes of notes, parts named in
+    an order the source does not follow, annex texts given only as attachments.
 
 ## Tree, back references, comments, linked
 

@@ -3587,7 +3587,14 @@ class MatsneAPI:
         idx = self.amendment_index(doc_id, cur_html=cur_html, max_fetch=max_fetch)
         if "error" in idx:
             return {**base, "mode": "reconstruction", "error": idx["error"]}
-        original = primary.get(key)
+        # the plain-text splitter finds every "მუხლი N." heading (the markup splitter misses some on Order
+        # №996) and, for an order that approves an instruction, takes the instruction's articles 1..N
+        plain = self._maindoc_text(cur_html)
+        text_of = _recon.article_map(_recon.split_articles_text(plain))
+        original = None
+        if key in text_of:
+            anchor = (primary.get(key) or {}).get("anchor", "")
+            original = {"text": text_of[key], "anchor": anchor}
         result = {**base, "mode": "reconstruction", "paywalled": True, "reconstructed": True, "unofficial": True,
                   "warning": _recon.UNOFFICIAL_WARNING,
                   "complete": idx["complete"], "acts_total": idx["acts_total"],
@@ -3612,7 +3619,7 @@ class MatsneAPI:
             if idx["fetched_this_call"] == 0 and idx.get("fetch_errors"):
                 result["next_step"] += " The last attempts failed (fetch_errors): try again later."
             return result
-        chapters = _recon.chapter_map(self._maindoc_text(cur_html))
+        chapters = _recon.chapter_map(plain)
         rec = _recon.reconstruct(original["text"] if original else None, key, idx["acts"], chapters, part_key)
         if original is None and not rec["instructions"]:
             return {**result, "error": (f"Article {key} is not in the original text and no amending act adds it "

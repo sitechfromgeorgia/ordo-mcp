@@ -54,7 +54,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 405 tests in 15 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 414 tests in 15 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -111,7 +111,7 @@ raises `UnicodeEncodeError` (e.g. `matsne_api.py`), run `$env:PYTHONIOENCODING="
 
 Offline test files: `test_parsers`, `test_matsne_search`, `test_matsne_text`, `test_matsne_auth` (20;
 login / paywall / `changes`), `test_parliament`,
-`test_research`, `test_matsne_reconstruct` (24; parser patterns, statuses / confidence, law ground
+`test_research`, `test_matsne_reconstruct` (33; parser patterns, statuses / confidence, law ground
 truth, disk cache + incremental refresh, per-call cap, consolidated short-circuit, nothing written in the repo),
 `test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (36; agencies +
 regulators), `test_registries` (37), `test_person_search`, `test_party_declarations`,
@@ -236,8 +236,14 @@ which survives the window (seen 2026-12-01: ordo still ran the 12:24 code after 
   (old publication + amending laws vs matsne's consolidated article, 4 codes, 182 changed articles): 52 of 54 `high` results matched matsne's consolidated text exactly (the 2 misses: typos matsne fixed silently, in no amending act); 100 of 122 `partial` and 0 of 6 `none` matched.
   Main failure patterns: renumbering (an "added" article that already exists), tables, Constitutional Court judgments,
   chapters named by words, editorial corrections. Article notes: a "შენიშვნა" is owned by the sub-point ("ამ
-  ქვეპუნქტ…", or ends with ';'), the part ("ეს ნაწილი…", or mid-article) or is the article's final note; a sub-point
-  appended last turns the previous last '.' into ';' (matsne convention)
+  ქვეპუნქტ…", or ends with ';'), the part ("ეს ნაწილი…", or mid-article) or is the article's final note; punctuation
+  is never invented. CHECKED AGAINST THE PAID consolidated text (owner's session, 2026-12-01): Resolution №257 - 74
+  `high`, all identical or cosmetic, 1 `partial` (correct); Order №996 (402 acts, 231 articles) - 205 `high` (132
+  identical, 64 cosmetic, 8 differ only by matsne's own typo fixes / source junk, 1 not yet in force), 26 `partial`.
+  Details and the patterns this added (amending act rewritten by a later act, word ordinals, examples, embedded
+  forms, unclosed quotes …) in SKILL.md. The original article comes from `split_articles_text` + `article_map`
+  (plain text; for an order the approved instruction's articles), not the markup splitter. Fixtures:
+  `tests/fixtures/matsne/reconstruct/` (free amending-act texts only - NEVER commit paid consolidated text)
 - `check_status` statuses: active / active_until (future expiry) / expired / unknown; `checked_on` =
   Georgia date. Publication feed: `published_on()`, `has_today()`, `today_documents()` use the
   PUBLICATION date and the Georgia date (UTC+4), not the signing date

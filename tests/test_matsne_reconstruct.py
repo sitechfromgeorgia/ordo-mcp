@@ -153,6 +153,84 @@ def test_ordinals_and_dates():
         ["2027-01-01", "2026-07-01"]
 
 
+# ── patterns found by comparing with the paid consolidated text of Order №996 ─────────────
+
+O996 = json.loads((FIX / "reconstruct" / "order996_acts.json").read_text(encoding="utf-8"))
+
+
+def p996(number: str) -> dict:
+    rec = next(v for v in O996["acts"].values() if v["meta"]["number"] == number)
+    return R.parse_amending_act(rec["text"], rec["meta"], O996["target"])
+
+
+def test_part_named_by_a_word_ordinal_is_not_a_whole_article():
+    ins = [i for i in p996("267")["instructions"] if i.get("articles") == ["95"]]
+    assert ins and ins[0]["unit"] == "paragraph" and ins[0]["parts"] == ["2"]   # "95-ე მუხლის მეორე პუნქტი"
+    art = "მუხლი 95. სათაური\n1. პირველი.\n2. მეორე."
+    bad = {**ins[0], "unit": "article", "parts": []}                            # the old misreading
+    assert R.apply_instruction(R.parse_article(art), bad, "95", {})[1] == "not_applied"
+
+
+def test_number_after_the_word_and_broken_spacing():
+    dels = [i for i in p996("302")["instructions"] if i["op"] == "delete" and i.get("articles") == ["75^7"]]
+    assert dels and dels[0]["unit"] == "article"                                # "მუხლი 75⁷ ამოღებულ იქნ ე ს."
+    adds = [i for i in p996("209")["instructions"] if i.get("articles") == ["80^1", "80^2"]]
+    assert adds and adds[0]["op"] == "add"                                      # "80¹ და 80² მ უხლ ებ ი", "2 ." labels
+    r = R.reconstruct(None, "80^2", [p996("209")])
+    assert r["confidence"] == "high" and r["reconstructed_text"].startswith("მუხლი 80².")  # "80². …" without "მუხლი"
+
+
+def test_verb_inherited_from_the_list_heading():
+    ins = p996("29")["instructions"]                     # "1. 33-ე მუხლის შემდეგ დაემატოს:" / "ბ) … 33¹ და 33² მუხლები:"
+    arts = [i for i in ins if i.get("unit") == "article"]
+    assert arts and arts[0]["op"] == "add" and arts[0]["articles"] == ["33^1", "33^2"]
+    assert arts[0]["after"] == {"unit": "article", "label": "33"}
+    assert any(i["unit"] == "annex" for i in ins)       # "ა) დანართი №II-04¹ თანდართული რედაქციით"
+    assert not any(i["op"] == "unparsed" for i in ins)
+
+
+def test_later_act_rewriting_an_earlier_amending_act_wins():
+    r = R.reconstruct(None, "11^2", [p996("331"), p996("16")])  # №16 (2021) re-wrote item 1 of №331 (2020)
+    (row,) = r["instructions"]
+    assert row["status"] == "applied" and row["as_amended_by"]["number"] == "16"
+    t331 = next(i["new_text"] for i in p996("331")["instructions"] if "11^2" in i.get("articles", []))
+    assert any(l not in t331 for l in r["reconstructed_text"].split("\n"))     # the wording is №16's
+
+
+def test_new_text_without_opening_quotation_mark():
+    ins = next(i for i in p996("115")["instructions"] if i.get("articles") == ["1"] and i.get("parts") == ["3"])
+    assert ins["new_text"].startswith("3. ამ მუხლის") and ins.get("quote_repaired")
+
+
+def test_plain_text_splitter_takes_the_approved_instruction():
+    text = ("მუხლი 1. დამტკიცდეს ინსტრუქცია\nმუხლი 2. ბრძანება ამოქმედდეს\n"
+            "მუხლი 1. ინსტრუქციის მიზანი\n1. ტექსტი.\nმუხლი 2 ტერმინები\n1. ტერმინი.")    # SYNTHETIC
+    m = R.article_map(R.split_articles_text(text))
+    assert m["1"].startswith("მუხლი 1. ინსტრუქციის") and m["2"].startswith("მუხლი 2 ტერმინები")
+
+
+def test_examples_and_notes_in_an_article():  # SYNTHETIC article in the observed layout
+    art = ("მუხლი 9. წესი\n1. ზოგადი.\n2. ვადა.\nმაგალითი 1. პირველი მაგალითი.\nმაგალითი 2. მეორე მაგალითი.\n"
+           "შენიშვნა: ამ მუხლის მოქმედება.")
+    acts = [_act("1. მე-9 მუხლის მე-2 მაგალითი ჩამოყალიბდეს შემდეგი რედაქციით:\n„მაგალითი 2. ახალი მაგალითი.“.\n"
+                 "2. მე-9 მუხლის პირველი მაგალითი ამოღებულ იქნეს.\n"
+                 "3. მე-9 მუხლის მე-2 პუნქტის შემდეგ დაემატოს შემდეგი შინაარსის მე-3 პუნქტი:\n„3. ახალი ნაწილი.“.",
+                 number="5")]
+    r = R.reconstruct(art, "9", acts)
+    assert r["confidence"] == "high", r["instructions"]
+    lines = r["reconstructed_text"].split("\n")
+    assert lines.index("3. ახალი ნაწილი.") < lines.index("მაგალითი 2. ახალი მაგალითი.")  # new last part before examples
+    assert any(l.startswith("მაგალითი 1. (ამოღებულია - 01.02.2024, №5)") for l in lines)
+
+
+def test_replaced_part_drops_its_note_but_keeps_its_example():  # SYNTHETIC (matsne: №996 art. 73¹, 111²)
+    art = "მუხლი 4. წესი\n1. ძველი.\nშენიშვნა: ამ პუნქტის შენიშვნა.\n2. მეორე.\nმაგალითი 1. მაგალითი.\n3. მესამე."
+    r = R.reconstruct(art, "4", [_act("1. მე-4 მუხლის პირველი პუნქტი ჩამოყალიბდეს შემდეგი რედაქციით:\n„1. ახალი.“.\n"
+                                      "2. მე-4 მუხლის მე-2 პუნქტი ჩამოყალიბდეს შემდეგი რედაქციით:\n„2. ახალი მეორე.“.")])
+    text = r["reconstructed_text"]
+    assert "ამ პუნქტის შენიშვნა" not in text and "მაგალითი 1. მაგალითი." in text and r["confidence"] == "high"
+
+
 # ── reconstruction: statuses and confidence ──────────────────────────────
 
 def _acts_4578118() -> list:
@@ -188,8 +266,22 @@ def test_law_ground_truth_cases_match_matsne_exactly():
         acts.sort(key=lambda a: a["meta"]["publication"])
         r = R.reconstruct(case["base_text"], case["article"], acts)
         assert r["confidence"] == "high", (case["doc_id"], case["article"], r["instructions"])
-        assert R.comparable(r["reconstructed_text"]) == R.comparable(case["current_text"]), \
-            (case["doc_id"], case["article"])
+        got, want = r["reconstructed_text"], case["current_text"]
+        if (case["doc_id"], case["article"]) in ((1043717, "157"), (1043717, "194")):
+            # matsne's editors turned the old last sub-point's '.' into ';' - in no amending act; the
+            # reconstruction never invents punctuation, so these match only in the loose comparison
+            assert R.comparable(got) != R.comparable(want)
+            assert R.comparable(got, loose=True) == R.comparable(want, loose=True), case["article"]
+        else:
+            assert R.comparable(got) == R.comparable(want), (case["doc_id"], case["article"])
+
+
+def test_unclosed_inner_quotation_mark_does_not_swallow_the_next_instructions():
+    p = parsed(act_id("21"))  # №21 (2025): the quoted text of "კ"-"მ" never closes an inner „…
+    got = [(i["op"], i["articles"], i["subs"]) for i in p["instructions"]]
+    assert got == [("add", ["17"], [("range", "კ", "მ")]), ("add", ["30"], ["მ"]), ("add", ["36"], ["ვ"]),
+                   ("replace", ["50"], ["შ"])], got
+    assert p["instructions"][0].get("quote_repaired") and p["entry_into_force"]
 
 
 def _act(instruction_lines: str, number: str = "9", date: str = "01/02/2024") -> dict:
