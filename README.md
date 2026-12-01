@@ -66,7 +66,7 @@ Please walk me through each step and check as we go.
 - პერსონალური მონაცემები (რეესტრები, სასამართლო შეტყობინებები, დეკლარაციები, შემოწირულობები): სახელის დამთხვევა არ არის პიროვნების იდენტიფიკაცია — მხოლოდ `id_confirmed` ჩანაწერი შეიძლება მიეწეროს პირს.
 - არ არის მოცემული CAPTCHA-თი დაცული ან ავტორიზაციის მომთხოვნი წყაროები (ერთადერთი გამონაკლისი — მომხმარებლის საკუთარი მაცნეს ანგარიში, იხ. ქვემოთ).
 - **„კანონი შეიცვალა — რა შეიცვალა?“** — `matsne_law_changes`: ერთი გამოძახებით აბრუნებს პერიოდში მიღებულ ცვლილების აქტებს, შეცვლილ მუხლებს, განსხვავებას და ახალ რედაქციას.
-- **მაცნეს ფასიანი გამოწერა (არასავალდებულო).** კანონებისა და კოდექსების კონსოლიდირებული ტექსტი ყველასთვის ღიაა. **კანონქვემდებარე აქტების** (ბრძანება, დადგენილება) კონსოლიდირებული ვერსია მაცნეზე ფასიანია: გამოწერის გარეშე მაცნე აბრუნებს აქტის **პირველად ტექსტს**, და Ordo ამას ნიშნავს (`paywalled: true` + გაფრთხილება), ხოლო ცვლილებებს ცვლილების აქტების ტექსტით აჩვენებს. თუ გაქვთ **საკუთარი** ფასიანი ანგარიში, MCP კლიენტის კონფიგურაციაში დაამატეთ გარემოს ცვლადები `MATSNE_USERNAME` და `MATSNE_PASSWORD` (იხ. „Paid matsne account“ ქვემოთ) — მაშინ Ordo თქვენი ანგარიშით შევა და კონსოლიდირებულ ვერსიებს წაიკითხავს. პაროლი არასდროს იწერება ჩატში, ლოგში ან პასუხში. ანგარიში პერსონალურია: ყველა მომხმარებელი საკუთარს აყენებს.
+- **მაცნეს ფასიანი გამოწერა (არასავალდებულო).** კანონებისა და კოდექსების კონსოლიდირებული ტექსტი ყველასთვის ღიაა. **კანონქვემდებარე აქტების** (ბრძანება, დადგენილება) კონსოლიდირებული ვერსია მაცნეზე ფასიანია: გამოწერის გარეშე მაცნე აბრუნებს აქტის **პირველად ტექსტს**, და Ordo ამას ნიშნავს (`paywalled: true` + გაფრთხილება), ხოლო ცვლილებებს ცვლილების აქტების ტექსტით აჩვენებს. თუ გაქვთ **საკუთარი** ფასიანი ანგარიში, **რეკომენდებული გზა**: ჯერ გამოდით matsne.gov.ge-დან ყველა ბრაუზერში, შემდეგ ტერმინალში ერთხელ გაუშვით `uv --directory <Ordo-ს საქაღალდე> run python matsne_api.py --login` — მომხმარებელს და პაროლს **ტერმინალში** შეიყვანთ (პაროლი ეკრანზე არ ჩანს და არსად ინახება), ინახება მხოლოდ სესიის cookie მომხმარებლის საქაღალდეში (`%APPDATA%\ordo-mcp\matsne_session.json`, რეპოზიტორიის გარეთ), და გაშვებული სერვერი მას შემდეგ მოთხოვნაზე გამოიყენებს — გადატვირთვა არ სჭირდება. ეს ფაილი, სანამ სესია ცოცხალია, **პაროლის ტოლფასია** — არავის გაუზიაროთ. როცა მაცნე სესიას დახურავს, Ordo გეტყვით (`saved_session_expired`) და იგივე ბრძანების ხელახლა გაშვებას გთხოვთ; გასვლა: `--logout`. **ალტერნატივა**: MCP კლიენტის კონფიგურაციაში გარემოს ცვლადები `MATSNE_USERNAME` და `MATSNE_PASSWORD` (იხ. „Paid matsne account“ ქვემოთ); თუ პაროლი უკვე ჩაწერეთ კონფიგურაციაში და `--login` მუშაობს, შეგიძლიათ იქიდან წაშალოთ. პაროლი არასდროს იწერება ჩატში, ლოგში ან პასუხში. ანგარიში პერსონალურია: ყველა მომხმარებელი საკუთარს იყენებს.
 
 ინსტალაცია — იხ. „Install" ქვემოთ (`uv run mcp_server.py`; Claude Desktop-ის კონფიგურაცია იგივეა).
 
@@ -353,7 +353,23 @@ For [opencode](https://opencode.ai), add this to `~/.config/opencode/opencode.js
 
 #### Paid matsne account (optional)
 
-Laws and codes are consolidated for everybody and need no account. matsne.gov.ge sells the **consolidated versions of subordinate acts** (ministerial orders, government resolutions): without an account it serves their *original* text, which Ordo flags (`paywalled: true`, `access_warning`) and for which `matsne_law_changes` returns the amending acts' own text. If you have **your own** paid matsne account, give it to the server through environment variables — never in the chat:
+Laws and codes are consolidated for everybody and need no account. matsne.gov.ge sells the **consolidated versions of subordinate acts** (ministerial orders, government resolutions): without an account it serves their *original* text, which Ordo flags (`paywalled: true`, `access_warning`) and for which `matsne_law_changes` returns the amending acts' own text. If you have **your own** paid matsne account:
+
+**Recommended — sign in once in a terminal** (works the same for Claude Desktop, opencode and any other client; no password in any config file):
+
+```sh
+uv --directory /path/to/ordo-mcp run python matsne_api.py --login
+```
+
+First sign out of matsne.gov.ge in every browser (matsne may refuse a second simultaneous session). The command asks the username and the password **in the terminal** (the password is not shown and is never stored) and saves only the session cookie to a per-user file outside the repo — `%APPDATA%\ordo-mcp\matsne_session.json` on Windows, `~/.config/ordo-mcp/matsne_session.json` elsewhere (override the folder with `ORDO_STATE_DIR`). The running server picks it up on its next request, no restart needed. **That file is a credential for as long as the session lives** — don't share or commit it. When matsne ends the session, the tools say `saved_session_expired` with the command to run again. Sign out (ends the session on matsne and deletes the file):
+
+```sh
+uv --directory /path/to/ordo-mcp run python matsne_api.py --logout
+```
+
+If the sign-in fails, the command prints non-secret diagnostics (redirect chain, cookie *names*, page state) that are safe to paste into an issue. A wrong password is never retried automatically.
+
+**Alternative — environment variables** in the client configuration (the server then signs in itself on first need; used as a fallback when no valid saved session exists). Never put the password in the chat. If you configured this before and `--login` now works, you can remove the password from the client config:
 
 ```json
 {
@@ -379,11 +395,10 @@ In opencode the block is called `environment`:
 }
 ```
 
-The server signs in on first need, keeps the session in memory only, and never writes the credentials to disk, logs or tool output. A rejected login is reported once (`matsne_account_status`) and never retried, so the account cannot be locked; a CAPTCHA is reported, not worked around. Each user configures their own account — sharing one account between people may breach matsne's terms. Check it from a terminal (prints no secrets):
+With environment variables the server signs in on first need, keeps that session in memory only, and never writes the credentials to disk, logs or tool output. A rejected login is reported once (`matsne_account_status`) and never retried, so the account cannot be locked; a CAPTCHA is reported, not worked around. Each user configures their own account — sharing one account between people may breach matsne's terms. Check it from a terminal (prints no secrets):
 
 ```sh
-# PowerShell:  $env:MATSNE_USERNAME="..."; $env:MATSNE_PASSWORD="..."
-# bash:        export MATSNE_USERNAME=... MATSNE_PASSWORD=...
+# after --login (or with the variables set in this terminal):
 uv run python matsne_api.py --auth-check
 ```
 
@@ -414,7 +429,7 @@ On Windows use a path such as `C:\\Users\\you\\ordo-mcp`. Restart Claude Desktop
 ### Development and tests
 
 ```sh
-# offline suite (no network): 361 tests + 7 smoke checks
+# offline suite (no network): 372 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py

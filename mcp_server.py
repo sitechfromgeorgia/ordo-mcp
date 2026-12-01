@@ -161,8 +161,11 @@ app = FastMCP(
         "call: amending acts + per-article diff + new wording). PAID ACCESS: matsne sells the "
         "consolidated versions of SUBORDINATE acts (orders, resolutions); when a matsne_* result "
         "says paywalled=true its text is the ORIGINAL one - relay access_warning, never present it "
-        "as the wording in force; matsne_account_status tells whether the user's own matsne account "
-        "is configured (never ask for a password in chat). "
+        "as the wording in force, and OFFER the user the paid mode: with their OWN paid matsne "
+        "subscription they run the terminal command given in access_warning / matsne_account_status "
+        "(login_command) once - the password is typed only in that terminal, NEVER in the chat (never "
+        "ask for it); the server then uses the saved session without a restart. "
+        "matsne_account_status tells whether a session is active and where it came from. "
         "VERIFY EVERY QUOTE: before quoting any law or decision in an answer run verify_citation "
         "(or verify_citations for several quotes of one source). Use matched_text when the verdict "
         "is close; mismatch, partial or not_found means DO NOT use the quote. research_article "
@@ -281,7 +284,7 @@ def matsne_law_changes(doc_id: int = 0, law: str = "", from_date: str = "", to_d
                           max_amending_acts=max_amending_acts)
 
 
-@app.tool(description="""Is this server signed in to matsne.gov.ge with the user's OWN (paid) account? Laws and codes are consolidated for everybody; the account matters for SUBORDINATE normative acts (ministerial orders, government resolutions), whose consolidated versions matsne sells - without it matsne serves their ORIGINAL text and the matsne_* results say paywalled=true with an access_warning. Returns {configured (both environment variables set), authenticated, state: anonymous | ok | failed | expired, error_code?, error?, logged_in_at?, environment_variables, unlocks, how_to_enable?}. check=true signs in now (one attempt; never repeated after a rejected login, a CAPTCHA or a blocked account, so the account cannot be locked); check=false only reports. Credentials are read from the MATSNE_USERNAME / MATSNE_PASSWORD environment variables of the MCP client configuration and are never returned - never ask the user to type a password into the chat; tell them to put it in their client configuration.""")
+@app.tool(description="""Is this server signed in to matsne.gov.ge with the user's OWN (paid) account? Laws and codes are consolidated for everybody; the account matters for SUBORDINATE normative acts (ministerial orders, government resolutions), whose consolidated versions matsne sells - without it matsne serves their ORIGINAL text and the matsne_* results say paywalled=true with an access_warning. Returns {configured (environment variables set), authenticated, state: anonymous | ok | failed | expired, session_source?: saved_file | environment, error_code? (e.g. saved_session_expired, bad_credentials, login_unconfirmed), error?, logged_in_at?, saved_session: {file, present, state}, login_command, environment_variables, unlocks, how_to_enable?}. check=true uses the saved session / signs in now (one attempt; never repeated after a rejected login, a CAPTCHA or a blocked account, so the account cannot be locked); check=false only reports. How a user enables it (recommended): they run `login_command` ONCE in a terminal on the computer that runs this server - it asks the username and password THERE (password never shown, never stored) and saves only the session cookie; the server picks it up on the next request, no restart. When how_to_enable is present, OFFER this to the user with the exact command. Alternative: MATSNE_USERNAME / MATSNE_PASSWORD in the MCP client configuration. NEVER ask the user to type a password into the chat; credentials and cookies are never returned.""")
 def matsne_account_status(check: bool = False) -> dict:
     return matsne.account_status(check=check)
 

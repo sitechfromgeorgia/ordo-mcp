@@ -27,11 +27,13 @@ Usage:
 
 import bisect
 import difflib
+import email.utils
 import html as html_lib
 import json
 import os
 import re
 import time
+import urllib.error
 import urllib.request
 import urllib.parse
 from dataclasses import dataclass, field
@@ -153,9 +155,45 @@ PAYWALL_NOTE = (
     "consolidated versions of subordinate normative acts (orders, resolutions) are a paid matsne "
     "service. The amending acts listed for this document are NOT applied to this text - never present "
     "it as the wording in force. Call matsne_law_changes to get the amending acts and their text. ")
-PAYWALL_ANON = (
-    f"A user with their own paid matsne.gov.ge account can set {MATSNE_USER_ENV} / {MATSNE_PASS_ENV} in "
-    f"the MCP client configuration to read consolidated versions (see matsne_account_status).")
+# ── saved session (`python matsne_api.py --login`) ─────────────────────────
+# The user signs in ONCE in their own terminal; only the session cookie is saved, in a per-user file
+# OUTSIDE the repo.  The password is never stored.  The file is a credential while the session lives.
+STATE_DIR_ENV = "ORDO_STATE_DIR"
+SESSION_FILE_NAME = "matsne_session.json"
+_REPO_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def state_dir() -> str:
+    """Per-user directory of the saved matsne session: $ORDO_STATE_DIR, else %APPDATA%\\ordo-mcp on
+    Windows, else $XDG_CONFIG_HOME/ordo-mcp (default ~/.config/ordo-mcp)."""
+    d = os.environ.get(STATE_DIR_ENV, "").strip()
+    if d:
+        return os.path.abspath(os.path.expanduser(d))
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Roaming")
+    else:
+        base = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "ordo-mcp")
+
+
+def session_file_path() -> str:
+    return os.path.join(state_dir(), SESSION_FILE_NAME)
+
+
+def login_command(action: str = "--login") -> str:
+    """The exact terminal command for THIS install (derived from this module's location)."""
+    d = _REPO_DIR
+    return f'uv --directory {chr(34) + d + chr(34) if " " in d else d} run python matsne_api.py {action}'
+
+
+def _paywall_offer() -> str:
+    return (f"OFFER the user matsne's paid mode: a user with their OWN paid matsne.gov.ge subscription signs "
+            f"in once, in a terminal on the computer that runs this server, with: {login_command()}  - the "
+            f"password is typed only in that terminal, never in the chat (never ask for it). The server then "
+            f"uses the saved session on the next request, no restart needed. Alternative: {MATSNE_USER_ENV} / "
+            f"{MATSNE_PASS_ENV} in the MCP client configuration. See matsne_account_status.")
+
+
 PAYWALL_AUTH = ("The server IS signed in to matsne, so this account has no right to view this act's "
                 "consolidated version (subscription expired or not covering it).")
 _COMMENT_NOTE = ("matsne user comment — unmoderated personal opinion by a site visitor, often informal "
@@ -202,12 +240,17 @@ class MatsneAPI:
         self.lang = lang
         self.rate_limit = rate_limit
         self._cookies = {}
+        self._cookie_expires: dict = {}  # cookie name -> expiry (epoch seconds) or None (browser session)
         self._last_request_time = 0
         self._pub_cache: dict = {}  # doc_id -> (time, current publication) read from view pages
         self._username = username
         self._password = password
         self._auth = {"state": "anonymous", "error_code": "", "error": "", "logged_in_at": 0.0,
-                      "last_attempt": 0.0, "failures": 0, "logins": 0}
+                      "last_attempt": 0.0, "failures": 0, "logins": 0, "source": ""}
+        # the session saved by `--login`: state "" (not tried) | ok | expired | invalid | unverified
+        self._saved = {"state": "", "mtime": None, "last_attempt": 0.0, "saved_at": "", "error": ""}
+        self._login_trace: list = []   # redirect chain of the last login POST (non-secret)
+        self._login_diag: dict = {}    # non-secret facts about the last login attempt
 
     def __repr__(self) -> str:  # never show the instance dict (it may hold credentials)
         return f"<MatsneAPI lang={self.lang!r} auth={self._auth['state']}>"
@@ -231,11 +274,38 @@ class MatsneAPI:
             headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self._cookies.items())
         return headers
 
-    def _store_cookies(self, response_headers) -> None:
-        for header in response_headers.get_all("Set-Cookie") or []:
-            m = re.match(r'([^=]+)=([^;]+)', header.strip())
-            if m:
-                self._cookies[m.group(1)] = m.group(2)
+    def _store_cookies(self, response_headers) -> list:
+        """Apply the Set-Cookie headers of an answer; returns the cookie NAMES it set or deleted.
+
+        A deletion (PHP sends `name=deleted; expires=<1970>; Max-Age=0`, or an empty value) REMOVES
+        the cookie - it is never kept as the literal value "deleted"."""
+        names = []
+        for header in (response_headers.get_all("Set-Cookie") if response_headers else None) or []:
+            parts = header.strip().split(";")
+            m = re.match(r'\s*([^=\s]+)\s*=\s*(.*)$', parts[0])
+            if not m:
+                continue
+            name, value = m.group(1), m.group(2).strip()
+            names.append(name)
+            attrs = {}
+            for p in parts[1:]:
+                k, _, v = p.partition("=")
+                attrs[k.strip().lower()] = v.strip()
+            expires = None
+            if attrs.get("max-age", "").lstrip("-").isdigit():
+                expires = time.time() + int(attrs["max-age"])
+            elif attrs.get("expires"):
+                try:
+                    expires = email.utils.parsedate_to_datetime(attrs["expires"].replace("-", " ")).timestamp()
+                except (TypeError, ValueError, IndexError, OverflowError):
+                    expires = None
+            if not value or value == "deleted" or (expires is not None and expires <= time.time()):
+                self._cookies.pop(name, None)
+                self._cookie_expires.pop(name, None)
+            else:
+                self._cookies[name] = value
+                self._cookie_expires[name] = expires
+        return names
 
     def _request(self, url: str, method: str = "GET",
                  data: Optional[dict] = None,
@@ -291,12 +361,15 @@ class MatsneAPI:
         "login_unconfirmed": "the login form was submitted but the answer does not look like a signed-in "
                              "page - not retried. A likely cause: the same matsne account is signed in "
                              "somewhere else (a browser) and matsne refused a second session - sign out "
-                             "there and restart the server",
+                             "there and restart the server. `python matsne_api.py --login` in a terminal "
+                             "prints the full (non-secret) diagnostics of a login attempt",
         "session_limit": "matsne refused the login because of its limit on simultaneous sessions - sign "
                          "out of the account in the browser / other device; retried later",
         "layout_changed": "matsne's login page no longer has the expected form - the wrapper needs an update",
         "misconfigured": f"set BOTH {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} (only one of them is set)",
         "network_error": "matsne could not be reached for the login - retried later",
+        "redirect_refused": "matsne answered the login with a redirect to another host / to http - not "
+                            "followed (the session is never carried off matsne.gov.ge)",
         "blocked_by_firewall": "matsne's firewall answered the login with its Access Denied page - "
                                "retried later, never worked around",
     }
@@ -340,36 +413,77 @@ class MatsneAPI:
                  error=self._LOGIN_HINTS.get(code, code) + (f" ({detail})" if detail else ""))
         return False
 
+    LOGIN_MAX_REDIRECTS = 5
+
+    @staticmethod
+    def _mask_path(url: str) -> str:
+        """Path of a URL for the diagnostics: digit runs (user id …) -> N, query values dropped."""
+        parts = urllib.parse.urlsplit(url)
+        path = re.sub(r'\d+', 'N', parts.path or "/")
+        keys = [k for k, _ in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)]
+        return path + ("?" + "&".join(f"{k}=…" for k in keys) if keys else "")
+
+    @staticmethod
+    def _login_opener():
+        """urllib opener that does NOT follow redirects (a 3xx answer raises HTTPError, which
+        `_login_post` handles hop by hop).  A method so the offline tests can replace the network."""
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                return None
+        return urllib.request.build_opener(_NoRedirect)
+
     def _login_post(self, url: str, fields: dict) -> str:
         """POST the login form ONCE (no retry) and return the final page.
 
-        Redirects are followed by hand so the session cookie set on the 302 answer is kept and
-        sent with the next request; a redirect to any other host is refused.  Returns the body,
-        or "ERROR: …" (the exception text never contains the form data).
+        Redirects are followed BY HAND, one hop at a time (at most LOGIN_MAX_REDIRECTS, GET only -
+        the form is never posted twice): the cookies of every answer, the 302 included, go into the
+        jar before the next request is built from it, so the new session cookie is sent on the
+        redirected request.  Only https redirects to matsne's own host are followed.  Each hop is
+        recorded in `self._login_trace` (method, status, masked path, NAMES of the cookies it set) -
+        never a cookie value or the form data.  An HTTP error status is not an exception here: its
+        body is returned (and its status recorded) so the caller can tell what matsne answered.
+        Returns the body, or "ERROR: …" (a network failure; the text never contains the form data).
         """
-        api = self
         host = urllib.parse.urlsplit(self.BASE).hostname
-
-        class _Redirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, req, fp, code, msg, headers, newurl):
-                api._store_cookies(headers)
-                target = urllib.parse.urlsplit(newurl)
+        trace = self._login_trace = []
+        opener = self._login_opener()
+        method, data, referer = "POST", urllib.parse.urlencode(fields).encode("utf-8"), url
+        for _ in range(self.LOGIN_MAX_REDIRECTS + 1):
+            self._wait_rate_limit()
+            headers = self._headers()
+            headers["Referer"] = referer
+            if data is not None:
+                headers["Content-Type"] = "application/x-www-form-urlencoded"
+            step = {"method": method, "path": self._mask_path(url)}
+            trace.append(step)
+            try:
+                req = urllib.request.Request(url, data=data, headers=headers, method=method)
+                with opener.open(req, timeout=30) as resp:
+                    status, resp_headers, body = resp.status, resp.headers, resp.read()
+            except urllib.error.HTTPError as e:   # 3xx (not followed by the opener) and 4xx / 5xx
+                status, resp_headers = e.code, e.headers
+                try:
+                    body = e.read() or b""
+                except Exception:
+                    body = b""
+            except Exception as e:
+                step["error"] = type(e).__name__
+                return f"ERROR: {type(e).__name__}: {e}"
+            finally:
+                data = None  # whatever happened, the form is never sent again
+            step["status"] = status
+            step["cookies_set"] = self._store_cookies(resp_headers)
+            if status in (301, 302, 303, 307, 308):
+                nxt = urllib.parse.urljoin(url, (resp_headers.get("Location") or "").strip())
+                target = urllib.parse.urlsplit(nxt)
+                step["location"] = self._mask_path(nxt) if target.hostname == host else "(another host)"
                 if target.scheme != "https" or target.hostname != host:
-                    return None  # -> HTTPError: never carry the session to another host
-                return urllib.request.Request(newurl, headers=api._headers(), method="GET")
-
-        self._wait_rate_limit()
-        headers = self._headers()
-        headers["Content-Type"] = "application/x-www-form-urlencoded"
-        headers["Referer"] = url
-        try:
-            req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode("utf-8"),
-                                         headers=headers, method="POST")
-            with urllib.request.build_opener(_Redirect).open(req, timeout=30) as resp:
-                self._store_cookies(resp.headers)
-                return resp.read().decode("utf-8", "replace")
-        except Exception as e:
-            return f"ERROR: {type(e).__name__}: {e}"
+                    step["refused"] = True
+                    return "ERROR: RedirectRefused: the login answer redirects off https://matsne.gov.ge"
+                referer, url, method = url, nxt, "GET"
+                continue
+            return body.decode("utf-8", "replace") if isinstance(body, bytes) else str(body)
+        return f"ERROR: TooManyRedirects: more than {self.LOGIN_MAX_REDIRECTS} redirects after the login"
 
     @staticmethod
     def _login_message(html: str) -> str:
@@ -381,13 +495,55 @@ class MatsneAPI:
                 return MatsneAPI._norm_ws(MatsneAPI._fragment_to_text(m.group(1)))[:300]
         return ""
 
-    def _login_facts(self, html: str) -> str:
-        """Non-secret description of the page a login attempt ended on (for the error text)."""
-        title = re.search(r'<title[^>]*>(.*?)</title>', html or "", re.S)
+    def _login_diagnose(self, html: str, before: dict, *secrets: str) -> dict:
+        """Non-secret facts about the login attempt that just ended on `html` (stored in
+        `self._login_diag`, printed by `--login` on failure).  `before` = the cookie jar before the
+        POST.  Cookie NAMES only, never values; paths masked; texts scrubbed of the secrets."""
+        html = html if isinstance(html, str) else ""
+        trace = [dict(s) for s in self._login_trace]
+        for s in trace:
+            for k in ("path", "location"):
+                if k in s:
+                    s[k] = self._scrub(s[k], *secrets)
+        set_names = {n for s in trace for n in s.get("cookies_set", [])}
+        changed = {k for k, v in self._cookies.items() if before.get(k) != v}  # also covers test fakes
+        title = re.search(r'<title[^>]*>(.*?)</title>', html, re.S)
         title = self._norm_ws(html_lib.unescape(title.group(1)))[:80] if title else ""
-        return (f"page title: {title!r}; page rendered for a signed-{self._page_session(html) or 'unknown'} "
-                f"visitor; session cookie received: {'yes' if self._has_session() else 'no'}; "
-                f"login form on the page: {'yes' if _LOGIN_FORM.search(html or '') else 'no'}")
+        final = trace[-1]["path"] if trace else ""
+        if re.search(r'/users?/N(?:[/?]|$)', final):
+            title = "(withheld: the title of a user profile page names the account)" if title else ""
+        state = self._page_session(html)
+        self._login_diag = {
+            "cookies_before_post": sorted(before),
+            "redirect_chain": trace,
+            "session_cookie_received": any(_SESSION_COOKIE.match(n) for n in set_names | changed),
+            "session_cookie_held": self._has_session(),
+            "final_status": trace[-1].get("status") if trace else None,
+            "final_page_title": self._scrub(title, *secrets),
+            "final_page_state": {"in": "signed-in", "out": "signed-out"}.get(state, "unknown (no <body> state class)"),
+            "login_form_present": bool(_LOGIN_FORM.search(html)),
+            "site_message": self._scrub(self._login_message(html), *secrets),
+            "access_denied_page": "Access Denied" in html[:3000],
+            "captcha_marker": bool(_CAPTCHA_RE.search(html)),
+        }
+        return self._login_diag
+
+    def _login_facts(self, html: str = "") -> str:
+        """One-line, non-secret summary of `self._login_diag` (for the error text)."""
+        d = self._login_diag
+        chain = " -> ".join(f"{s['method']} {s['path']} {s.get('status', s.get('error', '?'))}"
+                            + (f" [cookies: {', '.join(s['cookies_set'])}]" if s.get("cookies_set") else "")
+                            for s in d.get("redirect_chain", [])) or "(not recorded)"
+        state = d.get("final_page_state", "unknown")
+        return (f"page title: {d.get('final_page_title', '')!r}; page rendered for a "
+                f"{state.split(' ')[0]} visitor; "
+                f"session cookie received: {'yes' if d.get('session_cookie_received') else 'no'}; "
+                f"login form on the page: {'yes' if d.get('login_form_present') else 'no'}; "
+                f"redirect chain: {chain}")
+
+    def login_diagnostics(self) -> dict:
+        """The non-secret facts of the last login attempt ({} before any attempt)."""
+        return json.loads(json.dumps(self._login_diag))
 
     def _login(self) -> bool:
         """Sign in with the configured account.  True = this instance now holds a session.
@@ -440,15 +596,22 @@ class MatsneAPI:
                 or not url.startswith("https://"):
             return self._login_fail("layout_changed", "the login form posts to another host")
 
+        before = dict(self._cookies)
+        self._login_trace = []
         final = self._login_post(url, fields)
         fields.clear()
+        diag = self._login_diagnose(final, before, pw, user)
         if final.startswith("ERROR"):
-            return self._login_fail("network_error", self._scrub(final[7:200], pw, user))
+            code = "redirect_refused" if "RedirectRefused" in final[:40] else "network_error"
+            return self._login_fail(code, self._scrub(final[7:200], pw, user))
         if "Access Denied" in final[:3000]:
             return self._login_fail("blocked_by_firewall")
         if self._has_session() and self._page_session(final) == "in":
             return self._login_ok()
-        message = self._scrub(self._login_message(final), pw, user)
+        if isinstance(diag.get("final_status"), int) and diag["final_status"] >= 500:
+            return self._login_fail("network_error", f"matsne answered HTTP {diag['final_status']}; "
+                                    + self._login_facts())
+        message = diag["site_message"]
         again = _LOGIN_FORM.search(final)
         if _CAPTCHA_RE.search(message) or (again and _CAPTCHA_RE.search(again.group(0))):
             code = "captcha_required"
@@ -465,32 +628,119 @@ class MatsneAPI:
             detail = "; ".join(x for x in (detail, self._scrub(self._login_facts(final), pw, user)) if x)
         return self._login_fail(code, detail)
 
-    def _login_ok(self) -> bool:
+    def _login_ok(self, source: str = "environment") -> bool:
         a = self._auth
-        a.update(state="ok", error_code="", error="", logged_in_at=time.time(), failures=0)
-        a["logins"] += 1
+        a.update(state="ok", error_code="", error="", failures=0, source=source)
+        if source == "environment":
+            a["logged_in_at"] = time.time()
+            a["logins"] += 1
+        else:
+            a["session_loaded_at"] = time.time()
         self._pub_cache.clear()  # the "current publication" of a paid act differs once signed in
         return True
+
+    def _drop_session_cookies(self) -> None:
+        for name in [k for k in self._cookies if _SESSION_COOKIE.match(k)]:
+            del self._cookies[name]
+            self._cookie_expires.pop(name, None)
+
+    # ── the session saved by `python matsne_api.py --login` ──────────────
+
+    @staticmethod
+    def _read_session_file(path: str) -> Optional[dict]:
+        """{"saved_at", "cookies"} of a saved session file, or None when it is missing / unreadable."""
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            return None
+        cookies = data.get("cookies") if isinstance(data, dict) else None
+        if not isinstance(cookies, dict):
+            return None
+        cookies = {k: v for k, v in cookies.items()
+                   if isinstance(k, str) and isinstance(v, str) and v and _SESSION_COOKIE.match(k)}
+        return {"saved_at": str(data.get("saved_at", "")), "cookies": cookies} if cookies else None
+
+    def _saved_expired_hint(self) -> str:
+        s = self._saved
+        return (f"the matsne session saved by `--login`{' on ' + s['saved_at'] if s['saved_at'] else ''} is no "
+                f"longer signed in (matsne ended it: it timed out, the account signed out, or signed in "
+                f"elsewhere). Ask the user to run again, in a terminal on this computer: {login_command()}  - the "
+                f"password is typed only in that terminal, never in the chat")
+
+    def _mark_saved_expired(self) -> None:
+        self._saved.update(state="expired", error=self._saved_expired_hint())
+        self._auth.update(state="expired", error_code="saved_session_expired", error=self._saved["error"])
+
+    def _activate_saved_session(self) -> bool:
+        """Use the session file written by `--login`: load its cookies and check them ONCE with a
+        GET of /ka/user (signed in = <body class="logged-in"> and no login form).
+
+        Each version of the file (by mtime) is tried at most once, so an expired session is reported
+        once and never looped on; running `--login` again writes a new file, which is picked up on
+        the next need without a restart.  A check that could not decide (network / firewall) is
+        repeated after LOGIN_RETRY_COOLDOWN.  True = this instance now holds the saved session."""
+        path = session_file_path()
+        try:
+            mtime = os.stat(path).st_mtime
+        except OSError:
+            return False
+        s = self._saved
+        if s["mtime"] == mtime and (s["state"] in ("ok", "expired", "invalid")
+                                    or time.time() - s["last_attempt"] < self.LOGIN_RETRY_COOLDOWN):
+            return False
+        s.update(mtime=mtime, last_attempt=time.time(), error="")
+        data = self._read_session_file(path)
+        if data is None:
+            s.update(state="invalid", saved_at="", error=f"the saved session file {path} is unreadable or holds "
+                     f"no matsne session cookie - run {login_command()} again")
+            return False
+        s["saved_at"] = data["saved_at"]
+        self._drop_session_cookies()
+        self._cookies.update(data["cookies"])
+        page = self._request(f"{self.BASE}/ka/user")
+        page = page if isinstance(page, str) else ""
+        state, form = self._page_session(page), bool(_LOGIN_FORM.search(page))
+        if not page.startswith("ERROR") and state == "in" and not form:
+            s["state"] = "ok"
+            return self._login_ok(source="saved_file")
+        self._drop_session_cookies()
+        if state == "out" or form:
+            self._mark_saved_expired()
+        else:
+            s.update(state="unverified", error="the saved matsne session could not be checked (network error or "
+                     "matsne's firewall page) - checked again later")
+        return False
+
+    def _session_lost(self) -> None:
+        """A page came back signed out while this instance thought it was signed in."""
+        if self._auth.get("source") == "saved_file":
+            self._mark_saved_expired()
+        else:
+            self._auth.update(state="expired", error_code="session_expired",
+                              error="the matsne session expired and could not be renewed yet")
+        self._drop_session_cookies()
 
     def _auth_refetch(self, url: str, html: str) -> str:
         """Called with every fetched view page: sign in when it would help, then fetch again.
 
-        * signed in, but the page is a signed-out page -> the session expired: ONE re-login
-        * not signed in, credentials configured, and the page is paywalled / denied -> first login
-        Anything else (no credentials, login failed earlier) returns the page untouched.
+        * signed in, but the page is a signed-out page -> the session ended: a saved session is
+          reported as expired (never reloaded); an environment login is renewed ONCE
+        * not signed in and the page is paywalled / denied -> first the session saved by `--login`
+          (if any), then the MATSNE_USERNAME / MATSNE_PASSWORD login (if configured)
+        With neither a saved session nor credentials the page is returned untouched (anonymous).
         """
-        if not isinstance(html, str) or html.startswith("ERROR") or not self.auth_configured():
+        if not isinstance(html, str) or html.startswith("ERROR"):
             return html
         if self._auth["state"] == "ok":
             if self._page_session(html) != "out":
                 return html
-            self._auth.update(state="expired", error_code="session_expired",
-                              error="the matsne session expired and could not be renewed yet")
-            for name in [k for k in self._cookies if _SESSION_COOKIE.match(k)]:
-                del self._cookies[name]
+            self._session_lost()
         elif not (self._paywall(html) or "Access Denied" in html[:5000]):
             return html
-        return self._request(url) if self._login() else html
+        if self._activate_saved_session() or (self.auth_configured() and self._login()):
+            return self._request(url)
+        return html
 
     @staticmethod
     def _paywall(html: str) -> str:
@@ -512,10 +762,10 @@ class MatsneAPI:
                    and requested_publication > 0 and served == 0)
         if notice or swapped:
             out.update(paywalled=True, text_version="original",
-                       access_warning=PAYWALL_NOTE + (PAYWALL_AUTH if self.authenticated else PAYWALL_ANON))
+                       access_warning=PAYWALL_NOTE + (PAYWALL_AUTH if self.authenticated else _paywall_offer()))
             if notice:
                 out["matsne_notice"] = notice
-            if not self.authenticated and self._auth["state"] == "failed":
+            if not self.authenticated and self._auth["state"] in ("failed", "expired") and self._auth["error_code"]:
                 out["login_error"] = {"error_code": self._auth["error_code"], "error": self._auth["error"]}
         return out
 
@@ -527,32 +777,59 @@ class MatsneAPI:
             check: True = sign in now if not signed in yet (one form submission at most; never
                 after a rejected login).  False = report the current state without any request.
 
-        Returns {"configured", "authenticated", "state": anonymous | ok | failed | expired,
-                 "error_code"?, "error"?, "logged_in_at"?, "environment_variables", "unlocks", "note"}.
-        The username and password are never returned.
+        The session saved by `python matsne_api.py --login` is used first; the MATSNE_USERNAME /
+        MATSNE_PASSWORD environment login is the fallback.
+
+        Returns {"configured" (both environment variables set), "authenticated", "state": anonymous |
+                 ok | failed | expired, "session_source"?: saved_file | environment, "error_code"?,
+                 "error"?, "logged_in_at"?, "saved_session": {file, present, state, saved_at?},
+                 "login_command", "environment_variables", "unlocks", "note", "how_to_enable"?}.
+        The username, the password and cookie values are never returned.
         """
         user, pw = self._credentials()
-        if check and user and pw and not self.authenticated:
-            self._login()
-        elif (user or pw) and not (user and pw):
+        path = session_file_path()
+        if check and not self.authenticated:
+            if not self._activate_saved_session() and user and pw:
+                self._login()
+        if (user or pw) and not (user and pw) and not self.authenticated:
             self._auth.update(state="failed", error_code="misconfigured", error=self._LOGIN_HINTS["misconfigured"])
-        a = self._auth
+        a, s = self._auth, self._saved
+        present = os.path.exists(path)
+        saved = {"file": path, "present": present,
+                 "state": s["state"] or ("not_checked_yet" if present else "none")}
+        if s["saved_at"]:
+            saved["saved_at"] = s["saved_at"]
+        if s["error"] and s["state"] != "ok":
+            saved["error"] = s["error"]
         out = {"configured": bool(user and pw), "authenticated": self.authenticated, "state": a["state"],
+               "saved_session": saved, "login_command": login_command(),
                "environment_variables": [MATSNE_USER_ENV, MATSNE_PASS_ENV],
                "unlocks": ("consolidated (codified) versions of SUBORDINATE normative acts - ministerial "
                            "orders, government resolutions and the like - as far as the account's "
                            "subscription covers them. Laws and codes are consolidated for everyone and "
                            "need no account."),
-               "note": ("Each user configures their OWN matsne account in their MCP client; results say "
-                        "`authenticated` and, when matsne served only the original text, `paywalled`. "
-                        "The login happens on first need (or with check=true).")}
+               "note": ("Each user signs in with their OWN matsne account. Recommended: the user runs "
+                        "`login_command` once in a terminal on this computer (the password is typed only "
+                        "there; only the session cookie is saved, in `saved_session.file`). Alternative: "
+                        f"{MATSNE_USER_ENV} / {MATSNE_PASS_ENV} in the MCP client configuration. Results say "
+                        "`authenticated` and, when matsne served only the original text, `paywalled`. The "
+                        "session is used on first need (or with check=true).")}
+        if self.authenticated:
+            out["session_source"] = a.get("source") or "environment"
         if a["error_code"]:
             out.update(error_code=a["error_code"], error=a["error"])
         if a["logged_in_at"]:
             out["logged_in_at"] = datetime.fromtimestamp(a["logged_in_at"], timezone.utc).isoformat(timespec="seconds")
-        if not out["configured"] and a["error_code"] != "misconfigured":
-            out["how_to_enable"] = (f"add {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} to the `env` / `environment` "
-                                    f"block of this server in the MCP client configuration, then restart it")
+        if not self.authenticated and a["error_code"] != "misconfigured" and (
+                a["error_code"] == "saved_session_expired" or (not out["configured"] and not present)):
+            out["how_to_enable"] = (
+                f"OFFER the user matsne's paid mode (only useful with their OWN paid matsne.gov.ge subscription): "
+                f"they run, in a terminal on the computer that runs this server: {login_command()}  - it asks the "
+                f"username and the password there (the password is never shown, never stored, never typed into "
+                f"the chat - do not ask for it) and saves only the session cookie; the server picks it up on the "
+                f"next request without a restart. Before that, sign out of matsne.gov.ge in every browser. "
+                f"Alternative: add {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} to the `env` / `environment` block of "
+                f"this server in the MCP client configuration and restart it.")
         return out
 
     # ── Public API Endpoints ───────────────────────────────────
@@ -3065,7 +3342,8 @@ class MatsneAPI:
 def _auth_check(doc_id: int = 4578118) -> int:
     """`python matsne_api.py --auth-check [doc_id]` - live check of the signed-in access.
 
-    Reads MATSNE_USERNAME / MATSNE_PASSWORD from the environment, signs in ONCE and reads a
+    Uses the session saved by `--login`, else MATSNE_USERNAME / MATSNE_PASSWORD from the
+    environment (signs in ONCE), and reads a
     subordinate act whose consolidated versions are paid (default: Government Resolution №257 of
     31/05/2019).  Prints states and counts only - never the username, the password or a cookie.
     """
@@ -3077,7 +3355,7 @@ def _auth_check(doc_id: int = 4578118) -> int:
     api = MatsneAPI()
     show = lambda d, keys: {k: d[k] for k in keys if k in d}
     status = api.account_status(check=True)
-    print("1. account:", show(status, ("configured", "authenticated", "state", "error_code", "error")))
+    print("1. account:", show(status, ("configured", "authenticated", "state", "session_source", "error_code", "error")))
     versions = api.list_versions(doc_id)
     if "error" in versions:
         print("2. document:", versions["error"])
@@ -3090,8 +3368,9 @@ def _auth_check(doc_id: int = 4578118) -> int:
     ch = api.changes(doc_id, max_articles=3, max_chars=300, max_amending_acts=1)
     print("4. latest change:", show(ch, ("mode", "summary", "error")))
     ok = api.authenticated and not versions.get("paywalled") and ch.get("mode") in ("article_diff", "text_diff")
-    if not status["configured"]:
-        print(f"RESULT: anonymous (set {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} to test a paid account)")
+    if not status["configured"] and not api.authenticated:
+        print(f"RESULT: anonymous (sign in with {login_command()}, or set {MATSNE_USER_ENV} and "
+              f"{MATSNE_PASS_ENV}, to test a paid account)")
     elif ok:
         print("RESULT: OK - signed in and matsne serves the consolidated versions")
     elif api.authenticated:
@@ -3099,11 +3378,154 @@ def _auth_check(doc_id: int = 4578118) -> int:
               "(the account's subscription does not cover it)")
     else:
         print("RESULT: NOT signed in -", status.get("error_code", "unknown"))
-    return 0 if ok or not status["configured"] else 1
+    return 0 if ok or not (status["configured"] or status["saved_session"]["present"]) else 1
+
+
+def save_session_file(cookies: dict, cookie_expires: Optional[float] = None) -> str:
+    """Write the session file (session cookies ONLY - never a username or password) with owner-only
+    permissions where the OS supports them (POSIX 0600 in a 0700 directory; on Windows the file sits
+    in the user's own %APPDATA% profile).  Atomic replace.  Returns the path."""
+    path = session_file_path()
+    os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+    data = {"site": MatsneAPI.BASE,
+            "saved_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "cookie_expires": (datetime.fromtimestamp(cookie_expires, timezone.utc).isoformat(timespec="seconds")
+                               if cookie_expires else None),
+            "cookies": {k: v for k, v in cookies.items() if _SESSION_COOKIE.match(k)},
+            "note": ("matsne.gov.ge session cookie written by `matsne_api.py --login` for the Ordo MCP server. "
+                     "It is a CREDENTIAL while the session lives: do not share it. Delete it with --logout.")}
+    tmp = path + ".tmp"
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+    return path
+
+
+def _utf8_stdout() -> None:
+    import sys
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
+
+def _cli_login(make_api=None, ask=None, ask_secret=None, out=print, check_doc: int = 4578118) -> int:
+    """`python matsne_api.py --login` - ONE interactive sign-in by the user, in their own terminal.
+
+    The username is read with input(), the password with getpass (never echoed); both live only in
+    this process and are never written or printed.  On success only the session cookie is saved
+    (`save_session_file`).  On failure the non-secret diagnostics of the attempt are printed."""
+    import getpass
+    make_api = make_api or MatsneAPI
+    ask = ask or input
+    ask_secret = ask_secret or getpass.getpass
+    path = session_file_path()
+    out("matsne.gov.ge — ერთჯერადი შესვლა Ordo-სთვის / one-time sign-in for Ordo")
+    out("  პაროლი იკითხება მხოლოდ აქ, ეკრანზე არ ჩანს და არსად ინახება; ინახება მხოლოდ სესიის cookie.")
+    out("  The password is read here only, never shown and never stored; only the session cookie is saved to:")
+    out(f"  {path}")
+    out("  ჯერ გამოდით matsne.gov.ge-დან ყველა ბრაუზერში / First sign out of matsne.gov.ge in every browser.")
+    if os.path.exists(path):
+        out("  (a saved session already exists - it is replaced only if this sign-in succeeds)")
+    try:
+        user = (ask("matsne მომხმარებელი / username: ") or "").strip()
+        pw = (ask_secret("matsne პაროლი / password (არ გამოჩნდება / not shown): ") or "") if user else ""
+    except (EOFError, KeyboardInterrupt):
+        out("\nRESULT: შეწყდა / cancelled - nothing was sent or saved")
+        return 2
+    if not user or not pw:
+        out("RESULT: შეწყდა / cancelled - both the username and the password are required; nothing was sent")
+        return 2
+    api = make_api(username=user, password=pw)
+    try:
+        ok = api._login()
+    finally:
+        api._password = ""  # the instance never needs it again ("" = not configured; None would read the env)
+        pw = None
+    diag = api.login_diagnostics()
+    if ok:
+        names = [k for k in api._cookies if _SESSION_COOKIE.match(k)]
+        expiries = [api._cookie_expires.get(k) for k in names if api._cookie_expires.get(k)]
+        saved = save_session_file(api._cookies, min(expiries) if expiries else None)
+        out(f"RESULT: OK — შესვლა წარმატებულია, სესია შენახულია / signed in, session saved: {saved}")
+        if expiries:
+            out(f"  session cookie expires (matsne's own setting): "
+                f"{datetime.fromtimestamp(min(expiries), timezone.utc).date().isoformat()} - matsne may end it earlier")
+        if check_doc:
+            page = api.get_document_html(check_doc)
+            if not api.authenticated:
+                out(f"  check act {check_doc}: matsne answered it as a SIGNED-OUT page right after the sign-in - "
+                    f"the session was not kept (paste this output)")
+            elif page.startswith("ERROR") or "Access Denied" in page[:3000]:
+                out(f"  check act {check_doc}: could not be read now (network / firewall) - not decisive")
+            elif api._paywall(page):
+                out(f"  check act {check_doc}: matsne still serves the ORIGINAL text - the subscription may not "
+                    f"cover this act (signed in nonetheless)")
+            else:
+                out(f"  check act {check_doc}: consolidated text served ✓")
+        out("  Ordo-ს სერვერი ამ სესიას შემდეგ მოთხოვნაზე გამოიყენებს (გადატვირთვა არ სჭირდება) / the MCP "
+            "server uses it on its next request, no restart needed.")
+        out(f"  If {MATSNE_PASS_ENV} is in an MCP client config, it can now be removed. Sign out: "
+            f"{login_command('--logout')}")
+        return 0
+    a = api._auth
+    out(f"RESULT: FAILED — შესვლა ვერ მოხერხდა / sign-in failed: {a.get('error_code') or 'unknown'}")
+    out(f"  {MatsneAPI._LOGIN_HINTS.get(a.get('error_code'), a.get('error', ''))}")
+    out("  Diagnostics (no secrets - safe to paste):")
+    for key in ("cookies_before_post", "session_cookie_received", "session_cookie_held", "final_status",
+                "final_page_title", "final_page_state", "login_form_present", "site_message",
+                "access_denied_page", "captcha_marker"):
+        if key in diag:
+            out(f"    {key}: {diag[key]}")
+    for i, step in enumerate(diag.get("redirect_chain", []), 1):
+        out(f"    step {i}: {step.get('method')} {step.get('path')} -> "
+            f"{step.get('status', step.get('error', '?'))}"
+            + (f" location={step['location']}" if step.get("location") else "")
+            + (f" cookies_set={step['cookies_set']}" if step.get("cookies_set") else " cookies_set=[]")
+            + (" REFUSED" if step.get("refused") else ""))
+    if not diag:
+        out(f"    (the form was not submitted) {a.get('error', '')}")
+    out("  Nothing was saved. A wrong password is NOT retried automatically (the account would be locked).")
+    return 1
+
+
+def _cli_logout(make_api=None, out=print) -> int:
+    """`python matsne_api.py --logout` - end the saved session on matsne (best effort, one request)
+    and delete the session file."""
+    path = session_file_path()
+    if not os.path.exists(path):
+        out(f"RESULT: no saved session / შენახული სესია არ არის ({path})")
+        return 0
+    data = MatsneAPI._read_session_file(path)
+    ended = "unknown"
+    if data:
+        api = (make_api or MatsneAPI)()
+        api._cookies.update(data["cookies"])
+        page = api._request(f"{MatsneAPI.BASE}/ka/user/logout")
+        if isinstance(page, str) and not page.startswith("ERROR"):
+            ended = "yes" if api._page_session(page) == "out" else "unknown"
+    try:
+        os.remove(path)
+    except OSError as e:
+        out(f"RESULT: FAILED to delete {path}: {type(e).__name__}")
+        return 1
+    out(f"RESULT: OK — სესიის ფაილი წაიშალა / session file deleted: {path} (matsne session ended: {ended})")
+    return 0
 
 
 if __name__ == "__main__":
     import sys
+    if "--login" in sys.argv:
+        _utf8_stdout()
+        sys.exit(_cli_login())
+    if "--logout" in sys.argv:
+        _utf8_stdout()
+        sys.exit(_cli_logout())
     if "--auth-check" in sys.argv:
         _ids = [int(a) for a in sys.argv[1:] if a.isdigit()]
         sys.exit(_auth_check(*_ids[:1]))

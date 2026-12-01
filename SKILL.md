@@ -173,9 +173,30 @@ View pages carry everything needed for "which text applied when":
 - **Detection:** `_paywall(html)` (the notice) or a requested publication > 0 answered with active publication 0.
   Every text-bearing result carries `authenticated`; a paywalled one adds `paywalled: true`, `text_version:
   "original"`, `access_warning`, `matsne_notice` (+ `login_error` when a configured login failed).
-- **Credentials:** only the environment variables `MATSNE_USERNAME` / `MATSNE_PASSWORD` (the user's OWN account,
-  set in the MCP client's `env` block), read at login time; never stored on disk, logged or returned. Without
-  them nothing changes.
+- **Saved session (recommended):** the user runs `python matsne_api.py --login` (or `uv --directory <repo> run
+  python matsne_api.py --login`; `login_command()` builds it from the module path) ONCE in their own terminal:
+  username via `input()`, password via `getpass` (never echoed, stored or printed), one `_login()`. On success ONLY
+  the session cookies (`SESS…` / `SSESS…`) + `saved_at` + `cookie_expires` go to `session_file_path()` =
+  `$ORDO_STATE_DIR/matsne_session.json`, else `%APPDATA%\ordo-mcp\` (Windows) / `$XDG_CONFIG_HOME` or
+  `~/.config/ordo-mcp/` - outside the repo, POSIX mode 0600 in a 0700 dir, atomic replace. The file is a
+  CREDENTIAL while the session lives. `--logout` GETs `/ka/user/logout` with it (ends the session on matsne, best
+  effort) and deletes the file. The server (`_activate_saved_session`) loads it lazily at the moment it would log
+  in (first paywalled / denied view page, or `account_status(check=True)`), checks it ONCE with `GET /ka/user`
+  (signed in = body `logged-in` and no login form) → `state ok`, `session_source: "saved_file"`. Signed out →
+  `error_code: saved_session_expired` + the exact re-login command, cookies dropped, that file version (mtime)
+  never tried again; a NEW file (the user re-ran `--login`) is picked up without a restart. A session that ends
+  while in use is reported the same way, once. Then the environment login below is the fallback.
+- **Credentials (alternative):** the environment variables `MATSNE_USERNAME` / `MATSNE_PASSWORD` (the user's OWN
+  account, set in the MCP client's `env` block), read at login time; never stored on disk, logged or returned.
+  With neither a saved session nor these variables nothing changes (anonymous, no `/ka/user` request).
+- **Login diagnostics:** `_login_post` follows redirects BY HAND (opener that never follows; at most 5 hops, GET
+  only, https + matsne host only) so the cookies of every answer, the 302 included, are in the jar before the next
+  request. `_store_cookies` removes deleted cookies (`=deleted`, empty value, `Max-Age=0`, past `Expires`) instead of
+  keeping "deleted" as a value. Each hop goes to `_login_trace` (method, status, masked path - digits → `N`, query
+  values dropped - and cookie NAMES); `_login_diagnose` adds cookies held before the POST, session cookie
+  received / held, final status / title (a profile page title is withheld) / body state / login form / site
+  message (scrubbed) / Access Denied / CAPTCHA marker. `--login` prints all of it on failure; the error text of
+  `login_unconfirmed` carries a one-line summary.
 - **Login:** the Drupal form `POST /ka/user` (`name`, `pass`, `form_build_id`, `form_id=user_login`, `op`), lazily on
   the first paywalled / denied view page (`_auth_refetch` inside `get_document_html`) or via
   `account_status(check=True)`. Signed-in vs signed-out is read from the `<body>` class (`logged-in` /
@@ -185,9 +206,12 @@ View pages carry everything needed for "which text applied when":
   `blocked_by_firewall` are retried after 5 min, twice at most. An expired session (signed-out page while state
   `ok`) triggers one re-login, never sooner than 5 min after the last one. A CAPTCHA is reported, not solved.
 - **`account_status(check=False)`** (tool `matsne_account_status`): `configured`, `authenticated`, `state`
-  (`anonymous` | `ok` | `failed` | `expired`), `error_code`, `error`, `logged_in_at`.
-- **Live check:** the user sets the two variables in their own terminal and runs `python matsne_api.py
-  --auth-check [doc_id]` - it prints states and counts only.
+  (`anonymous` | `ok` | `failed` | `expired`), `session_source`, `error_code`, `error`, `logged_in_at`,
+  `saved_session` {file, present, state}, `login_command`, `how_to_enable` (tells the agent to OFFER the paid mode
+  with the exact command; the password is typed only in the terminal, never in chat). A paywalled anonymous
+  result's `access_warning` says the same.
+- **Live check:** the user signs in with `--login` (or sets the two variables in their own terminal) and runs
+  `python matsne_api.py --auth-check [doc_id]` - it prints states and counts only.
 - **Signed-in pages** (confirmed 2026-12-01 in the account owner's browser session): `<body class="… logged-in …">`;
   `/ka/user` without the login form; the current page of a paid act = its latest publication with the notice block
   "კონსოლიდირებული ვერსია (საბოლოო)"; `?publication=N` serves exactly N (older ones with "ყურადღება! ვერსია … არ

@@ -51,7 +51,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 361 tests in 14 files —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 372 tests in 14 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -77,8 +77,12 @@ uv run python -c "from mcp_server import *" # verify imports
 
 # live (real internet)
 python matsne_api.py                        # live test: matsne legislation
-python matsne_api.py --auth-check           # live test: signed-in (paid) access; needs MATSNE_USERNAME / MATSNE_PASSWORD
-                                            # in the USER's own shell - prints no secrets; never set them yourself
+python matsne_api.py --login                # USER ONLY, interactive: one sign-in, saves the session cookie (never the
+                                            # password) outside the repo; prints non-secret diagnostics on failure.
+                                            # An agent never runs it, types or asks for the password
+python matsne_api.py --logout               # end the saved session on matsne + delete the file
+python matsne_api.py --auth-check           # live test: signed-in (paid) access; uses the --login session or
+                                            # MATSNE_USERNAME / MATSNE_PASSWORD in the USER's own shell - prints no secrets
 python court_api.py                         # live test: ecd + supreme + grand chamber
 python court_registers_api.py               # live test: court notices, insolvency, hearings
 python higher_courts_api.py                 # live test: constcourt + echr (HUDOC) + HUDOC-EXEC
@@ -143,7 +147,10 @@ key is `mcp`, not `mcpServers`; the first start resolves dependencies, so keep a
 }
 ```
 
-Optional paid matsne account (the user's OWN): add `"env": {"MATSNE_USERNAME": "…", "MATSNE_PASSWORD": "…"}`
+Optional paid matsne account (the user's OWN): recommended, the user runs
+`uv --directory PATH_TO_REPO run python matsne_api.py --login` once in a terminal (no restart, no password in any
+config; the session file `%APPDATA%\ordo-mcp\matsne_session.json` / `~/.config/ordo-mcp/` is a credential while the
+session lives). Alternative: add `"env": {"MATSNE_USERNAME": "…", "MATSNE_PASSWORD": "…"}`
 to the Claude Desktop entry, or `"environment": {…}` to the opencode entry. Never put credentials in the
 repo, a test, a log or a chat message; an agent must not type or ask for the password.
 
@@ -179,8 +186,16 @@ after pushing `master`, run `git pull` there or opencode keeps serving the old t
   resolutions); signed out it answers EVERY `?publication=N` of such an act with the ORIGINAL text (HTTP 200)
   plus the notice "… კონსოლიდირებული ვარიანტის ნახვა ფასიანია". `_access_fields()` puts `authenticated` on
   every text-bearing result and `paywalled` / `text_version: "original"` / `access_warning` on a paywalled
-  one; `compare_versions` refuses a paywalled act (`error_code: "paywalled"`). Credentials come ONLY from
-  `MATSNE_USERNAME` / `MATSNE_PASSWORD` (read at login time, never stored / logged / returned).
+  one; `compare_versions` refuses a paywalled act (`error_code: "paywalled"`). Session sources, in order:
+  (1) the file saved by `--login` (`session_file_path()`: `$ORDO_STATE_DIR`, `%APPDATA%\ordo-mcp`,
+  `~/.config/ordo-mcp`; session cookies + `saved_at` only), checked once per file version with `GET /ka/user`
+  (`_activate_saved_session`; signed out → `saved_session_expired` + `login_command()`, never looped; a new
+  file is picked up without restart); (2) `MATSNE_USERNAME` / `MATSNE_PASSWORD` (read at login time, never
+  stored / logged / returned). Neither → anonymous, no extra request. Paywalled anonymous results and
+  `account_status().how_to_enable` tell the agent to OFFER the paid mode with this install's command.
+  `_login_post` follows redirects by hand (≤ 5 hops, GET only, https + matsne host), records `_login_trace`
+  (status, masked path, cookie NAMES); `_store_cookies` drops deleted / expired cookies; `_login_diagnose`
+  → `login_diagnostics()` is what `--login` prints on failure.
   `get_document_html` → `_auth_refetch` signs in lazily (first paywalled or denied page), `_login` submits
   the Drupal form ONCE; `LOGIN_FATAL` codes (bad_credentials, captcha_required, account_blocked, …) are never
   resubmitted in the process, network errors twice at most (5 min apart), an expired session (signed-out
@@ -727,14 +742,15 @@ Verified 2026-12-01 (matsne help page `/ka/node/206` + live pages); the earlier 
   Signed out, the view page AND `linked/{id}/document` return the ORIGINAL text for any publication, HTTP 200,
   with only a notice in the page — e.g. MoF Order №996 (1167887): 402 amending acts, anonymous text = 2011.
   The wrapper flags this (`paywalled`) instead of passing the original off as current; nothing bypasses it
-- **With the user's own account** (`MATSNE_USERNAME` / `MATSNE_PASSWORD`): the server signs in and reads what
+- **With the user's own account** (`--login` saved session, or `MATSNE_USERNAME` / `MATSNE_PASSWORD`): the server signs in and reads what
   that subscription covers. Confirmed 2026-12-01 in a browser session the account owner signed in to (doc
   4578118 and 1167887): every page has `<body class="… logged-in …">`; `/ka/user` shows no login form; the
   current page is the latest publication (notice block = "კონსოლიდირებული ვერსია (საბოლოო)", tree URL
   `/tree/{id}/31`, PDF `/download/{id}/31/ge/pdf`); `?publication=30` and `=0` serve exactly that version
   (notice "ყურადღება! ვერსია … არ წარმოადგენს დოკუმენტის ბოლო რედაქციას"); `linked/{id}/document` returns the
   CONSOLIDATED text; laws look the same as signed out. Still unverified: the wrapper's own form POST end to end
-  (`python matsne_api.py --auth-check`, run by the account owner), the page a wrong password gets, and the
+  (one live attempt from opencode on 2026-12-01 ended `login_unconfirmed`, cause unknown; `python matsne_api.py
+  --login`, run by the account owner, now prints the facts to tell the causes apart), the page a wrong password gets, and the
   notice for an account without a right to the act — those offline fixtures are synthetic
 - Accounts are personal: each user configures their own; do not ship or share one account
 - **Access Denied documents** (e.g. 6382847, 6427001) answer the generic denial page on every endpoint, also for

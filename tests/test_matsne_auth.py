@@ -21,15 +21,23 @@ Fixtures (tests/fixtures/matsne/):
   with, and the notice shown to an account that has no right to an act.
 """
 
+import email.message
+import io
 import json
 import os
 import re
 import sys
+import tempfile
+import time
+import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import matsne_api  # noqa: E402
-from matsne_api import MATSNE_PASS_ENV, MATSNE_USER_ENV, MatsneAPI  # noqa: E402
+from matsne_api import MATSNE_PASS_ENV, MATSNE_USER_ENV, STATE_DIR_ENV, MatsneAPI  # noqa: E402
+
+if __name__ == "__main__":  # plain-script run: never touch the user's real saved session (pytest: conftest.py)
+    os.environ[STATE_DIR_ENV] = tempfile.mkdtemp(prefix="ordo-state-")
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "matsne"
 DOC, CIVIL, AMENDING = 4578118, 31702, 7036991  # 7036991 = the act behind version 31 of DOC
@@ -73,14 +81,27 @@ def consolidated(pub: int) -> str:
     return h.replace(MARK, {31: V31, 30: V30}.get(pub, "") + MARK, 1)
 
 
-class Site(MatsneAPI):
-    """MatsneAPI in front of a fake matsne: page fetches and the login POST come from fixtures."""
+SESS = "SSESS0123456789abcdef0123456789abcdef"
 
-    def __init__(self, accepts=(USER, PASS), **kw):
+
+class World:
+    """Server-side state of the fake matsne, shared by several clients (the `--login` process and the
+    MCP server process): the session tokens it currently accepts."""
+
+    def __init__(self):
+        self.sessions = set()
+        self.issued = 0
+
+
+class Site(MatsneAPI):
+    """MatsneAPI in front of a fake matsne: page fetches and the login POST come from fixtures.
+    A request is signed in when its session cookie is a token the (shared) World accepts."""
+
+    def __init__(self, accepts=(USER, PASS), world=None, **kw):
         kw.setdefault("rate_limit", 0)
         super().__init__(**kw)
         self.accepts = accepts
-        self.signed_in = False       # server-side session state
+        self.world = world or World()
         self.posts = []              # every login form submission (field dicts)
         self.gets = []
         self.login_page = LOGIN_FORM
@@ -88,9 +109,21 @@ class Site(MatsneAPI):
         self.extra = {(CIVIL, None): fx("civil_v140.html"), (CIVIL, 140): fx("civil_v140.html"),
                       (CIVIL, 138): fx("civil_v138.html"), (AMENDING, None): fx("amending_act.html")}
 
+    @property
+    def signed_in(self):
+        return self._cookies.get(SESS) in self.world.sessions
+
+    @signed_in.setter
+    def signed_in(self, value):
+        if not value:
+            self.world.sessions.clear()  # the server dropped every session
+
     def _request(self, url, method="GET", data=None, accept_json=False, retries=2):
         path = url[len(self.BASE):]
         self.gets.append(path)
+        if path == "/ka/user/logout":
+            self.world.sessions.discard(self._cookies.get(SESS))
+            return self.login_page
         if path == "/ka/user":
             return LOGIN_OK if self.signed_in else self.login_page
         m = re.fullmatch(r'/(?:ka|en)/document/view/(\d+)(?:\?publication=(\d+))?', path)
@@ -107,14 +140,23 @@ class Site(MatsneAPI):
         if self.post_answer is not None:
             return self.post_answer
         if (fields.get("name"), fields.get("pass")) == self.accepts:
-            self.signed_in = True
-            self._cookies["SSESS0123456789abcdef0123456789abcdef"] = "session-token"
+            self.world.issued += 1
+            token = f"session-token-{self.world.issued}"
+            self.world.sessions.add(token)
+            self._cookies[SESS] = token
             return LOGIN_OK
-        self._cookies["SSESS0123456789abcdef0123456789abcdef"] = "anonymous-messages"  # Drupal does this
+        self._cookies[SESS] = "anonymous-messages"  # Drupal does this
         return LOGIN_BAD
 
 
+def fresh_state(monkeypatch):
+    """An empty saved-session directory of its own (also for plain-script runs, where no conftest
+    isolates the tests from each other)."""
+    monkeypatch.setitem(os.environ, STATE_DIR_ENV, tempfile.mkdtemp(prefix="ordo-state-"))
+
+
 def no_env(monkeypatch):
+    fresh_state(monkeypatch)
     monkeypatch.setitem(os.environ, MATSNE_USER_ENV, "")
     monkeypatch.setitem(os.environ, MATSNE_PASS_ENV, "")
 
@@ -322,10 +364,265 @@ def test_page_session_and_scrub_helpers():
     assert "w0rd" not in s and s.count("***") == 3
 
 
-def test_login_post_refuses_to_follow_a_redirect_to_another_host():
-    src = Path(matsne_api.__file__).read_text(encoding="utf-8")
-    body = src[src.index("def _login_post"):src.index("def _login_message")]
-    assert "target.hostname != host" in body and "return None" in body and "retries" not in body.split('"""')[2]
+# ── the real _login_post against a fake network (redirects, cookies, trace) ──
+
+def _msg(*headers):
+    m = email.message.Message()
+    for k, v in headers:
+        m[k] = v
+    return m
+
+
+class _Resp:
+    def __init__(self, status, headers, body):
+        self.status, self.headers, self._body = status, _msg(*headers), body.encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def read(self):
+        return self._body
+
+
+class Opener:
+    """Stands in for the urllib opener of `_login_post`: answers in order; 3xx / 4xx / 5xx raise
+    HTTPError exactly like an opener that does not follow redirects."""
+
+    def __init__(self, answers):
+        self.answers, self.requests = list(answers), []
+
+    def open(self, req, timeout=None):
+        self.requests.append({"method": req.get_method(), "url": req.full_url, "data": req.data,
+                              "cookie": req.get_header("Cookie") or ""})
+        status, headers, body = self.answers.pop(0)
+        if status != 200:
+            raise urllib.error.HTTPError(req.full_url, status, "x", _msg(*headers), io.BytesIO(body.encode()))
+        return _Resp(status, headers, body)
+
+
+class RealPost(Site):
+    """Site whose login POST runs the REAL MatsneAPI._login_post over a scripted Opener."""
+    _login_post = MatsneAPI._login_post
+
+    def __init__(self, answers=(), **kw):
+        super().__init__(**kw)
+        self.opener = Opener(answers)
+
+    def _login_opener(self):
+        return self.opener
+
+
+OLD = "SESSfedcba9876543210fedcba98765432"
+FUTURE = "Wed, 01-Jan-2048 00:00:00 GMT"
+
+
+def test_login_post_carries_the_302_session_cookie_and_records_the_chain():
+    api = RealPost([(302, [("Set-Cookie", f"{OLD}=deleted; expires=Thu, 01-Jan-1970 00:00:01 GMT; Max-Age=0; path=/"),
+                           ("Set-Cookie", f"{SESS}=tok-1; expires={FUTURE}; path=/; secure; HttpOnly"),
+                           ("Location", "https://matsne.gov.ge/ka/user/4242")], ""),
+                    (200, [], LOGIN_OK)])
+    api._cookies.update({OLD: "anonymous-old", "TS01a2b3c4": "fw"})
+    page = api._login_post("https://matsne.gov.ge/ka/user", {"name": USER, "pass": PASS})
+    assert page == LOGIN_OK
+    post, get = api.opener.requests
+    assert post["method"] == "POST" and b"fixture-user" in post["data"] and "anonymous-old" in post["cookie"]
+    assert get["method"] == "GET" and get["data"] is None and get["url"].endswith("/ka/user/4242")
+    assert f"{SESS}=tok-1" in get["cookie"] and OLD not in get["cookie"] and "deleted" not in get["cookie"]
+    assert OLD not in api._cookies and api._cookies[SESS] == "tok-1" and api._cookie_expires[SESS] > time.time()
+    assert api._login_trace == [
+        {"method": "POST", "path": "/ka/user", "status": 302, "cookies_set": [OLD, SESS], "location": "/ka/user/N"},
+        {"method": "GET", "path": "/ka/user/N", "status": 200, "cookies_set": []}]
+
+
+def test_login_post_posts_once_and_refuses_redirects_off_matsne():
+    for location in ("https://evil.example/ka/user", "http://matsne.gov.ge/ka/user"):
+        api = RealPost([(302, [("Set-Cookie", f"{SESS}=tok"), ("Location", location)], "")])
+        page = api._login_post("https://matsne.gov.ge/ka/user", {"name": USER, "pass": PASS})
+        assert page.startswith("ERROR: RedirectRefused") and len(api.opener.requests) == 1
+        assert api._login_trace[0]["refused"] is True and "evil" not in json.dumps(api._login_trace)
+    api = RealPost([(307, [("Location", "/ka/user")], ""), (307, [("Location", "/ka/user")], ""), (200, [], LOGIN_FORM)])
+    assert api._login_post("https://matsne.gov.ge/ka/user", {"name": USER, "pass": PASS}) == LOGIN_FORM
+    assert [r["method"] for r in api.opener.requests] == ["POST", "GET", "GET"]   # the form is never re-posted
+    loop = RealPost([(302, [("Location", "/ka/user/1")], "")] * 10)
+    assert loop._login_post("https://matsne.gov.ge/ka/user", {}).startswith("ERROR: TooManyRedirects")
+    assert len(loop.opener.requests) == loop.LOGIN_MAX_REDIRECTS + 1
+
+
+def test_cookie_jar_honours_deletion_and_expiry():
+    api = MatsneAPI()
+    api._cookies.update(a="1", b="2", c="3")
+    names = api._store_cookies(_msg(("Set-Cookie", "a=; path=/"), ("Set-Cookie", "b=x; Max-Age=0"),
+                                    ("Set-Cookie", "c=deleted; expires=Thu, 01 Jan 1970 00:00:01 GMT"),
+                                    ("Set-Cookie", "d=v=1; Max-Age=60")))
+    assert names == ["a", "b", "c", "d"] and api._cookies == {"d": "v=1"} and api._cookie_expires["d"] > time.time()
+
+
+# ── `--login` diagnostics ───────────────────────────────────────────────
+
+def test_failed_login_prints_the_diagnostic_facts_and_no_secrets(monkeypatch):
+    fresh_state(monkeypatch)
+    final = PAYWALLED.replace('<div class="alert alert-info">',
+                              f'<div class="messages error">Hello {USER}, something odd.</div>\n'
+                              '<div class="alert alert-info">', 1)
+    answers = [(302, [("Set-Cookie", "TS01a2b3c4=tsval-secret-1; path=/"),
+                      ("Location", "https://matsne.gov.ge/ka/user/4242?destination=node/5")], ""),
+               (403, [("Set-Cookie", "TS01a2b3c4=tsval-secret-2; path=/")], final)]
+    lines, made = [], []
+
+    def make_api(**kw):
+        made.append(RealPost(answers, **kw))
+        return made[-1]
+    rc = matsne_api._cli_login(make_api=make_api, ask=lambda _: USER, ask_secret=lambda _: PASS, out=lines.append)
+    text = "\n".join(lines)
+    assert rc == 1 and "FAILED" in text and "login_unconfirmed" in text
+    assert "step 1: POST /ka/user -> 302 location=/ka/user/N?destination=… cookies_set=['TS01a2b3c4']" in text
+    assert "step 2: GET /ka/user/N?destination=… -> 403" in text
+    assert "session_cookie_received: False" in text and "final_page_state: signed-out" in text
+    assert "login_form_present: False" in text and "final_status: 403" in text
+    assert "site_message: Hello ***, something odd." in text and "withheld" in text  # profile-page title
+    assert "cookies_before_post: []" in text
+    for secret in (USER, PASS, "4242", "tsval-secret", "node/5"):
+        assert secret not in text, secret
+    assert not os.path.exists(matsne_api.session_file_path())           # nothing saved
+    assert made[0]._password == "" and len(made[0].opener.requests) == 2
+    diag = made[0].login_diagnostics()
+    assert diag["redirect_chain"][0]["status"] == 302 and diag["session_cookie_held"] is False
+
+
+def test_login_cli_cancel_sends_nothing():
+    lines, made = [], []
+    rc = matsne_api._cli_login(make_api=lambda **kw: made.append(1), ask=lambda _: USER,
+                               ask_secret=lambda _: "", out=lines.append)
+    assert rc == 2 and made == [] and "cancelled" in lines[-1]
+
+
+# ── `--login` success, the saved session in the server, expiry, env fallback, `--logout` ──
+
+def _login(world):
+    lines = []
+    rc = matsne_api._cli_login(make_api=lambda **kw: Site(world=world, **kw), ask=lambda _: USER,
+                               ask_secret=lambda _: PASS, out=lines.append)
+    return rc, lines
+
+
+def test_login_cli_saves_only_the_session_cookie_outside_the_repo(monkeypatch):
+    no_env(monkeypatch)
+    world = World()
+    rc, lines = _login(world)
+    text = "\n".join(lines)
+    assert rc == 0 and "RESULT: OK" in text and "consolidated text served" in text
+    path = Path(matsne_api.session_file_path())
+    repo = Path(matsne_api.__file__).resolve().parent
+    assert path.exists() and repo not in path.resolve().parents
+    raw = path.read_text(encoding="utf-8")
+    data = json.loads(raw)
+    assert data["cookies"] == {SESS: "session-token-1"} and data["saved_at"] and data["site"] == MatsneAPI.BASE
+    assert USER not in raw and PASS not in raw and "pass" not in data and "name" not in data
+    if os.name != "nt":
+        assert (path.stat().st_mode & 0o777) == 0o600
+    for secret in (USER, PASS, "session-token"):
+        assert secret not in text
+
+
+def test_server_uses_the_saved_session_and_reads_the_consolidated_text(monkeypatch):
+    no_env(monkeypatch)
+    world = World()
+    assert _login(world)[0] == 0
+    server = Site(world=world)                                           # a different process: no credentials
+    assert server.account_status()["saved_session"]["state"] == "not_checked_yet"
+    assert "paywalled" not in server.get_article("1145", doc_id=CIVIL) and "/ka/user" not in server.gets
+    text = server.get_full_text(DOC)
+    assert text["authenticated"] is True and "paywalled" not in text and "ვერსია 31" in text["text"]
+    assert server.posts == [] and server.gets.count("/ka/user") == 1
+    status = server.account_status()
+    assert status["state"] == "ok" and status["session_source"] == "saved_file"
+    assert status["saved_session"]["state"] == "ok" and "how_to_enable" not in status
+    art = server.get_article("2", doc_id=DOC, publication=30)
+    assert "ვერსია 30" in art["text"] and server.gets.count("/ka/user") == 1
+    no_secrets(status, text, art, repr(server))
+
+
+def test_expired_saved_session_is_reported_once_with_the_login_command(monkeypatch):
+    no_env(monkeypatch)
+    world = World()
+    assert _login(world)[0] == 0
+    world.sessions.clear()                                               # matsne ended the session
+    server = Site(world=world)
+    first = server.get_full_text(DOC)
+    assert first["authenticated"] is False and first["paywalled"] is True
+    err = first["login_error"]
+    assert err["error_code"] == "saved_session_expired" and matsne_api.login_command() in err["error"]
+    for _ in range(3):
+        server.get_full_text(DOC)
+        server.account_status(check=True)
+    assert server.gets.count("/ka/user") == 1 and server.posts == []    # checked once, never looped
+    status = server.account_status()
+    assert status["error_code"] == "saved_session_expired" and status["saved_session"]["state"] == "expired"
+    assert matsne_api.login_command() in status["how_to_enable"] and "never typed into the chat" in status["how_to_enable"]
+    # the user runs --login again: picked up on the next need, without a restart
+    assert _login(world)[0] == 0
+    p = matsne_api.session_file_path()
+    os.utime(p, (time.time() + 5, time.time() + 5))
+    assert server.get_full_text(DOC)["authenticated"] is True and server.account_status()["session_source"] == "saved_file"
+    # ... and a session that ends WHILE in use is reported once, too
+    server.signed_in = False
+    lost = server.get_full_text(DOC)
+    assert lost["login_error"]["error_code"] == "saved_session_expired" and server.gets.count("/ka/user") == 2
+    server.get_full_text(DOC)
+    assert server.gets.count("/ka/user") == 2
+
+
+def test_env_login_is_the_fallback_after_an_expired_saved_session(monkeypatch):
+    no_env(monkeypatch)
+    world = World()
+    assert _login(world)[0] == 0
+    world.sessions.clear()
+    monkeypatch.setitem(os.environ, MATSNE_USER_ENV, USER)
+    monkeypatch.setitem(os.environ, MATSNE_PASS_ENV, PASS)
+    server = Site(world=world)
+    text = server.get_full_text(DOC)
+    assert text["authenticated"] is True and len(server.posts) == 1
+    status = server.account_status()
+    assert status["session_source"] == "environment" and status["saved_session"]["state"] == "expired"
+    no_secrets(status, text)
+
+
+def test_unreadable_saved_session_file_stays_anonymous(monkeypatch):
+    no_env(monkeypatch)
+    p = Path(matsne_api.session_file_path())
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text('{"cookies": {"not_a_session": "x"}}', encoding="utf-8")
+    server = Site()
+    doc = server.get_full_text(DOC)
+    assert doc["paywalled"] is True and "/ka/user" not in server.gets and server.posts == []
+    assert server.account_status()["saved_session"]["state"] == "invalid"
+
+
+def test_paywalled_result_offers_the_paid_mode_with_this_install_command(monkeypatch):
+    no_env(monkeypatch)
+    doc = Site().get_full_text(DOC)
+    cmd = matsne_api.login_command()
+    assert cmd.endswith("run python matsne_api.py --login") and str(Path(matsne_api.__file__).resolve().parent) in cmd
+    assert "OFFER" in doc["access_warning"] and cmd in doc["access_warning"]
+    assert "never in the chat" in doc["access_warning"]
+    status = Site().account_status()
+    assert cmd in status["how_to_enable"] and status["login_command"] == cmd
+
+
+def test_logout_ends_the_session_and_deletes_the_file(monkeypatch):
+    no_env(monkeypatch)
+    world = World()
+    assert _login(world)[0] == 0 and world.sessions
+    lines = []
+    assert matsne_api._cli_logout(make_api=lambda: Site(world=world), out=lines.append) == 0
+    assert not os.path.exists(matsne_api.session_file_path()) and not world.sessions
+    assert "matsne session ended: yes" in lines[-1] and "session-token" not in lines[-1]
+    lines.clear()
+    assert matsne_api._cli_logout(make_api=lambda: Site(world=world), out=lines.append) == 0
+    assert "no saved session" in lines[-1]
 
 
 # ── "what changed" ────────────────────────────────────────────────
