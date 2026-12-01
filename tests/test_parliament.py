@@ -314,6 +314,30 @@ def test_recorded_search_page_normalizes(monkeypatch):
     assert res["bills"][0]["registration_date"] and res["bills"][0]["type"]
 
 
+# ── optional egress proxy (only this origin, only when configured) ──
+
+def test_no_proxy_configured_means_direct_requests(monkeypatch):
+    import parliament_api
+    monkeypatch.setattr(ParliamentAPI, "PROXY_ENV", "ORDO_TEST_PROXY_VARIABLE_NEVER_SET")
+    monkeypatch.setattr(parliament_api.os.path, "expanduser", lambda p: "Z:/no-such-ordo-home")
+    assert ParliamentAPI()._opener() is None
+
+
+def test_proxy_from_env_builds_one_cached_opener_for_this_class_only(monkeypatch):
+    import urllib.request
+    import parliament_api
+    from court_api import _BaseAPI
+    monkeypatch.setitem(parliament_api.os.environ, ParliamentAPI.PROXY_ENV, " http://127.0.0.1:8080 ")
+    api = ParliamentAPI()
+    opener = api._opener()
+    proxies = [h.proxies for h in opener.handlers if isinstance(h, urllib.request.ProxyHandler)]
+    assert proxies == [{"http": "http://127.0.0.1:8080", "https": "http://127.0.0.1:8080"}]
+    assert api._opener() is opener                      # cached while the setting is unchanged
+    monkeypatch.setitem(parliament_api.os.environ, ParliamentAPI.PROXY_ENV, "http://127.0.0.1:9090")
+    assert api._opener() is not opener                  # a changed setting is picked up
+    assert _BaseAPI()._opener() is None                 # every other source stays direct
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from _harness import run

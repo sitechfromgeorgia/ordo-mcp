@@ -435,10 +435,24 @@ On Windows use a path such as `C:\\Users\\you\\ordo-mcp`. Restart Claude Desktop
 | Supreme Court `rate_limited` / `blocked_for_bot_activity` | supremecourt.ge allows 10 requests/minute and bans bots; wait, or use https://www.supremecourt.ge/ka/cases directly |
 | HUDOC returns empty | HUDOC throttles bursts; call `echr_*` tools one at a time and retry once |
 
+### Parliament (info.parliament.ge) behind a WAF
+
+`info.parliament.ge` returns **HTTP 403** to datacenter IPs while the same request from a Georgian
+residential IP returns 200. If you have such an egress exposed as an **HTTP proxy**, point Ordo at it —
+only `ParliamentAPI` traffic is routed through it, every other source stays direct:
+
+```sh
+export ORDO_PARLIAMENT_PROXY=http://127.0.0.1:8080      # or:
+mkdir -p ~/.config/ordo && printf '{"parliament_proxy":"http://127.0.0.1:8080"}' > ~/.config/ordo/egress.json
+```
+
+Unset means direct requests (and the 403 stays). Any SOCKS5-only egress can be bridged to HTTP in
+~100 lines of stdlib (see the `socks-http-bridge` pattern); no dependency is added to Ordo itself.
+
 ### Development and tests
 
 ```sh
-# offline suite (no network): 414 tests + 7 smoke checks
+# offline suite (no network): 416 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py

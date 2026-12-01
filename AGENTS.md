@@ -54,7 +54,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 414 tests in 15 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 416 tests in 15 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -307,6 +307,9 @@ which survives the window (seen 2026-12-01: ordo still ran the 12:24 code after 
 - `search_bills()` newest first, `get_bill()` = stages + votes + committees + file URLs +
   `review_procedure`, `bill_note`, `session_number`, `bureau_number`, `resolution`;
   `get_package_bills()`, `bill_types()`
+- Optional egress proxy: info.parliament.ge answers HTTP 403 to datacenter IPs. `_BaseAPI._opener()` is a
+  hook (None = direct `urlopen`); only `ParliamentAPI` overrides it, reading an HTTP proxy from
+  `ORDO_PARLIAMENT_PROXY` or `~/.config/ordo/egress.json` (`{"parliament_proxy": …}`). Unset = direct
 
 ### Research (`research.py`)
 
