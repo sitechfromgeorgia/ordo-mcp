@@ -230,6 +230,29 @@ def test_blocked_account_is_fatal():
     assert len(api.posts) == 1
 
 
+def test_unconfirmed_login_explains_itself_without_secrets():
+    """Seen live 2026-12-01: the form was accepted for sending but the answer was a signed-out page
+    without the login form (the account was signed in in a browser at the time)."""
+    api = Site(username=USER, password=PASS)
+    api.post_answer = PAYWALLED                                          # signed-out page, no login form
+    status = api.account_status(check=True)
+    assert status["error_code"] == "login_unconfirmed" and "signed in somewhere else" in status["error"]
+    assert "signed-out visitor" in status["error"] and "login form on the page: no" in status["error"]
+    assert "session cookie received: no" in status["error"]
+    api.get_full_text(DOC)
+    assert len(api.posts) == 1                                           # fatal until restart
+    no_secrets(status)
+    limited = Site(username=USER, password=PASS)                         # SYNTHETIC wording of a session-limit refusal
+    limited.post_answer = PAYWALLED.replace('<div class="alert alert-info">', '<div class="alert alert-warning">'
+                                            'The maximum number of simultaneous sessions for your account has been '
+                                            'reached.</div>\n<div class="alert alert-info">', 1)
+    status = limited.account_status(check=True)
+    assert status["error_code"] == "session_limit" and "simultaneous sessions" in status["error"]
+    limited.post_answer = None
+    limited._auth["last_attempt"] -= limited.LOGIN_RETRY_COOLDOWN + 1
+    assert limited.get_full_text(DOC)["authenticated"] is True          # not fatal: works once the other session is gone
+
+
 def test_only_one_variable_set_is_misconfigured(monkeypatch):
     no_env(monkeypatch)
     monkeypatch.setitem(os.environ, MATSNE_USER_ENV, USER)

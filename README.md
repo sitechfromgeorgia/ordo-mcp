@@ -414,7 +414,7 @@ On Windows use a path such as `C:\\Users\\you\\ordo-mcp`. Restart Claude Desktop
 ### Development and tests
 
 ```sh
-# offline suite (no network): 360 tests + 7 smoke checks
+# offline suite (no network): 361 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py

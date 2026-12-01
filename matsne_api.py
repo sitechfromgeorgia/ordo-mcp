@@ -289,7 +289,11 @@ class MatsneAPI:
         "account_blocked": "matsne reports the account as blocked / temporarily locked - the user must "
                            "resolve it on matsne.gov.ge",
         "login_unconfirmed": "the login form was submitted but the answer does not look like a signed-in "
-                             "page - not retried",
+                             "page - not retried. A likely cause: the same matsne account is signed in "
+                             "somewhere else (a browser) and matsne refused a second session - sign out "
+                             "there and restart the server",
+        "session_limit": "matsne refused the login because of its limit on simultaneous sessions - sign "
+                         "out of the account in the browser / other device; retried later",
         "layout_changed": "matsne's login page no longer has the expected form - the wrapper needs an update",
         "misconfigured": f"set BOTH {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} (only one of them is set)",
         "network_error": "matsne could not be reached for the login - retried later",
@@ -370,9 +374,20 @@ class MatsneAPI:
     @staticmethod
     def _login_message(html: str) -> str:
         """Text of the site's error message box on the login page ("" when none)."""
-        m = re.search(r'<div\b[^>]*class="[^"]*(?:alert-danger|messages\s+error|alert-error)[^"]*"[^>]*>(.*?)</div>',
-                      html or "", re.S)
-        return MatsneAPI._norm_ws(MatsneAPI._fragment_to_text(m.group(1)))[:300] if m else ""
+        for classes in (r'alert-danger|messages\s+error|alert-error',
+                        r'alert-warning|alert-info|alert-success|messages\s+(?:warning|status)'):
+            m = re.search(r'<div\b[^>]*class="[^"]*(?:' + classes + r')[^"]*"[^>]*>(.*?)</div>', html or "", re.S)
+            if m:
+                return MatsneAPI._norm_ws(MatsneAPI._fragment_to_text(m.group(1)))[:300]
+        return ""
+
+    def _login_facts(self, html: str) -> str:
+        """Non-secret description of the page a login attempt ended on (for the error text)."""
+        title = re.search(r'<title[^>]*>(.*?)</title>', html or "", re.S)
+        title = self._norm_ws(html_lib.unescape(title.group(1)))[:80] if title else ""
+        return (f"page title: {title!r}; page rendered for a signed-{self._page_session(html) or 'unknown'} "
+                f"visitor; session cookie received: {'yes' if self._has_session() else 'no'}; "
+                f"login form on the page: {'yes' if _LOGIN_FORM.search(html or '') else 'no'}")
 
     def _login(self) -> bool:
         """Sign in with the configured account.  True = this instance now holds a session.
@@ -439,11 +454,16 @@ class MatsneAPI:
             code = "captcha_required"
         elif re.search(r'block|locked|temporar|დაბლოკ|დროებით|more than \d+ failed', message, re.I):
             code = "account_blocked"
+        elif re.search(r'session|სესი|ერთდროულ|simultaneous|already logged', message, re.I):
+            code = "session_limit"
         elif again:
             code = "bad_credentials"
         else:
             code = "login_unconfirmed"
-        return self._login_fail(code, f"matsne said: {message}" if message else "")
+        detail = f"matsne said: {message}" if message else ""
+        if code in ("login_unconfirmed", "session_limit"):
+            detail = "; ".join(x for x in (detail, self._scrub(self._login_facts(final), pw, user)) if x)
+        return self._login_fail(code, detail)
 
     def _login_ok(self) -> bool:
         a = self._auth

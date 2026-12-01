@@ -51,7 +51,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 360 tests in 14 files —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 361 tests in 14 files —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -101,7 +101,7 @@ uv run mcp_server.py                        # start MCP server (stdio transport)
 On Windows the `__main__` tests print Georgian. Most of them reconfigure stdout to UTF-8; if one
 raises `UnicodeEncodeError` (e.g. `matsne_api.py`), run `$env:PYTHONIOENCODING="utf-8"; python <file>`.
 
-Offline test files: `test_parsers`, `test_matsne_search`, `test_matsne_text`, `test_matsne_auth` (19;
+Offline test files: `test_parsers`, `test_matsne_search`, `test_matsne_text`, `test_matsne_auth` (20;
 login / paywall / `changes`), `test_parliament`,
 `test_research`, `test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (36; agencies +
 regulators), `test_registries` (37), `test_person_search`, `test_party_declarations`,
