@@ -23,11 +23,17 @@ Where the materials live (verified 2026-10):
        12 ECHR judgments vs Georgia  (/ka/analytics/saertashoriso-sasamartloebis-gadatsyvetilebebi, tab 1)
        13 important ECHR judgments   (same page, tab 2)
        23 international acts (Georgian translations)
-     cat='' returns nothing (no global search); 14 (publishing sector) is empty.
+     cat=14 (publishing sector) is empty. NOTE: a site-wide search also seems to exist
+     (POST with alldoc=<text> + searchT, per a 2026 audit) but is NOT wrapped here; use
+     search_materials() (client-side title search over the cached category lists).
 
   2. DECISION DIGESTS  (www.supremecourt.ge/decisions/<slug>)
-     Static HTML, year paragraphs "2025 წ. კრებული: №1, №2 ..." → PDFs,
-     2000–current for civil/criminal/admin, plus disciplinary & qualification.
+     Static HTML, year paragraphs "2025 წ. კრებული: №1, №2 ..." → PDFs, listed from
+     2000 to the current year for civil/criminal/admin, plus disciplinary & qualification.
+     CAUTION: the links of the early years (2000–2007 and a few later ones) are mostly
+     DEAD upstream (404 on both hosts) although the site still lists them. List calls do
+     NOT probe links: every item has available=None ("not checked"); use
+     check_available(url) before relying on a PDF.
 
   3. JOURNAL "მართლმსაჯულება და კანონი"  (www.supremecourt.ge/journal/ka/issues[/N])
      Laravel app; current issue lists articles (author, title, pages, PDF);
@@ -39,7 +45,10 @@ Where the materials live (verified 2026-10):
      matsne's Civil Code) were only on the old site. Their frozen index pages
      (pinned Wayback snapshots, 2022) are embedded below as LEGACY_CATALOG
      (legacy_live=True re-reads them from archive.org); the PDFs themselves are
-     STILL LIVE at https://www.supremecourt.ge/files/upload-file/pdf/<name>.pdf.
+     usually live at https://www.supremecourt.ge/files/upload-file/pdf/<name>.pdf — but
+     ~17 PDFs (2021–24 disciplinary decisions, 2022 digests) exist ONLY on
+     old.supremecourt.ge; items keep the host the page linked to (`url`) and carry the
+     other host as `alt_url`; check_available()/get_material(verify=True) try both.
 
 Authority model (authority_level, higher = stronger; see court_api.py):
    7  ECHR (translations here carry the ECHR judgment's weight; the binding text is
@@ -59,6 +68,9 @@ Usage:
     sp.list_materials("generalizations")
     sp.search_materials("შრომის")
     sp.get_material("https://www.supremecourt.ge/journal/ka/issues/current")
+
+Security: get_material()/check_available() only fetch supremecourt.ge hosts (http/https,
+public IPs, redirects re-checked); anything else is refused with {"error", "url"}.
 """
 
 import html as _html_lib
@@ -69,7 +81,7 @@ import urllib.parse
 import urllib.request
 from typing import Optional
 
-from court_api import _BaseAPI, _html_to_text
+from court_api import _BaseAPI, _html_to_text, _check_public_url, _safe_opener
 
 # ── Authority levels ──────────────────────────────────────────
 AUTHORITY_ECHR = 7
@@ -94,7 +106,10 @@ AUTHORITY_NOTES = {
 
 _WWW = "https://www.supremecourt.ge"
 _LEGACY_PDF = _WWW + "/files/upload-file/pdf/"
+_OLD = "https://old.supremecourt.ge"
 _WAYBACK = "https://web.archive.org/web/{ts}id_/{url}"
+_ALLOWED_HOSTS = ["supremecourt.ge"]      # caller-supplied URLs must be on these hosts
+_PDF_PATH_RE = re.compile(r"^https?://(?:www|old)\.supremecourt\.ge(/files/upload-file/.+)$", re.I)
 
 # ── Category registry ─────────────────────────────────────────
 # source: analytics (POST /get-analitics), decisions (static page),
@@ -209,7 +224,7 @@ CATEGORIES = {
     "digest_civil": {
         "source": "decisions", "page": "/decisions/samoqalaqo-samartlis-saqmeebze",
         "title_ka": "გადაწყვეტილებათა კრებული — სამოქალაქო",
-        "title_en": "Decision collections — civil cases (2000–current, monthly PDFs)",
+        "title_en": "Decision collections — civil cases (listed 2000–current; early-year links are often dead upstream)",
         "kind": "decision_collection", "authority_level": AUTHORITY_ANALYTICAL,
     },
     "digest_criminal": {
@@ -255,18 +270,35 @@ def _clean(text: str) -> str:
 
 
 def _norm_url(href: str, base: str = _WWW) -> str:
-    """Absolute, percent-encoded URL; legacy old-site / relative PDF paths → live www host."""
+    """Absolute, percent-encoded URL. The HOST the page linked to is preserved:
+    old.supremecourt.ge (absolute, or the relative "/old/files/…" form) stays on old —
+    ~17 PDFs exist only there; relative paths resolve to www. Use _alt_url() for the
+    other host."""
     href = _html_lib.unescape(href.strip())
     m = re.search(r"/files/upload-file/pdf/(.+)$", href)
-    if m:  # old.supremecourt.ge, http://, relative ../../files/... → live copy on www
-        href = _LEGACY_PDF + m.group(1)
+    if m:
+        pre = href[:m.start()]
+        if re.match(r"^(?:https?:)?//old\.supremecourt\.ge/?$", pre, re.I) or                 re.match(r"^(?:\.\./|/)*old/?$", pre, re.I):
+            href = _OLD + "/files/upload-file/pdf/" + m.group(1)
+        elif not re.match(r"^(?:https?:)?//", pre) or                 re.match(r"^(?:https?:)?//(?:www\.)?supremecourt\.ge/?$", pre, re.I):
+            href = _LEGACY_PDF + m.group(1)        # relative / bare → live www copy
+        # any other absolute host is left untouched (callers refuse it)
     elif href.startswith("//"):
         href = "https:" + href
-    elif not href.startswith("http"):
+    elif not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", href):
         href = urllib.parse.urljoin(base + "/", href)
     href = re.sub(r"^http://(www\.)?supremecourt\.ge", _WWW, href)
     href = re.sub(r"^https://supremecourt\.ge", _WWW, href)
+    href = re.sub(r"^http://old\.supremecourt\.ge", _OLD, href)
     return urllib.parse.quote(href, safe=":/?&=%#()+,;'@!$*~")
+
+
+def _alt_url(url: str) -> str:
+    """The same upload-file path on the other supremecourt.ge host (www <-> old), or ""."""
+    m = _PDF_PATH_RE.match(url or "")
+    if not m:
+        return ""
+    return (_OLD if url.lower().split("/")[2].startswith("www.") else _WWW) + m.group(1)
 
 
 def _file_type(url: str) -> str:
@@ -383,6 +415,59 @@ class SupremePracticeAPI(_BaseAPI):
                 return f"ERROR: {e}"
         return "ERROR: Wayback fetch failed"
 
+    # ── Safe fetching of caller-influenced supremecourt.ge URLs ──
+
+    def _opener(self):
+        op = getattr(self, "_safe_op", None)
+        if op is None:
+            op = self._safe_op = _safe_opener(_ALLOWED_HOSTS)
+        return op
+
+    def _fetch_text(self, url: str, retries: int = 2) -> str:
+        """GET `url` (supremecourt.ge only; redirects re-checked) → text or "ERROR: …"."""
+        reason = _check_public_url(url, _ALLOWED_HOSTS)
+        if reason:
+            return f"ERROR: refused: {reason}"
+        for attempt in range(retries + 1):
+            self._wait_rate_limit()
+            headers = {"User-Agent": self.UA, "Accept": "text/html,application/xhtml+xml",
+                       "Accept-Language": "ka,en;q=0.9"}
+            if self._cookies:
+                headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self._cookies.items())
+            try:
+                req = urllib.request.Request(url, headers=headers)
+                with self._opener().open(req, timeout=30) as resp:
+                    for h in resp.headers.get_all("Set-Cookie") or []:
+                        m = re.match(r"([^=]+)=([^;]+)", h.strip())
+                        if m:
+                            self._cookies[m.group(1)] = m.group(2)
+                    return resp.read().decode("utf-8", "replace")
+            except Exception as e:
+                if getattr(e, "code", None) in (401, 403, 404, 410):
+                    return f"ERROR: {e}"
+                if attempt < retries:
+                    time.sleep(1 + attempt)
+                    continue
+                return f"ERROR: {e}"
+        return "ERROR: fetch failed"
+
+    def _probe(self, url: str) -> dict:
+        """One liveness probe (Range: bytes=0-0) → {url, status, content_type?, error?}."""
+        reason = _check_public_url(url, _ALLOWED_HOSTS)
+        if reason:
+            return {"url": url, "status": None, "error": f"refused: {reason}"}
+        self._wait_rate_limit()
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": self.UA,
+                                                       "Range": "bytes=0-0"})
+            with self._opener().open(req, timeout=30) as resp:
+                return {"url": url, "status": resp.status,
+                        "content_type": resp.headers.get("Content-Type", "")}
+        except urllib.error.HTTPError as e:
+            return {"url": url, "status": e.code}
+        except Exception as e:
+            return {"url": url, "status": None, "error": str(e)}
+
     # ── Item builder ─────────────────────────────────────────
 
     def _item(self, key: str, title: str, url: str, source_page: str, **extra) -> dict:
@@ -406,7 +491,13 @@ class SupremePracticeAPI(_BaseAPI):
             "authority_level": level,
             "binding": False,
             "source_page": source_page,
+            # None = NOT CHECKED (list calls never probe links; many early-year digest
+            # PDFs are dead upstream). check_available(url) gives the real answer.
+            "available": None,
         }
+        alt = _alt_url(url)
+        if alt:
+            item["alt_url"] = alt
         item.update({k: v for k, v in extra.items() if v not in (None, "")})
         return item
 
@@ -588,9 +679,24 @@ class SupremePracticeAPI(_BaseAPI):
         items = self._cache[category]
         if query:
             items = [it for it in items if self._match(query, it)]
+        notes = ["Links are NOT probed: every item has available=None (not checked). "
+                 "Early-year digest PDFs (2000–2007 and a few later) are often dead upstream; "
+                 "call check_available(url) before relying on a PDF."]
+        extra = {}
         if year:
-            items = [it for it in items if it.get("year") == int(year)
-                     or str(year) in it["title"]]
+            y = int(year)
+            before = len(items)
+            undated = [it for it in items if it.get("year") is None
+                       and str(y) not in it["title"]]
+            items = [it for it in items if it.get("year") == y or str(y) in it["title"]]
+            extra["skipped_undated"] = len(undated)
+            if undated and len(undated) == before:
+                notes.append(f"No item here carries a year, so the year filter cannot be "
+                             f"applied ({len(undated)} undated items skipped); re-run "
+                             f"without year.")
+            elif undated:
+                notes.append(f"{len(undated)} item(s) without a year were skipped by the "
+                             f"year filter — re-run without year to see them.")
         total = len(items)
         if limit:
             items = items[:limit]
@@ -599,7 +705,7 @@ class SupremePracticeAPI(_BaseAPI):
                 "title_en": meta["title_en"],
                 "source_page": (self.BASE + page) if page.startswith("/") else page,
                 "authority_note": AUTHORITY_NOTES.get(meta["kind"], ""),
-                "total": total, "items": items}
+                "total": total, "items": items, **extra, "note": " ".join(notes)}
 
     def _fetch_category(self, key: str):
         meta = CATEGORIES[key]
@@ -651,7 +757,7 @@ class SupremePracticeAPI(_BaseAPI):
         return {"error": f"bad source {src}"}
 
     def _fetch_journal(self) -> list:
-        index = self._get("/journal/ka/issues")
+        index = self._fetch_text(self.BASE + "/journal/ka/issues")
         if index.startswith("ERROR"):
             return {"error": index}
         issue_urls = sorted(set(re.findall(r'href="(https://www\.supremecourt\.ge/journal/ka/issues/\d+)"',
@@ -659,7 +765,7 @@ class SupremePracticeAPI(_BaseAPI):
                             key=lambda u: -int(u.rsplit("/", 1)[-1]))
         items = []
         for iu in issue_urls:
-            html = self._request(iu)
+            html = self._fetch_text(iu)
             if html.startswith("ERROR"):
                 continue
             issue = self._parse_journal_issue(html, iu)
@@ -722,6 +828,10 @@ class SupremePracticeAPI(_BaseAPI):
             {"query", "total", "searched", "errors", "items": [...]} sorted by
             authority_level desc, then year desc.
         """
+        if not (query or "").strip():
+            return {"error": "Empty query — give words to match in titles "
+                             "(use list_materials(category) to browse a category).",
+                    "query": query}
         cats = categories or list(self.DEFAULT_SEARCH)
         results, errors = [], {}
         for c in cats:
@@ -741,27 +851,71 @@ class SupremePracticeAPI(_BaseAPI):
         return {"query": query, "total": len(uniq), "searched": cats,
                 "errors": errors, "items": uniq[:limit] if limit else uniq}
 
-    def get_material(self, url: str, max_chars: int = 0) -> dict:
+    @staticmethod
+    def _parse_journal_index(html: str, index_url: str) -> dict:
+        """The archive index (/journal/ka/issues) -> list of issues (title + url)."""
+        issues, seen = [], set()
+        for m in re.finditer(r'<a\s[^>]*href="([^"]*?/journal/ka/issues/(?:\d+|current))/?"[^>]*>(.*?)</a>',
+                             html, re.S | re.I):
+            url = _norm_url(m.group(1))
+            if url in seen:
+                continue
+            seen.add(url)
+            issues.append({"title": _clean(m.group(2)) or url.rsplit("/", 1)[-1], "url": url})
+        issues.sort(key=lambda i: -(int(i["url"].rsplit("/", 1)[-1])
+                                    if i["url"].rsplit("/", 1)[-1].isdigit() else 10 ** 9))
+        return {"url": index_url, "type": "journal_index", "kind": "journal_article",
+                "authority_level": AUTHORITY_DOCTRINE, "binding": False,
+                "count": len(issues), "issues": issues,
+                "note": "This is the journal ARCHIVE INDEX, not an issue. Call get_material() "
+                        "on one of the issue urls to get its table of contents."}
+
+    def get_material(self, url: str, max_chars: int = 0, verify: bool = False) -> dict:
         """
         Fetch an HTML material (journal issue page, legacy/analytics page) as text.
 
+        Only supremecourt.ge URLs are fetched (http/https, public IPs, redirects
+        re-checked); anything else -> {"error": "...", "url": url}.
+
         PDFs/DOCs are NOT downloaded here — returns {"type": "pdf", "url": ...,
-        "text": None} so the caller can hand the URL to the PDF text extractor
-        (pdf_text.py). Journal issue URLs return the parsed table of contents.
+        "text": None, "available": None} so the caller can hand the URL to the PDF text
+        extractor (pdf_text.py); `alt_url` is the same file on the other host
+        (www <-> old). With verify=True the link is probed on both hosts and the result
+        carries available / resolved_url (and, if dead, error + tried).
+        Journal issue URLs return the parsed table of contents; the archive index
+        (/journal/ka/issues) returns type="journal_index" with the list of issues.
         """
         url = _norm_url(url)
+        reason = _check_public_url(url, _ALLOWED_HOSTS)
+        if reason:
+            return {"error": f"URL refused: {reason}", "url": url}
         ftype = _file_type(url)
         if ftype != "html":
-            return {"url": url, "type": ftype, "text": None,
-                    "note": "Binary document — extract text with the PDF tool "
-                            "(pdf_text.py). Use check_available(url) to verify it is live."}
-        html = self._request(url)
+            out = {"url": url, "type": ftype, "text": None, "available": None,
+                   "note": "Binary document — extract text with the PDF tool "
+                           "(pdf_text.py). Use check_available(url) to verify it is live."}
+            alt = _alt_url(url)
+            if alt:
+                out["alt_url"] = alt
+            if verify:
+                chk = self.check_available(url)
+                out["available"] = chk.get("available")
+                for k in ("resolved_url", "tried", "error", "status", "content_type"):
+                    if k in chk:
+                        out[k] = chk[k]
+            return out
+        html = self._fetch_text(url)
         if html.startswith("ERROR"):
             return {"url": url, "error": html}
+        if re.search(r"/journal/ka/issues/?(?:[?#].*)?$", url):
+            return self._parse_journal_index(html, url)
         if "/journal/" in url and "/issues" in url:
             issue = self._parse_journal_issue(html, url)
             issue.update({"type": "journal_issue", "kind": "journal_article",
                           "authority_level": AUTHORITY_DOCTRINE, "binding": False})
+            if not issue["articles"] and not issue["pdf"]:
+                issue["note"] = ("No articles or PDF could be parsed from this page — it may "
+                                 "not be an issue page; do not treat the issue as empty.")
             return issue
         body = re.sub(r"<(script|style|nav|header|footer)\b.*?</\1>", " ", html,
                       flags=re.S | re.I)
@@ -776,20 +930,44 @@ class SupremePracticeAPI(_BaseAPI):
                 "title": _clean(title_m.group(1)) if title_m else "", "text": text}
 
     def check_available(self, url: str) -> dict:
-        """Cheap liveness check (Range: bytes=0-0) — useful for legacy PDFs."""
+        """Liveness check (Range: bytes=0-0) of a supremecourt.ge URL.
+
+        Tries the URL and — for /files/upload-file/ paths — the other host (www <-> old)
+        on a 404, because some PDFs exist only on old.supremecourt.ge.
+
+        Returns {"url", "available": True, "status", "content_type", "resolved_url"}
+        (resolved_url = the URL that actually worked; may be the other host),
+        {"available": False, "error": "dead link on both hosts", "tried": [...]} when both
+        hosts 404, {"available": False, "status": 404, ...} for a single-host 404,
+        {"available": None, "error": ...} when it could not be checked (blocked/network),
+        or {"error": "URL refused: ...", "url"} for non-supremecourt URLs.
+        """
         url = _norm_url(url)
-        self._wait_rate_limit()
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": self.UA,
-                                                       "Range": "bytes=0-0"})
-            with urllib.request.urlopen(req, timeout=30) as resp:
-                ctype = resp.headers.get("Content-Type", "")
-                return {"url": url, "available": True, "status": resp.status,
-                        "content_type": ctype}
-        except urllib.error.HTTPError as e:
-            return {"url": url, "available": False, "status": e.code}
-        except Exception as e:
-            return {"url": url, "available": False, "error": str(e)}
+        reason = _check_public_url(url, _ALLOWED_HOSTS)
+        if reason:
+            return {"error": f"URL refused: {reason}", "url": url}
+        cands = [url]
+        alt = _alt_url(url)
+        if alt:
+            cands.append(alt)
+        tried = []
+        for cand in cands:
+            r = self._probe(cand)
+            tried.append({k: v for k, v in r.items() if k in ("url", "status", "error")})
+            st = r.get("status")
+            if st in (200, 206):
+                return {"url": url, "available": True, "status": st,
+                        "content_type": r.get("content_type", ""), "resolved_url": cand,
+                        **({"alt_url": alt} if alt else {})}
+            if st not in (404, 410):
+                # blocked / rate-limited / network: claim neither dead nor alive
+                return {"url": url, "available": None, "status": st,
+                        "error": r.get("error") or f"HTTP {st} — could not verify",
+                        "tried": tried}
+        out = {"url": url, "available": False, "status": 404, "tried": tried}
+        if len(tried) > 1:
+            out["error"] = "dead link on both hosts"
+        return out
 
 
 # ── Embedded legacy catalog ───────────────────────────────────
@@ -1084,6 +1262,23 @@ if __name__ == "__main__":
     print("\n[get_material] PDF pointer + liveness of legacy ganmarteba12.pdf:")
     print(" ", sp.get_material("http://www.supremecourt.ge/files/upload-file/pdf/ganmarteba12.pdf"))
     print(" ", sp.check_available("https://www.supremecourt.ge/files/upload-file/pdf/ganmarteba12.pdf"))
+
+    print("\n[fixed behaviour] SSRF refusal, old-host-only PDF, journal index, year filter:")
+    r = sp.get_material("http://127.0.0.1/")
+    assert "error" in r, r
+    r = sp.get_material("file:///etc/passwd")
+    assert "error" in r, r
+    old_only = "https://www.supremecourt.ge/files/upload-file/pdf/5-marti-01-21.pdf"
+    r = sp.check_available(old_only)          # 404 on www, 200 on old.supremecourt.ge
+    print("  old-only PDF:", r.get("available"), r.get("resolved_url"))
+    assert r.get("available") is True and "old.supremecourt.ge" in r.get("resolved_url", ""), r
+    r = sp.get_material("https://www.supremecourt.ge/journal/ka/issues")
+    print("  journal archive index:", r.get("type"), r.get("count"))
+    assert r.get("type") == "journal_index" and r.get("count", 0) > 0, r
+    r = sp.list_materials("echr_vs_georgia", year=2020)
+    print("  echr year=2020:", r["total"], "skipped_undated:", r.get("skipped_undated"))
+    assert "skipped_undated" in r and all(it["available"] is None for it in r["items"])
+    assert "error" in sp.search_materials("")
 
     print("\nCounts:", counts)
     print("\nAll tests complete!")

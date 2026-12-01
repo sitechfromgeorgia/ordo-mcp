@@ -1,0 +1,94 @@
+{
+ "meta": {
+  "skip": 0,
+  "take": 2,
+  "count": 2,
+  "total": 329
+ },
+ "data": [
+  {
+   "id": 403,
+   "date": "2026-08-27T16:10:00.000Z",
+   "published": true,
+   "category": {
+    "id": 78,
+    "title": "ვირტუალური აქტივის მომსახურების პროვაიდერები",
+    "slug": "vasps",
+    "parentId": null,
+    "published": true,
+    "type": "legalAct",
+    "isDefault": false
+   },
+   "subCategory": null,
+   "documentType": {
+    "id": 5,
+    "title": "ბრძანება",
+    "slug": "brdzaneba",
+    "type": "legalAct",
+    "published": false
+   },
+   "recipient": {
+    "id": 5,
+    "title": "საქართველოს ეროვნული ბანკის პრეზიდენტი",
+    "slug": "sakartvelos-erovnuli-banki",
+    "type": "legalAct",
+    "published": false
+   },
+   "status": "acting",
+   "documentNumber": "209/04",
+   "title": "ვირტუალური აქტივის მომსახურების პროვაიდერის ლიკვიდაციის წესის დამტკიცების შესახებ",
+   "files": [
+    {
+     "file": "ინდივიდუალურ_სამართლებრივი_აქტები/ნორმატიული_აქტები/vasp/2026/ვირტუალური-აქტივის-მომსახურების-პროვაიდერის-ლიკვიდაციის-წესის-დამტკიცების-შესახებ209-04.pdf",
+     "title": "ვირტუალური აქტივის მომსახურების პროვაიდერის ლიკვიდაციის წესის დამტკიცების შესახებ"
+    },
+    {
+     "file": "ინდივიდუალურ_სამართლებრივი_აქტები/ნორმატიული_აქტები/vasp/2026/ლიკვიდაციის-წესის-დანართები-209-04.docx",
+     "title": "დანართები"
+    }
+   ]
+  },
+  {
+   "id": 409,
+   "date": "2026-08-27T07:57:00.000Z",
+   "published": true,
+   "category": {
+    "id": 76,
+    "title": "ფინანსური სტაბილურობის დეპარტამენტი",
+    "slug": "pinansuri-stabilurobis-departamenti",
+    "parentId": null,
+    "published": true,
+    "type": "legalAct",
+    "isDefault": false
+   },
+   "subCategory": null,
+   "documentType": {
+    "id": 5,
+    "title": "ბრძანება",
+    "slug": "brdzaneba",
+    "type": "legalAct",
+    "published": false
+   },
+   "recipient": {
+    "id": 5,
+    "title": "საქართველოს ეროვნული ბანკის პრეზიდენტი",
+    "slug": "sakartvelos-erovnuli-banki",
+    "type": "legalAct",
+    "published": false
+   },
+   "status": "acting",
+   "documentNumber": "209/04",
+   "title": "ვირტუალური აქტივის მომსახურების პროვაიდერის ლიკვიდაციის წესის დამტკიცების შესახებ",
+   "files": [
+    {
+     "file": "ინდივიდუალურ_სამართლებრივი_აქტები/ნორმატიული_აქტები/ფინსტაბ/2026/209-04.pdf",
+     "title": "ვირტუალური აქტივის მომსახურების პროვაიდერის ლიკვიდაციის წესის დამტკიცების შესახებ"
+    },
+    {
+     "file": "ინდივიდუალურ_სამართლებრივი_აქტები/ნორმატიული_აქტები/ფინსტაბ/2026/209-04-დანართები.docx",
+     "title": "დანართები"
+    }
+   ]
+  }
+ ]
+}

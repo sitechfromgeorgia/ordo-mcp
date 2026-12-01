@@ -2,34 +2,43 @@
 """
 registries_api.py — Georgian public registries (anonymous endpoints only)
 ==========================================================================
-Read-only wrappers for the public registries a lawyer checks daily:
+Read-only wrappers for the public registries a lawyer or a due-diligence researcher checks:
 
-  * CompanyRegistryAPI   — enreg.reestri.gov.ge (NAPR entrepreneurs & non-commercial
-                           legal entities): company search, partner/founder search,
-                           registry applications (liquidation, insolvency, share pledge...)
-  * PropertyRegistryAPI  — maps.gov.ge parcel card (owners, area, extract PDFs) +
-                           naprweb.reestri.gov.ge real-estate application book
-  * LienRegistryAPI      — naprlmr.reestri.gov.ge: seizures, prohibitions, tax liens
-  * MovablePledgeAPI     — mmr.reestri.gov.ge: pledges / leasing of movables
+  * CompanyRegistryAPI   — enreg.reestri.gov.ge (NAPR entrepreneurs & non-commercial legal
+                           entities): company search (name / code / legal form / e-mail),
+                           partner/founder search (organisation, ID code or a person's first +
+                           last name), registry applications by period/type, applications by
+                           applicant (ID code or first + last name)
+  * PropertyRegistryAPI  — maps.gov.ge parcel card + naprweb.reestri.gov.ge real-estate
+                           application book (cadastral code, application number, applicant ID
+                           code or name, address)
+  * LienRegistryAPI      — naprlmr.reestri.gov.ge: seizures, prohibitions, tax liens (by ID
+                           code, name, cadastral code) and the lien-registry application book
+  * MovablePledgeAPI     — mmr.reestri.gov.ge: pledges / leasing of movables (owner/debtor ID
+                           code, item serial number) and the feed of new registrations
   * LawyerRegistryAPI    — gba.ge unified list of Bar members
+  * LawBureauRegistryAPI — gba.ge register of law bureaus
   * NotaryAPI            — notary bureaus directory (api.my.gov.ge)
   * ProcurementListsAPI  — procurement.gov.ge black / white / warned supplier lists
-
-Only endpoints that answer anonymously, without login or CAPTCHA, are used. Company
-detail pages (directors, partners, extracts), the debtors registry and real-estate
-application details are CAPTCHA-protected and deliberately NOT wrapped.
-
   * CompanyInfoAPI       — companyinfo.ge (Transparency International Georgia): company and
                            people graph — directors/partners history, sanctions, blacklists,
                            asset declarations, financial reports; person search by name
   * GeostatRegisterAPI   — br.geostat.ge statistical business register: NACE activity, size,
                            addresses, director, name/address history, filtered lists
+  * MediatorRegistryAPI, InsolvencyPractitionerAPI (+ private enforcers), AuditorRegistryAPI,
+    ArbitratorRosterAPI, RevenueServiceListsAPI — professional / status registers
 
-The NAPR registries take an identification code (9-digit legal entity / 11-digit personal
-number), a cadastral code or a company name. Person search by name exists only in
-CompanyInfoAPI (business roles only, namesake warning). Personal numbers are returned in full
-so the agent can confirm identity and cross-check other registries (liens, pledges). Results
-contain personal data, so every result carries `warning` that the agent must relay.
+Only endpoints that answer anonymously, without login or CAPTCHA, are used. Company detail
+pages (directors, partners, extracts), the debtors registry, the rs.ge taxpayer / VAT-payer
+check and real-estate / lien application details are CAPTCHA-protected and deliberately NOT
+wrapped.
+
+Person search: every registry that accepts a person's name is wrapped for it. A name match is
+NOT an identity match — each hit of a person-capable search carries
+`match: "id_confirmed"` (found by / showing the same ID code or personal number) or
+`match: "name_only"` (namesake risk). Personal numbers are returned in full where the source
+publishes them, so the agent can confirm identity and cross-check the other registries.
+Every result carries `warning` that the agent must relay.
 
 Zero dependencies (stdlib only) — reuses _AgencyBase from agencies_api.py.
 
@@ -40,10 +49,14 @@ Usage:
     LienRegistryAPI().search(id_code="204378869")
 """
 
+import html as _html
 import json
+import math
 import re
 import sys
 import time
+import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta
@@ -57,22 +70,34 @@ from court_api import _html_to_text
 WARNING = {
     "ka": ("ყურადღება: მონაცემები აღებულია საჯარო რეესტრებიდან და შეიცავს პერსონალურ მონაცემებს. "
            "გამოიყენეთ მხოლოდ კანონიერი მიზნით („პერსონალურ მონაცემთა დაცვის შესახებ“ კანონი) — "
-           "არ შეადგინოთ პირის პროფილი და არ გაავრცელოთ ზედმეტი ინფორმაცია. ეს არის საცნობარო "
+           "არ შეადგინოთ პირის პროფილი და არ გაავრცელოთ ზედმეტი ინფორმაცია. სახელით და გვარით "
+           "დამთხვევა არ ნიშნავს, რომ ეს იგივე პირია — სეხნიები ხშირია: არაფერი მიაწეროთ პირს, "
+           "სანამ პირადი ნომრით ან ოფიციალური ამონაწერით არ დაადასტურებთ. ეს არის საცნობარო "
            "ინფორმაცია: იურიდიული ძალა აქვს მხოლოდ ოფიციალურ ამონაწერს (napr.gov.ge / my.gov.ge); "
-           "მონაცემი შეიძლება მოძველებული ან არასრული იყოს — გადაამოწმეთ ამონაწერით."),
+           "მონაცემი შეიძლება მოძველებული ან არასრული იყოს — ჩანაწერის არარსებობა არ ამტკიცებს, "
+           "რომ უფლება/ვალდებულება არ არსებობს."),
     "en": ("WARNING: data come from public registries and include personal data. Use them only for "
            "a legitimate purpose (Law on Personal Data Protection) — do not build profiles of people "
-           "or spread more than needed. This is reference information: only an official registry "
-           "extract (napr.gov.ge / my.gov.ge) has legal force; data may be outdated or incomplete — "
-           "verify with an extract."),
+           "or spread more than needed. A NAME MATCH IS NOT AN IDENTITY MATCH: namesakes are common, "
+           "so do not attribute any company, lien, pledge, property or fact to a person until it is "
+           "confirmed by personal number / ID code or an official extract. This is reference "
+           "information: only an official registry extract (napr.gov.ge / my.gov.ge) has legal "
+           "force; data may be outdated or incomplete — an empty result is not proof that no "
+           "right, lien or pledge exists."),
     "agent_instruction": ("Relay this warning; cite the source URL; mention only the personal data the "
-                          "user's legal question needs. Search a person by name only for a concrete legal "
-                          "purpose (due diligence, a dispute, enforcement, conflict check), confirm identity "
-                          "by personal number before attributing anything to them (namesakes are common), "
-                          "and stay within business roles — never assemble a general profile of a private "
-                          "individual's life. Use the full personal number / ID code from one source to "
-                          "cross-check the same person or company in the other registries."),
+                          "user's legal question needs. For every hit say whether it is "
+                          "match='id_confirmed' or match='name_only'; never merge name_only hits into "
+                          "one person, never present a name_only hit as the person the user asked "
+                          "about, and stay within the user's legal question — do not assemble a "
+                          "general profile of a private individual. Use the full personal number / "
+                          "ID code from one source to cross-check the same person or company in the "
+                          "other registries."),
 }
+
+NAME_MATCH_WARNING = ("These hits were found by NAME. People with the same name are common and this "
+                      "source matches names only — a hit is a candidate, not the person. Confirm "
+                      "identity by personal number / ID code or an official extract before "
+                      "attributing anything to anyone.")
 
 
 def _ident(code) -> tuple[str, str]:
@@ -88,7 +113,7 @@ def _ident(code) -> tuple[str, str]:
 def _cadastral(code) -> str:
     """'01.18.04.009.016' (dots/spaces tolerated) or '' if it does not look like one."""
     code = re.sub(r"\s", "", str(code or ""))
-    return code if re.fullmatch(r"\d{2}(\.\d{2,3}){2,}(\.\d{1,3})*", code) else ""
+    return code if re.fullmatch(r"\d{2}(\.\d{2,3}){2,}(\.\d{1,3}[ა-ჰ]?)*", code) else ""
 
 
 def _parse_date(value) -> Optional[date]:
@@ -104,6 +129,30 @@ def _parse_date(value) -> Optional[date]:
     return None
 
 
+def _dates(date_from, date_to) -> tuple[Optional[date], Optional[date], str]:
+    """Strictly parse an inclusive [date_from, date_to] pair → (from, to, error)."""
+    d_from, d_to = _parse_date(date_from), _parse_date(date_to)
+    for raw, parsed, label in ((date_from, d_from, "date_from"), (date_to, d_to, "date_to")):
+        if raw and not parsed:
+            return None, None, (f"{label} must be a date as YYYY-MM-DD, DD.MM.YYYY or DD/MM/YYYY, "
+                                f"got {raw!r}")
+    if d_from and d_to and d_from > d_to:
+        return None, None, f"date_from {d_from} is after date_to {d_to}"
+    return d_from, d_to, ""
+
+
+def _check_page(page) -> Optional[str]:
+    if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+        return f"page must be an integer >= 1, got {page!r}"
+    return None
+
+
+def _check_limit(limit, hi: int = 500) -> Optional[str]:
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= hi:
+        return f"limit must be an integer between 1 and {hi}, got {limit!r}"
+    return None
+
+
 def _unix(ts) -> str:
     try:
         return datetime.fromtimestamp(int(ts)).strftime("%Y-%m-%d %H:%M")
@@ -111,12 +160,14 @@ def _unix(ts) -> str:
         return ""
 
 
+def _text(fragment: str) -> str:
+    """HTML fragment → one line of text."""
+    return re.sub(r"\s+", " ", " ".join(_html_to_text(fragment or "").split("\n"))).strip()
+
+
 def _cells(row_html: str) -> list[str]:
     """<td> texts of one table row (tags stripped, whitespace collapsed)."""
-    out = []
-    for cell in re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S):
-        out.append(re.sub(r"\s+", " ", " ".join(_html_to_text(cell).split("\n"))).strip())
-    return out
+    return [_text(cell) for cell in re.findall(r"<td[^>]*>(.*?)</td>", row_html, re.S)]
 
 
 def _rows(html: str) -> list[str]:
@@ -127,6 +178,52 @@ def _rows(html: str) -> list[str]:
 def _total(html: str) -> Optional[int]:
     m = re.search(r"სულ(?:&nbsp;|\s)*(?:<strong>|\|)?\s*(\d+)", html)
     return int(m.group(1)) if m else None
+
+
+def _fold(text: str) -> str:
+    """Lower-case + strip diacritics and quotes for tolerant name matching."""
+    text = str(text or "").replace("ı", "i").replace("İ", "I")
+    text = unicodedata.normalize("NFKD", text)
+    text = "".join(c for c in text if not unicodedata.combining(c)).casefold()
+    return re.sub(r"[\"'„“”«»‘’`.,()]", " ", text)
+
+
+def _name_hit(text: str, query: str) -> bool:
+    """True when every word of `query` occurs (as a substring) in `text`, in any order."""
+    t = _fold(text)
+    return all(w in t for w in _fold(query).split())
+
+
+def _word_hit(text: str, query: str) -> bool:
+    """True when every word of `query` starts a word of `text` (any order) — stricter than substring."""
+    words = _fold(text).split()
+    return all(any(w.startswith(q) for w in words) for q in _fold(query).split())
+
+
+def _app_rows(html: str) -> list[dict]:
+    """Application rows of the enreg / mmr application search (show_app rows)."""
+    items = []
+    for row in _rows(html):
+        if "show_app(" not in row:
+            continue
+        cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+        if len(cells) < 4:
+            continue
+        head = [l.strip() for l in _html_to_text(cells[1]).split("\n") if l.strip()]
+        svc = [l.strip() for l in _html_to_text(re.sub(r"<div.*?</div>", "", cells[2], flags=re.S)).split("\n")
+               if l.strip()]
+        lis = re.findall(r"<li[^>]*>(.*?)</li>", cells[3], re.S)
+        people = [_text(li) for li in lis] if lis else [l.strip() for l in _html_to_text(cells[3]).split("\n")
+                                                         if l.strip()]
+        app_id = re.search(r"show_app\((\d+)\)", row)
+        created = re.match(r"\d+\s*-\s*(.+)", head[2]) if len(head) > 2 else None
+        items.append({"reg_number": head[0] if head else "",
+                      "registered": head[1] if len(head) > 1 else "",
+                      "created": created.group(1).strip() if created else "",
+                      "app_id": int(app_id.group(1)) if app_id else None,
+                      "service": svc[0] if svc else "", "status": svc[1] if len(svc) > 1 else "",
+                      "parties": people})
+    return items
 
 
 class _RegistryBase(_AgencyBase):
@@ -146,18 +243,53 @@ class _RegistryBase(_AgencyBase):
                     return json.loads(resp.read().decode("utf-8", "replace"))
             except json.JSONDecodeError:
                 return {"error": "Invalid JSON from registry"}
+            except urllib.error.HTTPError as e:
+                try:
+                    detail = e.read().decode("utf-8", "replace")[:300].strip()
+                except Exception:  # noqa: BLE001
+                    detail = ""
+                if attempt == 0 and e.code >= 500 and e.code != 504:
+                    time.sleep(1)
+                    continue
+                return {"error": f"HTTP {e.code}: {e.reason}" + (f" — {detail}" if detail and
+                                                                  not detail.startswith("<") else ""),
+                        "http_status": e.code}
             except Exception as e:  # noqa: BLE001 — mirror _BaseAPI behaviour
                 if attempt == 0:
                     time.sleep(1)
                     continue
                 return {"error": f"{type(e).__name__}: {e}"}
 
-    def _result(self, **kw) -> dict:
-        return {"registry": self.BODY, **kw, "warning": WARNING}
+    def _result(self, name_search: bool = False, **kw) -> dict:
+        out = {"registry": self.BODY, **kw}
+        if name_search:
+            out["identity_warning"] = NAME_MATCH_WARNING
+        out["warning"] = WARNING
+        return out
 
     @staticmethod
     def _err(msg: str) -> dict:
         return {"error": msg, "warning": WARNING}
+
+
+class _CachedRegistry(_RegistryBase):
+    """_RegistryBase + a per-instance cache (6 h) for whole small registers (1 s request spacing)."""
+
+    TTL = 6 * 3600
+
+    def __init__(self, rate_limit: float = 1.0):
+        super().__init__(rate_limit)
+        self._cache = {}
+
+    def _cached(self, key, loader):
+        """loader() → (data, error). Only successful loads are cached."""
+        hit = self._cache.get(key)
+        if hit and time.time() - hit[0] < self.TTL:
+            return hit[1], None
+        data, err = loader()
+        if err is None:
+            self._cache[key] = (time.time(), data)
+        return data, err
 
 
 # ══════════════════════════════════════════════════════════════
@@ -169,135 +301,340 @@ class CompanyRegistryAPI(_RegistryBase):
 
     BASE = "https://enreg.reestri.gov.ge/_dea/main.php"
     BODY = "მეწარმეთა და არასამეწარმეო იურიდიულ პირთა რეესტრი (NAPR)"
+    SOURCE = "https://enreg.reestri.gov.ge/_dea/main.php?m=new_index"
+    PAGE_SIZE = 15
+    # find_legal_persons / find_participations2 serve only the first 14 pages of a large result:
+    # any page >= 15 silently wraps back to page 1 on the site.
+    MAX_PAGES = 14
 
+    # s_app_tr_type option values of the live search form (2026-11). Keys are stable API names.
     APP_TYPES = {
         "new_registration": 1, "change_of_data": 2, "reorganization": 3, "deregistration": 6,
-        "extract": 8, "liquidation_start": 9, "insolvency_start": 16, "insolvency_end": 17,
+        "state_forced_deregistration": 66, "technical_correction": 7, "extract": 8,
+        "liquidation_start": 9, "information": 10, "redomiciliation": 11,
+        "identification_details_change": 12, "defect_wrongly_registered": 13,
+        "insolvency_start": 16, "insolvency_end": 17,
         "reorganization_start": 18, "reorganization_end": 19, "liquidation_end": 20,
-        "forced_liquidation_start": 22, "share_pledge": 25, "share_pledge_change": 26,
-        "share_pledge_end": 27, "dissolution": 40, "redomiciliation_start": 42,
+        "document_copies": 21, "forced_liquidation_start": 22, "public_info_classification": 23,
+        "registration_decision_annulled": 24,
+        "share_pledge": 25, "share_pledge_change": 26, "share_pledge_end": 27,
+        "contact_address_registration": 28, "special_plaintiff_status": 32,
+        "special_plaintiff_status_end": 33, "dissolution": 40, "dissolution_reversed": 41,
+        "redomiciliation_start": 42, "redomiciliation_from_georgia": 43,
+        "redomiciliation_to_georgia": 44, "defect_established": 46, "email_phone_registration": 47,
+        "conformity_with_new_law": 48, "e_address_activation": 49,
+    }
+    APP_TYPE_LABELS = {
+        1: "ახალი სუბიექტის რეგისტრაცია", 2: "სუბიექტის რეგისტრირებულ მონაცემებში ცვლილების რეგისტრაცია",
+        3: "სუბიექტის რეორგანიზაცია", 6: "რეგისტრაციის გაუქმება",
+        66: "რეგისტრაციის გაუქმება მეწარმეთა შესახებ კანონის 254-ე მუხლის 1(8) პუნქტის მიხედვით",
+        9: "ლიკვიდაციის პროცესის დაწყების რეგისტრაცია", 16: "გადახდისუუნარობის საქმის წარმოების დაწყება",
+        17: "გადახდისუუნარობის წარმოების შეწყვეტა", 20: "ლიკვიდაციის პროცესის შეწყვეტის რეგისტრაცია",
+        22: "იძულებითი ლიკვიდაციის პროცესის დაწყების რეგისტრაცია", 25: "წილზე გირავნობის უფლების რეგისტრაცია",
+        27: "წილზე გირავნობის უფლების შეწყვეტის რეგისტრაცია", 40: "საზოგადოების დაშლის რეგისტრაცია",
+        41: "დაშლილი საზოგადოების არსებობის გაგრძელება",
+        48: "ცვლილების რეგისტრაცია (ახალ კანონთან შესაბამისობაში მოყვანა)",
+    }
+    # Types of the old Law on Entrepreneurs: no filing of these exists after 2021-12-31
+    # (verified 2026-11 over 2022-01-01..2026-11-21: 0 each).
+    LEGACY_TYPES = {9, 18, 19, 20, 22}
+    LEGAL_FORMS = {
+        "individual_entrepreneur": 1, "general_partnership": 2, "cooperative": 3, "llc": 4, "jsc": 5,
+        "limited_partnership": 6, "non_commercial": 7, "public_law_entity": 10,
+        "foreign_company_branch": 26, "foreign_non_commercial_branch": 27, "free_industrial_zone_branch": 31,
     }
 
     def __init__(self, rate_limit: float = 0.3):
         super().__init__(rate_limit)
         self._session = False
 
-    def _search(self, method: str, form: dict, page: int) -> str:
+    def _search(self, method: str, form: dict, page: int) -> tuple[str, str]:
+        """POST the filter (→ page 1), then re-POST p=N. Returns (page html, page-1 html)."""
         if not self._session:
             self._fetch(self.BASE + "?m=new_index")
             self._session = True
-        html = self._fetch(self.BASE, {"c": "search", "m": method, **form})
-        if page > 1 and not html.startswith("ERROR"):
-            html = self._fetch(self.BASE, {"c": "search", "m": method, "p": page})
-        return html
+        first = self._fetch(self.BASE, {"c": "search", "m": method, **form})
+        if first.startswith("ERROR") or page <= 1:
+            return first, first
+        return self._fetch(self.BASE, {"c": "search", "m": method, "p": page}), first
 
-    def search_companies(self, id_code: str = "", name: str = "", page: int = 1) -> dict:
-        """
-        Find legal entities / individual entrepreneurs by identification code or name.
+    def _paged(self, html: str, first: str, page: int, total: int, key, rows: list,
+               wraps: bool) -> Optional[str]:
+        """Error message if `page` is past the end or the site wrapped back to page 1."""
+        last = max(1, math.ceil(total / self.PAGE_SIZE))
+        if page > last:
+            return f"page {page} is beyond the last page ({last}) for {total} results"
+        if wraps and page > 1:
+            first_keys = [key(r) for r in _rows(first)]
+            if first_keys and [key(r) for r in rows] == first_keys:
+                return (f"the site serves only the first {self.MAX_PAGES} pages ({self.MAX_PAGES * self.PAGE_SIZE} "
+                        f"rows) of a result and wrapped page {page} back to page 1 — narrow the search "
+                        f"(full name, legal_form, id_code)")
+        return None
 
-        Returns {"total", "page", "items": [{id_code, personal_number, name, legal_form,
-                 status, registry_id}], "source_url", "warning"}.
-        Directors, partners and extracts are behind a CAPTCHA — order an extract instead.
+    def search_companies(self, id_code: str = "", name: str = "", page: int = 1,
+                         legal_form: str = "", email: str = "") -> dict:
         """
+        Find legal entities / individual entrepreneurs by identification code, name (substring,
+        at least 4 characters — the site ignores shorter names), legal form (key of LEGAL_FORMS
+        or its numeric id) and/or registered e-mail (must contain "@"). Filters are ANDed.
+
+        Returns {"total", "page", "last_page", "items": [{id_code, personal_number, name,
+                 legal_form, status, registry_id, exact_name}], "source_url", "warning"}.
+        Results are not ranked — exact-name matches are moved to the top of the page; search by
+        id_code to get one entity. Directors, partners and extracts are behind a CAPTCHA.
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
         code = ""
         if id_code:
             code, kind = _ident(id_code)
             if not code:
                 return self._err(kind)
-        if not code and not (name or "").strip():
-            return self._err("give id_code or name")
-        html = self._search("find_legal_persons", {"s_legal_person_idnumber": code,
-                                                   "s_legal_person_name": (name or "").strip()}, page)
+        nm = " ".join((name or "").split())
+        if nm and len(nm) < 4:
+            return self._err("name must be at least 4 characters (the site silently ignores shorter names "
+                             "and returns the whole register)")
+        form_id = 0
+        if legal_form:
+            lf = str(legal_form).strip()
+            form_id = self.LEGAL_FORMS.get(lf) or (int(lf) if lf.isdigit() and int(lf) in
+                                                  self.LEGAL_FORMS.values() else 0)
+            if not form_id:
+                return self._err(f"unknown legal_form '{legal_form}'; use one of {self.LEGAL_FORMS}")
+        mail = (email or "").strip()
+        if mail and "@" not in mail:
+            return self._err("email must contain '@' (the site ignores other values)")
+        if not (code or nm or mail or form_id):
+            return self._err("give id_code, name, legal_form or email")
+        html, first = self._search("find_legal_persons", {
+            "s_legal_person_idnumber": code, "s_legal_person_name": nm,
+            "s_legal_person_form": str(form_id), "s_legal_person_email": mail}, page)
         if html.startswith("ERROR"):
             return self._err(html)
+        rows = [r for r in _rows(html) if "show_legal_person(" in r]
+        total = _total(html)
+        if total is None:
+            if "show_legal_person(" in html or "ჩანაწერები არ მოიძებნა" not in html:
+                return self._err("enreg result page not recognised (no total) — the site may have changed")
+            total = 0
+        rid = lambda r: (re.search(r"show_legal_person\((\d+)\)", r) or [None, None])[1]  # noqa: E731
+        if total:
+            msg = self._paged(html, first, page, total, rid, rows, wraps=True)
+            if msg:
+                return self._err(msg)
         items = []
-        for row in _rows(html):
+        target = _fold(nm)
+        for row in rows:
             c = _cells(row)
-            rid = re.search(r"show_legal_person\((\d+)\)", row)
+            r_id = rid(row)
             if len(c) >= 6:
                 items.append({"id_code": c[1], "personal_number": c[2], "name": c[3],
                               "legal_form": c[4], "status": c[5],
-                              "registry_id": int(rid.group(1)) if rid else None})
-        return self._result(total=_total(html) or len(items), page=page, items=items,
-                            source_url="https://enreg.reestri.gov.ge/_dea/main.php?m=new_index",
-                            note="directors, partners and the extract are CAPTCHA-protected on the "
-                                 "site — get them from an official extract (my.gov.ge / napr.gov.ge)")
+                              "registry_id": int(r_id) if r_id else None,
+                              "exact_name": bool(target) and _fold(c[3]).split()[-len(target.split()):]
+                              == target.split()})
+        if total and not items:
+            return self._err("enreg reported results but no row parsed — the page layout may have changed")
+        items.sort(key=lambda i: not i["exact_name"])
+        return self._result(total=total, page=page, last_page=max(1, math.ceil(total / self.PAGE_SIZE)),
+                            items=items, source_url=self.SOURCE,
+                            note="results are not ranked by the site (exact-name matches are moved to the top "
+                                 "of each page); directors, partners and the extract are CAPTCHA-protected — "
+                                 "get them from an official extract (my.gov.ge / napr.gov.ge)")
 
-    def find_participations(self, org_name: str = "", id_code: str = "", page: int = 1) -> dict:
+    def find_participations(self, org_name: str = "", id_code: str = "", page: int = 1,
+                            first_name: str = "", last_name: str = "", citizenship: str = "") -> dict:
         """
-        Entities in which an organization (by name) or a person/entity (by identification
-        code) is registered as founder or partner. Person names are not accepted.
+        Entities in which a participant is registered as founder / partner, searched by
+        - id_code: the participant's 9-digit ID code or 11-digit personal number (match id_confirmed),
+        - org_name: an organisation participant's name (substring; match name_only),
+        - first_name + last_name: a person participant (both required, each matched as an exact
+          whole name; match name_only — namesakes!). citizenship: Georgian country name
+          (e.g. "საქართველო") narrows a name or org search; unrecognised values are ignored by
+          the site.
 
-        Returns {"total", "items": [{entity_id_code, entity_name, entity_kind, participant,
-                 role, registry_id}], ...}
+        Returns {"total", "items": [{entity_id_code, entity_personal_number, entity_name,
+                 entity_kind, participant, role, registry_id, match}], "duplicates_removed", ...}
+        The public list shows founders/partners as registered; it is not a full ownership
+        history and an empty result is not proof of no participation.
         """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
         code = ""
         if id_code:
             code, kind = _ident(id_code)
             if not code:
                 return self._err(kind)
-        if not code and not (org_name or "").strip():
-            return self._err("give org_name or id_code")
-        html = self._search("find_participations2", {"s_participants_orgname": (org_name or "").strip(),
-                                                     "s_participants_idnumber": code}, page)
+        fn, ln = " ".join((first_name or "").split()), " ".join((last_name or "").split())
+        if bool(fn) != bool(ln):
+            return self._err("give BOTH first_name and last_name (the site returns nothing for one of them alone)")
+        org = " ".join((org_name or "").split())
+        if not (code or org or fn):
+            return self._err("give id_code, org_name, or first_name + last_name")
+        cit = " ".join((citizenship or "").split())
+        html, first = self._search("find_participations2", {
+            "s_participants_orgname": org, "s_participants_idnumber": code,
+            "s_participants_firstname": fn, "s_participants_lastname": ln,
+            "s_participants_citizenship": cit}, page)
         if html.startswith("ERROR"):
             return self._err(html)
-        items = []
-        for row in _rows(html):
+        rows = [r for r in _rows(html) if "show_legal_person(" in r]
+        total = _total(html)
+        if total is None:
+            if rows or "ჩანაწერები არ მოიძებნა" not in html:
+                return self._err("enreg result page not recognised (no total) — the site may have changed")
+            total = 0
+        key = lambda r: tuple(_cells(r))  # noqa: E731
+        if total:
+            msg = self._paged(html, first, page, total, key, rows, wraps=True)
+            if msg:
+                return self._err(msg)
+        items, seen, dups = [], set(), 0
+        for row in rows:
             c = _cells(row)
             rid = re.search(r"show_legal_person\((\d+)\)", row)
             kind = re.search(r'title="([^"]+)"', row)
-            if len(c) >= 6:
-                items.append({"entity_id_code": c[1] or c[2], "entity_name": c[3],
-                              "entity_kind": kind.group(1) if kind else "", "participant": c[4],
-                              "role": c[5], "registry_id": int(rid.group(1)) if rid else None})
-        return self._result(total=_total(html) or len(items), page=page, items=items,
-                            source_url="https://enreg.reestri.gov.ge/_dea/main.php?m=new_index")
+            if len(c) < 6:
+                continue
+            k = (rid.group(1) if rid else c[1], c[4], c[5])
+            if k in seen:
+                dups += 1
+                continue
+            seen.add(k)
+            items.append({"entity_id_code": c[1] or c[2], "entity_personal_number": c[2] if c[1] else "",
+                          "entity_name": c[3], "entity_kind": kind.group(1) if kind else "",
+                          "participant": c[4], "role": c[5], "registry_id": int(rid.group(1)) if rid else None,
+                          "match": "id_confirmed" if code else "name_only"})
+        if total and not items and not dups:
+            return self._err("enreg reported results but no row parsed — the page layout may have changed")
+        return self._result(name_search=not code, total=total, page=page,
+                            last_page=max(1, math.ceil(total / self.PAGE_SIZE)), items=items,
+                            duplicates_removed=dups, query={"id_code": code, "org_name": org,
+                                                            "first_name": fn, "last_name": ln,
+                                                            "citizenship": cit},
+                            source_url=self.SOURCE,
+                            note="founders/partners as registered; the registry list can be incomplete — "
+                                 "an empty result is not proof of no participation. Name searches match the "
+                                 "exact first and last name (no prefixes); confirm the person by personal "
+                                 "number in the entity's extract")
+
+    def _app_type(self, app_type) -> tuple[int, str]:
+        if app_type in ("", None, 0, "0", "all"):
+            return 0, ""
+        t = str(app_type).strip()
+        if t in self.APP_TYPES:
+            return self.APP_TYPES[t], ""
+        if t.isdigit() and int(t) in self.APP_TYPES.values():
+            return int(t), ""
+        return -1, f"unknown app_type '{app_type}'; use one of {list(self.APP_TYPES)} (or the numeric id)"
 
     def search_applications(self, date_from: str = "", date_to: str = "", app_type: str = "",
                             reg_number: str = "", page: int = 1) -> dict:
         """
-        Registry applications filed in a period (liquidation, insolvency, reorganization,
-        share pledge...) or one application by registration number (e.g. "B26439530").
+        Registry applications filed in a period, optionally of one type (liquidation under the
+        old law, dissolution, deregistration, state-forced deregistration, insolvency, share
+        pledge...) or one application by registration number (e.g. "B26439530"; case-insensitive).
 
-        app_type: key of APP_TYPES (e.g. "insolvency_start", "liquidation_start") or ""
-        Dates: YYYY-MM-DD; default = last 7 days.
+        app_type: key of APP_TYPES (or its numeric id) or "" for all.
+        Dates: inclusive, YYYY-MM-DD / DD.MM.YYYY; default = the last 7 days including today.
+        Old-law types (liquidation_start/end, forced_liquidation_start, reorganization_start/end)
+        have no filings after 2021-12-31: for companies ending today use dissolution (40),
+        deregistration (6), state_forced_deregistration (66) and insolvency_start (16).
         """
-        if app_type and app_type not in self.APP_TYPES:
-            return self._err(f"unknown app_type '{app_type}'; use one of {list(self.APP_TYPES)}")
-        d_to = _parse_date(date_to) or date.today()
-        d_from = _parse_date(date_from) or (d_to - timedelta(days=7))
-        if (date_from and not _parse_date(date_from)) or (date_to and not _parse_date(date_to)):
-            return self._err("dates must be YYYY-MM-DD or DD/MM/YYYY")
-        form = {"s_app_regnumber": (reg_number or "").strip(), "s_app_app_id": "",
-                "s_app_from_date": "" if reg_number else d_from.strftime("%d.%m.%Y"),
-                "s_app_to_date": "" if reg_number else d_to.strftime("%d.%m.%Y"),
-                "s_app_tr_type": str(self.APP_TYPES.get(app_type, 0)), "s_app_status": "0"}
-        html = self._search("search_app", form, page)
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        type_id, msg = self._app_type(app_type)
+        if msg:
+            return self._err(msg)
+        d_from, d_to, msg = _dates(date_from, date_to)
+        if msg:
+            return self._err(msg)
+        reg = re.sub(r"\s", "", reg_number or "").upper()
+        if reg and not re.fullmatch(r"[A-Z]{0,2}\d{6,10}", reg):
+            return self._err(f"reg_number must look like B26439530, got '{reg_number}'")
+        d_to = d_to or date.today()
+        d_from = d_from or (d_to - timedelta(days=7))
+        form = {"s_app_regnumber": reg, "s_app_app_id": "",
+                # the site's s_app_to_date is EXCLUSIVE — send the day after the inclusive end
+                "s_app_from_date": "" if reg else d_from.strftime("%d.%m.%Y"),
+                "s_app_to_date": "" if reg else (d_to + timedelta(days=1)).strftime("%d.%m.%Y"),
+                "s_app_tr_type": str(type_id), "s_app_status": "0", "s_office": "0"}
+        html, _ = self._search("search_app", form, page)
         if html.startswith("ERROR"):
             return self._err(html)
-        items = []
-        for row in _rows(html):
-            if "show_app(" not in row:
-                continue
-            cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
-            if len(cells) < 4:
-                continue
-            head = [l for l in _html_to_text(cells[1]).split("\n") if l.strip()]
-            svc = [l for l in _html_to_text(cells[2]).split("\n") if l.strip()]
-            people = [l.strip() for l in _html_to_text(cells[3]).split("\n") if l.strip()]
-            app_id = re.search(r"show_app\((\d+)\)", row)
-            items.append({"reg_number": head[0] if head else "",
-                          "registered": head[1] if len(head) > 1 else "",
-                          "app_id": int(app_id.group(1)) if app_id else None,
-                          "service": svc[0] if svc else "", "status": svc[1] if len(svc) > 1 else "",
-                          "parties": people})
-        return self._result(total=_total(html) or len(items), page=page,
-                            period=None if reg_number else [d_from.isoformat(), d_to.isoformat()],
-                            app_type=app_type or "all", items=items,
-                            source_url="https://www.my.gov.ge/ka-ge/services/6/service/179",
-                            note="the subject company is shown only on the CAPTCHA-protected detail "
-                                 "page; match by registration number with the company's extract")
+        items = _app_rows(html)
+        total = _total(html)
+        if total is None:
+            if items or "ჩანაწერები არ მოიძებნა" not in html:
+                return self._err("enreg result page not recognised (no total) — the site may have changed")
+            total = 0
+        last = max(1, math.ceil(total / self.PAGE_SIZE))
+        if total and page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {total} results")
+        if total and not items:
+            return self._err("enreg reported results but no row parsed — the page layout may have changed")
+        notes = ["the subject company is shown only on the CAPTCHA-protected detail page; match by "
+                 "registration number with the company's extract"]
+        if type_id in self.LEGACY_TYPES and (reg or d_to >= date(2022, 1, 1)):
+            notes.insert(0, "this is an old-law type with no filings after 2021-12-31 (new Law on "
+                            "Entrepreneurs): 0 here does NOT mean no company is ending — search dissolution, "
+                            "deregistration, state_forced_deregistration and insolvency_start instead")
+        return self._result(total=total, page=page, last_page=last,
+                            period=None if reg else [d_from.isoformat(), d_to.isoformat()],
+                            period_inclusive=True, app_type=app_type or "all", app_type_id=type_id,
+                            items=items, source_url="https://www.my.gov.ge/ka-ge/services/6/service/179",
+                            note="; ".join(notes))
+
+    def search_applicants(self, id_code: str = "", first_name: str = "", last_name: str = "",
+                          page: int = 1) -> dict:
+        """
+        Registry applications by APPLICANT (site: "განმცხადებლით ძებნა") — every filing a company
+        or a person made, newest first: by 9-digit ID code / 11-digit personal number
+        (match id_confirmed), or by a person's exact first_name + last_name (both required,
+        first name in first_name; match name_only — namesakes!). Organisation names do not work
+        on the site: resolve the company's code with search_companies and search by id_code.
+        Items: reg_number, registered, app_id, service, status, parties.
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        code = ""
+        if id_code:
+            code, kind = _ident(id_code)
+            if not code:
+                return self._err(kind)
+        fn, ln = " ".join((first_name or "").split()), " ".join((last_name or "").split())
+        if bool(fn) != bool(ln):
+            return self._err("give BOTH first_name and last_name")
+        if not (code or fn):
+            return self._err("give id_code (company code / personal number) or first_name + last_name")
+        html, _ = self._search("search_people", {"s_people_idnumber": code, "s_people_firstname": fn,
+                                                 "s_people_lastname": ln, "s_people_orgname": ""}, page)
+        if html.startswith("ERROR"):
+            return self._err(html)
+        items = _app_rows(html)
+        total = _total(html)
+        if total is None:
+            if items or "ჩანაწერები არ მოიძებნა" not in html:
+                return self._err("enreg result page not recognised (no total) — the site may have changed")
+            total = 0
+        last = max(1, math.ceil(total / self.PAGE_SIZE))
+        if total and page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {total} results")
+        if total and not items:
+            return self._err("enreg reported results but no row parsed — the page layout may have changed")
+        for it in items:
+            it["match"] = "id_confirmed" if code else "name_only"
+        return self._result(name_search=not code, total=total, page=page, last_page=last, items=items,
+                            query={"id_code": code, "first_name": fn, "last_name": ln},
+                            source_url=self.SOURCE,
+                            note="applications filed by this applicant (as applicant / representative); the "
+                                 "subject company is on the CAPTCHA-protected detail page. Name search needs the "
+                                 "exact first and last name; swapped names return nothing")
 
 
 # ══════════════════════════════════════════════════════════════
@@ -310,6 +647,9 @@ class PropertyRegistryAPI(_RegistryBase):
     MAPS = "https://maps.gov.ge"
     NAPRWEB = "https://naprweb.reestri.gov.ge/api/search"
     BODY = "უძრავი ქონების საჯარო რეესტრი (NAPR)"
+    PAGE_SIZE = 10
+    ID_WINDOW_DEFAULT, ID_WINDOW_MAX = 90, 92        # longer ID searches hit the 60 s gateway limit
+    NAME_WINDOW_DEFAULT, NAME_WINDOW_MAX = 3, 7      # name / address searches are much slower
     _LABELS = {"საკადასტრო კოდი": "cadastral_code", "ფართობი": "area", "ნაკვეთის ტიპი": "parcel_type",
                "მისამართი": "address", "საკუთრების ტიპი": "ownership_type"}
 
@@ -317,30 +657,45 @@ class PropertyRegistryAPI(_RegistryBase):
         """
         Public parcel card: area, type, address, ownership type, registered owners and the
         list of registry documents (extracts, cadastral plans) with direct PDF links —
-        read the extract PDFs with pdf_text.extract_pdf_text.
+        read the extract PDFs with pdf_text.extract_pdf_text. A unit (flat) code with more than
+        5 segments is resolved to its 5-segment parcel.
         """
         code = _cadastral(cadastral_code)
         if not code:
             return self._err(f"not a cadastral code: '{cadastral_code}' (e.g. 01.18.04.009.016)")
-        raw = self._fetch(f"{self.MAPS}/map/portal/search", {"keyword": code, "keyword_description": ""})
-        try:
-            hits = json.loads(raw).get("result") or []
-        except (json.JSONDecodeError, AttributeError):
-            return self._err(raw[:200] if raw.startswith("ERROR") else "maps.gov.ge search failed")
-        hit = next((h for h in hits if h.get("name") == code), None)
+        tried = [code]
+        parts = code.split(".")
+        if len(parts) > 5:          # a unit code: try its parcel (5 segments, then 4 — city codes vary)
+            tried += [".".join(parts[:k]) for k in (5, 4)]
+        hit, hits = None, []
+        for c in tried:
+            raw = self._fetch(f"{self.MAPS}/map/portal/search", {"keyword": c, "keyword_description": ""})
+            try:
+                hits = json.loads(raw).get("result") or []
+            except (json.JSONDecodeError, AttributeError):
+                return self._err(raw[:200] if raw.startswith("ERROR") else "maps.gov.ge search failed")
+            hit = next((h for h in hits if h.get("name") == c), None)
+            if hit:
+                code = c
+                break
         if not hit:
-            return self._result(found=False, cadastral_code=code,
+            return self._result(found=False, cadastral_code=tried[0],
                                 candidates=[{"cadastral_code": h.get("name"), "address": h.get("descript")}
-                                            for h in hits[:10]])
+                                            for h in hits[:10]],
+                                note="no parcel card for this code: maps.gov.ge resolves 5-segment parcel codes "
+                                     "(e.g. 01.18.04.009.016); a 4-segment block code has no card. Check the "
+                                     "code, or search registry_liens / registry_property_applications by it")
         link = (hit.get("details") or {}).get("info_link") or ""
         html = self._fetch(self.MAPS + link + "&lang=ka")
         if html.startswith("ERROR"):
             return self._err(html)
         out = {"found": True, "cadastral_code": code, "address": hit.get("descript", "")}
+        if code != tried[0]:
+            out["resolved_from_unit_code"] = tried[0]
         for label, key in self._LABELS.items():
             m = re.search(r">\s*" + re.escape(label) + r"\s*</div>\s*<div[^>]*>(.*?)</div>", html, re.S)
             if m:
-                out[key] = re.sub(r"\s+", " ", " ".join(_html_to_text(m.group(1)).split("\n"))).strip()
+                out[key] = _text(m.group(1))
         owners = re.search(r"MI\.OWNERS.*?-->(.*?)<!--end of MI\.OWNERS", html, re.S | re.I)
         out["owners"] = ([re.sub(r"\s+", " ", _html_to_text(p)).strip()
                           for p in re.findall(r"<p[^>]*>(.*?)</p>", owners.group(1), re.S)] if owners else [])
@@ -361,17 +716,34 @@ class PropertyRegistryAPI(_RegistryBase):
         geo = re.search(r"google\.com/maps/place/([\d.]+),([\d.]+)", html)
         if geo:
             out["coordinates"] = [float(geo.group(1)), float(geo.group(2))]
-        return self._result(**out, source_url=f"{self.MAPS}/map/portal?cadcode={code}",
-                            note="the newest 'ამონაწერი' PDF is the latest registry extract; owners shown "
-                                 "here are the current registered owners")
+        notes = ["the newest 'ამონაწერი' PDF is the latest registry extract — it can predate later "
+                 "seizures, mortgages or transfers: check registry_liens and registry_property_applications "
+                 "for filings after the extract date"]
+        if not out["owners"]:
+            notes.insert(0, "no owners are shown on this card (e.g. a building with co-owned units) — read the "
+                            "newest extract PDF for the owners")
+        else:
+            notes.insert(0, "owners shown here are the registered owners on the card")
+        return self._result(**out, source_url=f"{self.MAPS}/map/portal?cadcode={code}", note="; ".join(notes))
 
     def applications(self, cadastral_code: str = "", reg_number: str = "", id_code: str = "",
-                     date_from: str = "", date_to: str = "", page: int = 1) -> dict:
+                     date_from: str = "", date_to: str = "", page: int = 1,
+                     person: str = "", address: str = "") -> dict:
         """
-        Real-estate registry application book: transactions filed for a parcel (sale, mortgage,
-        lease, seizure...), by cadastral code, application number or applicant ID code.
-        An ID-code search needs a period (default: last 90 days) — the service times out otherwise.
+        Real-estate registry application book: transactions filed (sale, mortgage, lease,
+        seizure...) by cadastral code, application number (12 digits exact, or the 6-digit
+        sequence part, which matches that number in every year), applicant ID code / personal
+        number, applicant NAME (`person`) or address (substring).
+
+        Dates are inclusive (YYYY-MM-DD / DD.MM.YYYY); each bound may be given alone.
+        - ID-code searches need a window: default the last 90 days, maximum 92 days.
+        - person-name and address searches: default the last 3 days, maximum 7 days.
+        The server cuts every request at 60 s; organisation names in `person` currently always
+        time out there — search organisations by id_code.
         """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
         cad = _cadastral(cadastral_code) if cadastral_code else ""
         if cadastral_code and not cad:
             return self._err(f"not a cadastral code: '{cadastral_code}'")
@@ -380,27 +752,75 @@ class PropertyRegistryAPI(_RegistryBase):
             code, kind = _ident(id_code)
             if not code:
                 return self._err(kind)
-        if not (cad or reg_number or code):
-            return self._err("give cadastral_code, reg_number or id_code")
-        d_from, d_to = _parse_date(date_from), _parse_date(date_to)
-        if code and not (d_from or d_to):
-            d_to = date.today()
-            d_from = d_to - timedelta(days=90)
-        payload = {"page": int(page), "search": "", "regno": (reg_number or "").strip(),
+        name = " ".join((person or "").split())
+        if name and re.fullmatch(r"[\d\s-]+", name):
+            code, kind = _ident(name)
+            if not code:
+                return self._err(kind)
+            name = ""
+        reg = re.sub(r"\s", "", reg_number or "")
+        if reg and not re.fullmatch(r"\d{12}|\d{6}", reg):
+            return self._err(f"reg_number must be the 12-digit application number (or its last 6 digits), "
+                             f"got '{reg_number}'")
+        addr = " ".join((address or "").split())
+        if not (cad or reg or code or name or addr):
+            return self._err("give cadastral_code, reg_number, id_code, person or address")
+        d_from, d_to, msg = _dates(date_from, date_to)
+        if msg:
+            return self._err(msg)
+        window = None
+        if code:
+            window = (self.ID_WINDOW_DEFAULT, self.ID_WINDOW_MAX)
+        if name or addr:
+            window = (self.NAME_WINDOW_DEFAULT, self.NAME_WINDOW_MAX)
+        if window and not (cad or reg):
+            d_to = d_to or date.today()
+            d_from = d_from or (d_to - timedelta(days=window[0]))
+            if (d_to - d_from).days + 1 > window[1]:
+                return self._err(f"this search allows at most {window[1]} days per request (the server times out "
+                                 f"beyond that) — split the period, got {d_from}..{d_to}")
+        payload = {"page": page, "search": "", "regno": reg,
                    "datefrom": d_from.strftime("%d-%m-%Y") if d_from else None,
-                   "dateto": (d_to or date.today()).strftime("%d-%m-%Y") if d_from else None,
-                   "person": code, "address": "", "cadcode": cad}
-        res = self._post_json(self.NAPRWEB, payload, timeout=90)
+                   # the server's dateto is EXCLUSIVE — send the day after the inclusive end
+                   "dateto": (d_to + timedelta(days=1)).strftime("%d-%m-%Y") if d_to else None,
+                   "person": code or name, "address": addr, "cadcode": cad}
+        res = self._post_json(self.NAPRWEB, payload, timeout=75)
         if "error" in res:
-            return self._err(res["error"])
+            hint = ""
+            if res.get("http_status") == 504 or "timed out" in res["error"]:
+                hint = (" — the registry gave up after 60 s: shorten the period"
+                        + (" (organisation names in `person` always time out — use id_code)" if name else ""))
+            return self._err(res["error"] + hint)
+        total = res.get("total")
+        raw_items = res.get("applist") or []
+        if cad and not (reg or code or name or addr) and isinstance(total, int) and (
+                total > 200000 or (total == 1132 and raw_items and all(a.get("address") is None for a in raw_items))):
+            return self._result(found=False, total=0, items=[], cadastral_code=cad,
+                                note="the application book does not know this cadastral code (the server ignored "
+                                     f"the filter and returned {total} unrelated rows) — check the code with "
+                                     "registry_property_parcel; unit codes need the full unit code")
         items = [{"reg_number": a.get("regNumber"), "app_id": a.get("appID"),
                   "transaction": a.get("webTransact"), "status": a.get("status"),
                   "address": a.get("address"), "registered": _unix(a.get("appRegDate")),
-                  "last_action": _unix(a.get("lastActDate")), "applicants": a.get("applicants") or []}
-                 for a in res.get("applist") or []]
-        return self._result(total=res.get("total"), page=res.get("page"), last_page=res.get("lastpage"),
-                            period=[d_from.isoformat(), (d_to or date.today()).isoformat()] if d_from else None,
-                            items=items, source_url="https://www.my.gov.ge/ka-ge/services/5/service/176")
+                  "last_action": _unix(a.get("lastActDate")), "applicants": a.get("applicants") or [],
+                  **({"match": "id_confirmed" if code else "name_only"} if (code or name) else {})}
+                 for a in raw_items]
+        last = res.get("lastpage")
+        if isinstance(last, int) and total and page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {total} results")
+        notes = []
+        if reg and len(reg) == 6:
+            notes.append("a 6-digit reg_number matches that sequence number in every year — check the year prefix")
+        if isinstance(total, int) and total > 1000:
+            notes.append(f"{total} applications — narrow the period to page through them")
+        if name:
+            notes.append("name search matches the applicant text the registry stores — try both name orders; "
+                         "0 is not proof of no transaction")
+        return self._result(name_search=bool(name), total=total, page=res.get("page"), last_page=last,
+                            period=[d_from.isoformat() if d_from else None, d_to.isoformat() if d_to else None]
+                            if (d_from or d_to) else None, period_inclusive=True, items=items,
+                            source_url="https://www.my.gov.ge/ka-ge/services/5/service/176",
+                            note="; ".join(notes) or "application details (/api/app) are CAPTCHA-protected")
 
 
 # ══════════════════════════════════════════════════════════════
@@ -412,14 +832,44 @@ class LienRegistryAPI(_RegistryBase):
 
     BASE = "https://naprlmr.reestri.gov.ge/api"
     BODY = "ყადაღის/აკრძალვის და საგადასახადო გირავნობის რეესტრი (NAPR)"
+    PAGE_SIZE = 5
+    # flType / flAppType values of the site (AppConfig "carmoebebi")
+    LIEN_TYPES = {"seizure": "1", "prohibition": "3", "registration_prohibition": "7", "tax_lien": "2"}
+    # flObjectType / flSubjectType values ("sagnebi")
+    OBJECT_TYPES = {"whole_property": 1, "movable": 2, "real_estate": 3, "unspecified": 4, "intangible": 5,
+                    "incomplete_whole_property": 7, "registration_prohibition": 10, "legal_entity": 11}
 
-    def search(self, id_code: str = "", cadastral_code: str = "", page: int = 1) -> dict:
-        """
-        Liens on a person/entity (by identification code) or on a parcel (by cadastral code).
+    def _lien_type(self, lien_type) -> tuple[str, str]:
+        if not lien_type or lien_type in ("all", "0"):
+            return "0", ""
+        t = str(lien_type).strip()
+        if t in self.LIEN_TYPES:
+            return self.LIEN_TYPES[t], ""
+        if t in self.LIEN_TYPES.values():
+            return t, ""
+        return "", f"unknown lien_type '{lien_type}'; use one of {list(self.LIEN_TYPES)}"
 
-        Returns {"total", "last_page", "items": [{kind, object_type, object, object_id, note,
-                 active, holder, basis, annulment, reg_number, registered, status, app_id}]}
+    def search(self, id_code: str = "", cadastral_code: str = "", page: int = 1, name: str = "",
+               lien_type: str = "", object_type: str = "") -> dict:
         """
+        Current liens on a person/entity (by 9/11-digit identification code, or by NAME) or on a
+        property (by cadastral code — a PREFIX match: a parcel code also returns liens on its
+        units; `exact_object` marks the rows whose object is exactly that code).
+
+        name: words of a person's or organisation's name, any order (e.g. "გიორგი ბერიძე");
+              the server matches each word as a substring, then this wrapper keeps only rows in
+              which every word starts a word of the holder's name. Hits are match="name_only".
+        lien_type: seizure | prohibition | registration_prohibition | tax_lien (default all).
+        object_type: key of OBJECT_TYPES (e.g. real_estate, movable) (default all).
+
+        Returns {"total", "last_page", "items": [{kind, object_type, object, object_id,
+                 exact_object, note, active, holder, holder_registry_id, basis, annulment,
+                 reg_number, registered, status, app_id, match}]}
+        Only current liens are published (annulled ones are not listed).
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
         code = cad = ""
         if id_code:
             code, kind = _ident(id_code)
@@ -429,27 +879,134 @@ class LienRegistryAPI(_RegistryBase):
             cad = _cadastral(cadastral_code)
             if not cad:
                 return self._err(f"not a cadastral code: '{cadastral_code}'")
-        if not (code or cad):
-            return self._err("give id_code or cadastral_code")
+        nm = " ".join(re.sub(r"[,;]", " ", name or "").split())
+        if nm and len(nm.replace(" ", "")) < 3:
+            return self._err("name is too short")
+        ltype, msg = self._lien_type(lien_type)
+        if msg:
+            return self._err(msg)
+        otype = "3" if cad else "0"
+        if object_type:
+            ot = self.OBJECT_TYPES.get(str(object_type).strip())
+            if not ot:
+                return self._err(f"unknown object_type '{object_type}'; use one of {list(self.OBJECT_TYPES)}")
+            if cad and ot != 3:
+                return self._err("a cadastral_code search is always object_type real_estate")
+            otype = str(ot)
+        if not (code or cad or nm):
+            return self._err("give id_code, name or cadastral_code")
         res = self._post_json(f"{self.BASE}/searchlien",
-                              {"page": int(page), "flType": "0", "flName": "", "flIdnumber": code,
-                               "flObjectType": "3" if cad else "0", "flObject": cad})
+                              {"page": page, "flType": ltype, "flName": nm, "flIdnumber": code,
+                               "flObjectType": otype, "flObject": cad})
         if "error" in res:
             return self._err(res["error"])
-        items = [{"kind": l.get("LIEN_OBJ_TYPE_NAME"), "object_type": l.get("LIEN_TYPE_NAME"),
-                  "object": l.get("OBJ_DESC"), "object_id": l.get("OBJ_ID"),
-                  "note": (l.get("OBJ_NOTE") or "").strip(), "active": l.get("ISACTIVE") == "1",
-                  "holder": (l.get("PERSON_NAME") or "").strip(),
-                  "basis": (l.get("LIEN_DOC") or "").strip(),
-                  "annulment": (l.get("ANNUL_DOC") or "").strip(),
-                  "reg_number": l.get("MAIN_REGNUMBER"), "registered": _unix(l.get("CREATE_DATE")),
-                  "last_action": _unix(l.get("MAIN_CREATE_DATE")), "transaction": l.get("TR_NAME1"),
-                  "status": l.get("STATUS_NAME1"), "app_id": l.get("APP_ID")}
-                 for l in res.get("lienlist") or []]
-        return self._result(total=res.get("total"), page=res.get("page"), last_page=res.get("lastpage"),
-                            items=items, source_url="https://naprlmr.reestri.gov.ge/",
-                            note="'basis' names the act (court ruling, enforcement or tax order) — "
-                                 "check whether it is still active ('active') before advising")
+        if res.get("success") is False:
+            return self._err(f"registry refused the search: {res.get('message') or res}")
+        total, last = res.get("total"), res.get("lastpage")
+        if isinstance(last, int) and total and page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {total} results")
+        items, dropped = [], 0
+        for l in res.get("lienlist") or []:
+            holder = (l.get("PERSON_NAME") or "").strip()
+            if nm and not _word_hit(holder, nm):
+                dropped += 1
+                continue
+            obj_id = (l.get("OBJ_ID") or "").strip()
+            items.append({"kind": l.get("LIEN_OBJ_TYPE_NAME"), "object_type": l.get("LIEN_TYPE_NAME"),
+                          "object": l.get("OBJ_DESC"), "object_id": obj_id,
+                          **({"exact_object": obj_id == cad} if cad else {}),
+                          "note": (l.get("OBJ_NOTE") or "").strip(), "active": l.get("ISACTIVE") == "1",
+                          "holder": holder, "holder_registry_id": l.get("PERSON_ID"),
+                          "basis": (l.get("LIEN_DOC") or "").strip(),
+                          "annulment": (l.get("ANNUL_DOC") or "").strip(),
+                          "reg_number": l.get("MAIN_REGNUMBER"), "registered": _unix(l.get("CREATE_DATE")),
+                          "last_action": _unix(l.get("MAIN_CREATE_DATE")), "transaction": l.get("TR_NAME1"),
+                          "status": l.get("STATUS_NAME1"), "app_id": l.get("APP_ID"),
+                          **({"match": "id_confirmed" if code else "name_only"} if (code or nm) else {})})
+        out = dict(total=total, page=res.get("page"), last_page=last, items=items,
+                   lien_type=lien_type or "all", source_url="https://naprlmr.reestri.gov.ge/")
+        notes = ["'basis' names the act (court ruling, enforcement or tax order); only current liens are "
+                 "published — an empty result is not proof that no lien ever existed"]
+        if cad:
+            notes.insert(0, "a cadastral search is a prefix match — rows with exact_object=false are liens on "
+                            "units/other parcels under this code")
+        if nm:
+            holders = sorted({i["holder_registry_id"] for i in items if i["holder_registry_id"]})
+            out.update(filtered_out_on_page=dropped, distinct_holders_on_page=len(holders),
+                       namesakes=len(holders) > 1)
+            notes.insert(0, "name search: 'total' counts the server's substring matches; rows whose holder "
+                            "name does not contain every given word are dropped (filtered_out_on_page). "
+                            "holder_registry_id is NAPR's internal person id (not a personal number) — "
+                            "different ids are different people")
+        return self._result(name_search=bool(nm) and not code, **out, note="; ".join(notes))
+
+    def applications(self, person: str = "", reg_number: str = "", date_from: str = "",
+                     date_to: str = "", lien_type: str = "", page: int = 1) -> dict:
+        """
+        Lien-registry application book (who applied to register / change / lift a seizure,
+        prohibition or tax lien): by applicant (`person` = 9/11-digit ID code → id_confirmed, or a
+        name → name_only, matched as a phrase in the stored word order — the other order is
+        tried automatically when the first returns nothing), by 12-digit reg_number, and/or by an
+        inclusive date range (dates alone are allowed). lien_type as in search().
+        Items: reg_number, app_id, registered, last_action, status, transaction, lien_type, applicants.
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        code, nm = "", ""
+        p = " ".join((person or "").split())
+        if p and re.fullmatch(r"[\d\s-]+", p):
+            code, kind = _ident(p)
+            if not code:
+                return self._err(kind)
+        else:
+            nm = p
+        reg = re.sub(r"\s", "", reg_number or "")
+        if reg and not re.fullmatch(r"\d{12}", reg):
+            return self._err(f"reg_number must be the 12-digit application number, got '{reg_number}'")
+        d_from, d_to, msg = _dates(date_from, date_to)
+        if msg:
+            return self._err(msg)
+        ltype, msg = self._lien_type(lien_type)
+        if msg:
+            return self._err(msg)
+        if not (code or nm or reg or d_from or d_to):
+            return self._err("give person (ID code or name), reg_number or a date range")
+
+        def query(who):
+            return self._post_json(f"{self.BASE}/searchapp", {
+                "page": page, "flAppType": ltype, "flRegnumber": reg, "flPerson": who,
+                "flFdate": d_from.strftime("%d-%m-%Y") if d_from else None,
+                # flTdate is EXCLUSIVE on the server — send the day after the inclusive end
+                "flTdate": (d_to + timedelta(days=1)).strftime("%d-%m-%Y") if d_to else None,
+                "flTransaction": "0", "flStatusId": "0", "flSubjectType": [1, 2, 3, 4, 5, 7, 10, 11]}, timeout=90)
+
+        res, used = query(code or nm), code or nm
+        if nm and len(nm.split()) >= 2 and "error" not in res and not res.get("total") and page == 1:
+            alt = " ".join(reversed(nm.split()))
+            res2 = query(alt)
+            if "error" not in res2 and res2.get("total"):
+                res, used = res2, alt
+        if "error" in res:
+            return self._err(res["error"])
+        if res.get("success") is False:
+            return self._err(f"registry refused the search: {res.get('message') or res}")
+        total, last = res.get("total"), res.get("lastpage")
+        if isinstance(last, int) and total and page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {total} results")
+        items = [{"reg_number": a.get("regNumber"), "app_id": a.get("appID"),
+                  "registered": _unix(a.get("appRegDate")), "last_action": _unix(a.get("lastActDate")),
+                  "status": a.get("status"), "transaction": a.get("webTransact"), "lien_type": a.get("lienType"),
+                  "applicants": a.get("applicants") or [],
+                  **({"match": "id_confirmed" if code else "name_only"} if (code or nm) else {})}
+                 for a in res.get("applist") or []]
+        return self._result(name_search=bool(nm), total=total, page=res.get("page"), last_page=last,
+                            items=items, matched_person_text=used or None,
+                            period=[d_from.isoformat() if d_from else None, d_to.isoformat() if d_to else None]
+                            if (d_from or d_to) else None, period_inclusive=True,
+                            source_url="https://naprlmr.reestri.gov.ge/",
+                            note="the applicant is who filed (creditor, court, enforcement bureau, tax authority "
+                                 "or the debtor); application details are CAPTCHA-protected")
 
 
 # ══════════════════════════════════════════════════════════════
@@ -461,54 +1018,210 @@ class MovablePledgeAPI(_RegistryBase):
 
     BASE = "https://mmr.reestri.gov.ge/_dea/main.php"
     BODY = "მოძრავ ნივთებსა და არამატერიალურ ქონებრივ სიკეთეზე გირავნობის/ლიზინგის რეესტრი (NAPR)"
+    PER_PAGE = 50
+    FEED_PAGE_SIZE = 5
+    ROLES = {"cl_owner": "owner", "cl_debtor": "debtor", "cl_creaditor": "creditor",
+             "cl_creditor": "creditor", "cl_lien_issuer": "lessor", "cl_lien_receiver": "lessee"}
+    FEED_KINDS = {"all": "0", "pledge": "4", "leasing": "5"}
+    COUNTRIES = {"საქართველო": 995, "georgia": 995, "აშშ": 1, "usa": 1, "დიდი ბრიტანეთი": 19, "uk": 19,
+                 "გერმანია": 24, "germany": 24, "თურქეთი": 46, "turkey": 46}
 
-    def search(self, id_code: str, page: int = 1) -> dict:
-        """Pledges/leasing where the identification code is pledgor/owner or creditor."""
-        code, kind = _ident(id_code)
-        if not code:
-            return self._err(kind)
-        html = self._fetch(self.BASE, {"c": "search", "m": "search_lien_by_person_and_object",
-                                       "s_person_idnumber_both": code, "s_person_serial_both": "",
-                                       "s_person_country_id_both": "995"})
-        if page > 1 and not html.startswith("ERROR"):
+    def __init__(self, rate_limit: float = 0.3):
+        super().__init__(rate_limit)
+        self._session = False
+        self._last = None          # (query key, time, parsed rows) — the site returns all rows at once
+
+    def _ensure_session(self):
+        if not self._session:
+            self._fetch(self.BASE)
+            self._session = True
+
+    def _country(self, country) -> tuple[int, str]:
+        c = str(country if country not in (None, "") else "995").strip()
+        if c.isdigit():
+            return int(c), ""
+        cid = self.COUNTRIES.get(c.casefold()) or self.COUNTRIES.get(c)
+        if cid:
+            return cid, ""
+        self._ensure_session()
+        home = self._fetch(self.BASE)
+        sel = re.search(r'name="s_person_country_id_both"[^>]*>(.*?)</select>', home, re.S)
+        for val, label in re.findall(r"<option[^>]*value=\"?(\d+)\"?[^>]*>([^<]+)</option>", sel.group(1) if sel else ""):
+            if label.strip().casefold() == c.casefold():
+                return int(val), ""
+        return 0, f"unknown country '{country}' — give the site's numeric country id (Georgia = 995)"
+
+    def _parse(self, html: str) -> list[dict]:
+        out = []
+        for row in re.findall(r"<tr bgcolor=.*?</tr>", html, re.S):
+            app_id = re.search(r"show_lien_details\(\s*(\d+)\s*\)", row)
+            if not app_id:
+                continue
+            blocks = [_text(b) for b in re.findall(r'<div class="srch_res_block">(.*?)</div>', row, re.S)]
+            head = re.search(r'<span style="font-weight:bold">(.*?)</span>(.*?)</div>', row, re.S)
+            kind_reg = _text(head.group(1)) if head else (blocks[0] if blocks else "")
+            km = re.match(r"(.+?)\s*\(\s*([A-Z]?\d+)\s*\)", kind_reg)
+            parties = []
+            for cls, li in re.findall(r"<li class=\"?(cl_\w+)\"?>(.*?)</li>", row, re.S):
+                nm = re.search(r'<strong class="one_person">(.*?)</strong>', li, re.S)
+                pid = re.search(r'<span class="pers_link">(.*?)</span>', li, re.S)
+                ctry = re.search(r"</strong>\s*\(([^)]*)\)", li)
+                parties.append({"role": self.ROLES.get(cls, cls), "role_ka": _text(li.split(":", 1)[0]),
+                                "name": _text(nm.group(1)) if nm else "", "country": ctry.group(1).strip() if ctry else "",
+                                "id_code": _text(pid.group(1)) if pid else ""})
+            out.append({"app_id": int(app_id.group(1)), "kind": km.group(1).strip() if km else kind_reg,
+                        "reg_number": km.group(2) if km else "",
+                        "registered": _text(head.group(2)) if head else "",
+                        "service": blocks[1] if len(blocks) > 1 else "",
+                        "status": blocks[2] if len(blocks) > 2 else "", "parties": parties,
+                        "creditor": "; ".join(p["name"] for p in parties if p["role"] in ("creditor", "lessor")),
+                        "owner": "; ".join(p["name"] for p in parties if p["role"] in ("owner", "lessee"))})
+        return out
+
+    def search(self, id_code: str = "", page: int = 1, item_serial: str = "", country: str = "995") -> dict:
+        """
+        Pledges / leasing found by the site's only person search: an OWNER / DEBTOR identification
+        code (9 or 11 digits for Georgia; a foreign person's ID with `country` = the site's country
+        id or name) and/or an ITEM serial number (VIN, chassis, device serial — exact and
+        case-sensitive). Rows may also show the code as creditor/lessor, but there is NO reliable
+        creditor-side search on the site: absence here does not mean a bank or lessor has no
+        pledges, and an empty result is not proof that an item is unencumbered.
+
+        The site returns every match at once; this wrapper pages locally (PER_PAGE rows).
+        Items: app_id, kind, reg_number, registered, service, status, parties [{role, name,
+        country, id_code}], creditor, owner, searched_roles, match.
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        cid, msg = self._country(country)
+        if msg:
+            return self._err(msg)
+        code = ""
+        raw_id = re.sub(r"\s", "", str(id_code or ""))
+        if raw_id:
+            if cid == 995:
+                code, kind = _ident(raw_id)
+                if not code:
+                    return self._err(kind)
+            elif re.fullmatch(r"[A-Za-z0-9/-]{3,30}", raw_id):
+                code = raw_id
+            else:
+                return self._err(f"foreign identification code looks invalid: '{id_code}'")
+        serial = (item_serial or "").strip()
+        if serial and not re.fullmatch(r"[A-Za-z0-9/.\-]{3,40}", serial):
+            return self._err(f"item_serial looks invalid: '{item_serial}'")
+        if not (code or serial):
+            return self._err("give id_code (owner/debtor) and/or item_serial")
+        key = (code, serial, cid)
+        if self._last and self._last[0] == key and time.time() - self._last[1] < 600:
+            rows, not_registered = self._last[2], self._last[3]
+        else:
+            self._ensure_session()
             html = self._fetch(self.BASE, {"c": "search", "m": "search_lien_by_person_and_object",
-                                           "p": page})
+                                           "s_person_idnumber_both": code, "s_person_serial_both": serial,
+                                           "s_person_country_id_both": str(cid)})
+            if html.startswith("ERROR"):
+                return self._err(html)
+            rows = self._parse(html)
+            not_registered = "არ არის რეგისტრირებული" in html
+            total_site = _total(html)
+            if not rows and not not_registered and (total_site or "show_lien_details" in html):
+                return self._err("mmr returned results that could not be parsed — the page layout may have changed")
+            if total_site is not None and total_site != len(rows):
+                return self._err(f"mmr reported {total_site} records but {len(rows)} were parsed")
+            self._last = (key, time.time(), rows, not_registered)
+        for r in rows:
+            r["searched_roles"] = sorted({p["role"] for p in r["parties"] if code and p["id_code"] == code})
+            r["match"] = "id_confirmed"
+        total = len(rows)
+        last = max(1, math.ceil(total / self.PER_PAGE))
+        if total and page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {total} records")
+        notes = ["searches the OWNER/DEBTOR side (and item serials) only — there is no creditor/pledgee search, "
+                 "so a lender or lessor can show few or no records here; 0 is not proof of no pledge"]
+        if not_registered:
+            notes.insert(0, "the site answered 'not registered' for this query")
+        return self._result(total=total, page=page, last_page=last, items=rows[(page - 1) * self.PER_PAGE:
+                                                                               page * self.PER_PAGE],
+                            query={"id_code": code, "item_serial": serial, "country_id": cid},
+                            source_url="https://mmr.reestri.gov.ge/", note="; ".join(notes))
+
+    def new_registrations(self, date_from: str = "", date_to: str = "", kind: str = "all",
+                          page: int = 1) -> dict:
+        """
+        Feed of applications in the movable-pledge / leasing registry for an inclusive period
+        (default: last 7 days incl. today): new pledges, leasing, changes and terminations.
+        kind: all | pledge | leasing. 5 rows per page (site paging). Items: reg_number,
+        registered, app_id, service, status, parties (applicant / representative as listed).
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        if kind not in self.FEED_KINDS:
+            return self._err(f"kind must be one of {list(self.FEED_KINDS)}")
+        d_from, d_to, msg = _dates(date_from, date_to)
+        if msg:
+            return self._err(msg)
+        d_to = d_to or date.today()
+        d_from = d_from or (d_to - timedelta(days=7))
+        self._ensure_session()
+        form = {"c": "search", "m": "search_app", "s_app_type": self.FEED_KINDS[kind], "s_app_regnumber": "",
+                "s_app_app_id": "", "s_app_from_date": d_from.strftime("%d.%m.%Y"),
+                # s_app_to_date is EXCLUSIVE on the site
+                "s_app_to_date": (d_to + timedelta(days=1)).strftime("%d.%m.%Y"),
+                "s_app_tr_type": "0", "s_app_status": "0"}
+        html = self._fetch(self.BASE, form)
+        if not html.startswith("ERROR") and page > 1:
+            html = self._fetch(self.BASE, {"c": "search", "m": "search_app", "p": page})
         if html.startswith("ERROR"):
             return self._err(html)
-        items = []
-        chunks = re.split(r"show_lien_details\(\s*", html)
-        for chunk in chunks[1:]:
-            app_id = re.match(r"(\d+)", chunk)
-            lines = [l.strip() for l in _html_to_text(chunk.split(")", 1)[-1].lstrip('" >')).split("\n")
-                     if l.strip() and l.strip() not in (":", "&nbsp;")]
-            lines = lines[:lines.index("სულ")] if "სულ" in lines else lines
-            text = " ".join(lines)
-            item = {"app_id": int(app_id.group(1)) if app_id else None, "summary": text[:400]}
-            for label, key in (("კრედიტორი", "creditor"), ("მესაკუთრე", "owner")):
-                m = re.search(label + r"\s*:?\s*(.+?)(?=\s+(?:კრედიტორი|მესაკუთრე)\s*:|$)", text)
-                if m:
-                    item[key] = m.group(1).strip()
-            m = re.search(r"^(.+?\(\s*[A-Z]?\d+\s*\))", text)
-            if m:
-                item["subject"] = m.group(1)
-            items.append(item)
-        return self._result(total=_total(html) or len(items), page=page, items=items,
-                            source_url="https://mmr.reestri.gov.ge/")
+        items = _app_rows(html)
+        total = _total(html)
+        if total is None:
+            if items or "show_app(" in html:
+                return self._err("mmr feed page not recognised (no total)")
+            total = 0
+        last = max(1, math.ceil(total / self.FEED_PAGE_SIZE))
+        if total and page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {total} results")
+        if total and not items:
+            return self._err("mmr reported results but no row parsed — the page layout may have changed")
+        return self._result(total=total, page=page, last_page=last, period=[d_from.isoformat(), d_to.isoformat()],
+                            period_inclusive=True, kind=kind, items=items, source_url="https://mmr.reestri.gov.ge/",
+                            note="the debtor/creditor of each filing is on its detail record (get_pledge(app_id) "
+                                 "works only for registered rights, not for every application)")
 
     def get_pledge(self, app_id: int, max_chars: int = 6000) -> dict:
         """Pledge/leasing record: dates, term, creditor, owner, pledged items, documents, scans."""
-        html = self._fetch(f"{self.BASE}?c=mortgage&m=show_lien_details&app_id={int(app_id)}")
+        try:
+            aid = int(app_id)
+        except (TypeError, ValueError):
+            return self._err(f"app_id must be a number, got {app_id!r}")
+        if aid <= 0:
+            return self._err(f"app_id must be positive, got {app_id!r}")
+        html = self._fetch(f"{self.BASE}?c=mortgage&m=show_lien_details&app_id={aid}")
         if html.startswith("ERROR"):
             return self._err(html)
+        if "უფლების რეგისტრაციის თარიღი" not in html:
+            return self._err(f"no pledge/leasing record with app_id {aid} (the site returned an empty template)")
         body = re.sub(r"<script.*?</script>", "", html, flags=re.S)
         text = "\n".join(l.strip() for l in _html_to_text(body).split("\n")
                          if l.strip() and l.strip() != "&nbsp;")
         text = re.sub(r"^.*?გვერდის განახლება\n", "", text, flags=re.S)
-        scans = sorted(set(re.findall(r'(https://mmr\.reestri\.gov\.ge/_dea/main\.php\?c=mortgage&m='
-                                      r'get_lien_scandoc_by_id[^"\']+)', html)))
-        return self._result(app_id=int(app_id), text=text[:max_chars], truncated=len(text) > max_chars,
-                            scans=scans[:20], source_url=f"{self.BASE}?c=mortgage&m=show_lien_details"
-                                                         f"&app_id={int(app_id)}")
+        scans = sorted(set(_html.unescape(u) for u in re.findall(
+            r'(https://mmr\.reestri\.gov\.ge/_dea/main\.php\?c=mortgage&(?:amp;)?m=get_lien_scandoc_by_id[^"\']+)', html)))
+        site_cut = "see_lien_details(" in html or "სრულად ნახვა" in html
+        notes = []
+        if site_cut:
+            notes.append("the site shortens the pledged-item description ('...'); the full text is not available "
+                         "anonymously — read the scans or order an extract")
+        if "ptitle" not in html:
+            notes.append("old record without party/item tables")
+        return self._result(found=True, app_id=aid, text=text[:max_chars], truncated=len(text) > max_chars,
+                            item_text_truncated_by_site=site_cut, scans=scans[:20],
+                            source_url=f"{self.BASE}?c=mortgage&m=show_lien_details&app_id={aid}",
+                            **({"note": "; ".join(notes)} if notes else {}))
 
 
 # ══════════════════════════════════════════════════════════════
@@ -519,23 +1232,28 @@ class LawyerRegistryAPI(_RegistryBase):
     """Georgian Bar Association — unified list of members (is a lawyer registered?)."""
 
     PAGE = "https://gba.ge/ka/ადვოკატები-რეესტრი/წევრთა-ერთიანი-სია"
-    KNOWN_JSON = "https://gba.ge/ajax/employers/ka-6ae34e8e5107a.json"
+    # Snapshot URL used only when the live hash cannot be read from PAGE (flagged in results).
+    KNOWN_JSON = "https://gba.ge/ajax/employers/ka-6afef47515c7e.json"
     BODY = "საქართველოს ადვოკატთა ასოციაცია — წევრთა ერთიანი სია"
+    TTL = 6 * 3600
 
     def __init__(self, rate_limit: float = 0.3):
         super().__init__(rate_limit)
         self._rows = None
+        self._loaded_at = 0.0
+        self._source = ""
 
     def _load(self) -> list:
-        if self._rows is not None:
+        if self._rows is not None and time.time() - self._loaded_at < self.TTL:
             return self._rows
-        urls = [self.KNOWN_JSON]
         page = self._fetch(urllib.parse.quote(self.PAGE, safe=":/"))
-        for u in re.findall(r"""['"]([^'"]*ajax/employers/[^'"]+\.json)['"]""", page or ""):
+        live = []
+        for u in re.findall(r"""['"]([^'"]*ajax/employers/[^'"]+\.json)['"]""",
+                            page if page and not page.startswith("ERROR") else ""):
             u = urllib.parse.urljoin("https://gba.ge/", u)
-            if u not in urls:
-                urls.insert(0, u)
-        for u in urls:
+            if u not in live:
+                live.append(u)
+        for u in live + ([self.KNOWN_JSON] if self.KNOWN_JSON not in live else []):
             raw = self._fetch(u)
             try:
                 data = json.loads(raw)
@@ -544,16 +1262,18 @@ class LawyerRegistryAPI(_RegistryBase):
             if isinstance(data, dict):
                 data = data.get("data") or []
             if isinstance(data, list) and data:
-                self._rows = data
+                self._rows, self._loaded_at = data, time.time()
+                self._source = "live" if u in live else "fallback_snapshot"
+                self._source_url = u
                 return data
-        self._rows = []
+        self._rows, self._loaded_at, self._source = [], time.time(), ""
         return []
 
     def search(self, query: str, limit: int = 20) -> dict:
         """
         Find a lawyer by name (any word order, partial) or by list number (e.g. "0001").
         Returns name, list number and specializations. Suspension/disbarment is NOT shown —
-        check bar_ethics_search for disciplinary decisions.
+        check bar_ethics_search for disciplinary decisions. Name hits are match="name_only".
         """
         q = (query or "").strip()
         if not q:
@@ -567,14 +1287,85 @@ class LawyerRegistryAPI(_RegistryBase):
             cells = [_html_to_text(str(c)).replace("\n", " ").strip() for c in r]
             name = cells[0] if cells else ""
             number = cells[1] if len(cells) > 1 else ""
-            if (q.isdigit() and number.lstrip("0") == q.lstrip("0")) or \
-                    all(w in name.lower() for w in words):
+            by_number = q.isdigit() and number.lstrip("0") == q.lstrip("0")
+            if by_number or (not q.isdigit() and all(w in name.lower() for w in words)):
                 hits.append({"name": name, "list_number": number,
                              "specialization": cells[2] if len(cells) > 2 else "",
-                             "additional_specialization": cells[3] if len(cells) > 3 else ""})
-        return self._result(total_members=len(rows), total=len(hits), items=hits[:max(1, limit)],
-                            source_url=self.PAGE,
-                            note="the list does not show suspension or disbarment — see bar_ethics_search")
+                             "additional_specialization": cells[3] if len(cells) > 3 else "",
+                             "match": "id_confirmed" if by_number else "name_only"})
+        out = dict(total_members=len(rows), total=len(hits), items=hits[:max(1, limit)],
+                   complete=len(hits) <= max(1, limit), data_source=self._source,
+                   source_url=self.PAGE,
+                   note="the list does not show suspension or disbarment — see bar_ethics_search")
+        if self._source == "fallback_snapshot":
+            out["note"] = ("STALE DATA: the live members list could not be located on gba.ge, so a stored "
+                           "snapshot file was used — recent admissions/removals may be missing; "
+                           + out["note"])
+        return self._result(name_search=not q.isdigit(), **out)
+
+
+class LawBureauRegistryAPI(_CachedRegistry):
+    """
+    Georgian Bar Association — register of law bureaus (ბიუროების რეესტრი, ~430 entries).
+
+    Use it to check that a law firm / law office ("ბიურო") exists and to get its published
+    address, phone and website. IMPORTANT: this is a bureau (organisation) list — being in it
+    does NOT mean a given person is a practising lawyer (use LawyerRegistryAPI for members) and
+    suspension / disbarment is not shown (see bar_ethics_search). Names of bureaus can contain
+    a lawyer's own name, so every item carries match="name_only". Address/phone are the
+    bureau's office contacts as published by the Association.
+    """
+
+    PAGE = "https://gba.ge/ka/ადვოკატები-რეესტრი/ბიუროების-რეესტრი"
+    BODY = "საქართველოს ადვოკატთა ასოციაცია — ბიუროების რეესტრი"
+    HEADER_KEY = "ბიუროს სახელწოდება"
+
+    def _fetch_rows(self):
+        raw = self._fetch(urllib.parse.quote(self.PAGE, safe=":/"))
+        if not raw or raw.startswith("ERROR"):
+            return None, f"gba.ge bureau register unavailable: {str(raw)[:200]}"
+        i = raw.find("var data = ")
+        if i < 0:
+            return None, "gba.ge page has no 'var data = ' register literal (structure changed?)"
+        try:
+            data, _ = json.JSONDecoder().raw_decode(raw[i + len("var data = "):])
+        except json.JSONDecodeError as e:
+            return None, f"gba.ge register literal is not valid JSON ({e})"
+        if (not isinstance(data, list) or len(data) < 2 or not isinstance(data[0], list)
+                or self.HEADER_KEY not in str(data[0][0])):
+            return None, "gba.ge register literal has an unexpected shape (header row missing)"
+        rows = [r for r in data[1:] if isinstance(r, list) and r]
+        if len(rows) != len(data) - 1:
+            return None, "gba.ge register contains malformed rows"
+        return {"header": data[0], "rows": rows}, None
+
+    def search(self, query: str = "", limit: int = 20, list_all: bool = False) -> dict:
+        """
+        Find law bureaus by name (case-insensitive, all words must appear, any order).
+        An empty query is an error unless list_all=True (then the first `limit` bureaus are
+        returned; `total` is the full register size). Items: name, address, phone, website.
+        """
+        bad = _check_limit(limit)
+        if bad:
+            return self._err(bad)
+        q = (query or "").strip()
+        if not q and not list_all:
+            return self._err("give a bureau name (or pass list_all=True to list the register)")
+        data, err = self._cached("rows", self._fetch_rows)
+        if err:
+            return self._err(err)
+
+        def cell(r, i):
+            return str(r[i]).strip() if i < len(r) and r[i] is not None else ""
+
+        hits = [r for r in data["rows"] if not q or _name_hit(cell(r, 0), q)]
+        items = [{"name": cell(r, 0), "address": cell(r, 1), "phone": cell(r, 2),
+                  "website": cell(r, 3), "match": "name_only"} for r in hits[:limit]]
+        return self._result(
+            total=len(hits), register_size=len(data["rows"]), items=items,
+            complete=len(hits) <= limit, source_url=self.PAGE,
+            note="register of law BUREAUS, not of lawyers: membership here is not lawyer status "
+                 "and suspension is not shown — check registry_lawyer_search / bar_ethics_search")
 
 
 class NotaryAPI(_RegistryBase):
@@ -583,6 +1374,9 @@ class NotaryAPI(_RegistryBase):
     BASE = "https://api.my.gov.ge/api/NotaryBureaus"
     BODY = "სანოტარო ბიუროები (my.gov.ge / საქართველოს ნოტარიუსთა პალატა)"
     HEADERS = {"Content-Language": "ka-ge", "DeviceTypeId": "1"}
+    FIELDS = ("fullName", "regionName", "cityDistrictName", "mobileNumber", "email")
+    PER_PAGE = 20
+    ALL_OFFSET = 1000      # one request returns every bureau of a region (~160 max)
 
     def _get_json(self, path: str):
         raw = self._fetch(f"{self.BASE}/{path}", headers={**self.HEADERS, "Accept": "application/json"})
@@ -595,34 +1389,78 @@ class NotaryAPI(_RegistryBase):
         data = self._get_json("GetRegions")
         return data if isinstance(data, list) else (data.get("data") or [] if isinstance(data, dict) else [])
 
+    @staticmethod
+    def _pick(options: list, wanted: str, what: str) -> tuple[Optional[dict], str]:
+        """Exact name first, then a unique substring match; ambiguity is an error with candidates."""
+        w = " ".join((wanted or "").split())
+        exact = [o for o in options if str(o.get("name", "")).strip() == w]
+        if exact:
+            return exact[0], ""
+        subs = [o for o in options if w and w in str(o.get("name", ""))]
+        if len(subs) == 1:
+            return subs[0], ""
+        names = [o.get("name") for o in (subs or options)]
+        return None, (f"{what} '{wanted}' is ambiguous — candidates: {names}" if subs
+                      else f"{what} '{wanted}' not found; available: {names}")
+
     def search(self, region: str = "თბილისი", district: str = "", name: str = "", page: int = 1) -> dict:
-        """Notary bureaus in a region (and district); optional filter by notary name."""
+        """
+        Notary bureaus in a region (თბილისი / აჭარა / რაიონები, or "" = all three), optionally in
+        one city district (exact name; ambiguous fragments return the candidates) and filtered by
+        notary name (all words, any order). Every bureau of the region is loaded and paged
+        locally (PER_PAGE). Items: fullName, regionName, cityDistrictName, mobileNumber, email
+        (the directory no longer publishes office addresses or landlines).
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
         regs = self.regions()
-        reg = next((r for r in regs if region and region.strip() in str(r.get("name", ""))), None)
-        if not reg:
-            return self._err(f"region '{region}' not found; available: "
-                             f"{[r.get('name') for r in regs]}")
+        if not regs:
+            return self._err("notary directory unavailable (GetRegions failed)")
+        if (region or "").strip() in ("", "all", "ყველა"):
+            chosen = regs
+            if district:
+                return self._err("a district filter needs a region")
+        else:
+            reg, msg = self._pick(regs, region, "region")
+            if not reg:
+                return self._err(msg)
+            chosen = [reg]
         district_id = None
         if district:
-            ds = self._get_json(f"GetCityAndDistricts?regionId={reg['id']}")
+            ds = self._get_json(f"GetCityAndDistricts?regionId={chosen[0]['id']}")
             ds = ds if isinstance(ds, list) else (ds.get("data") or [] if isinstance(ds, dict) else [])
-            d = next((x for x in ds if district.strip() in str(x.get("name", ""))), None)
+            d, msg = self._pick(ds, district, "district")
             if not d:
-                return self._err(f"district '{district}' not found; available: {[x.get('name') for x in ds]}")
+                return self._err(msg)
             district_id = d.get("id")
-        res = self._post_json(f"{self.BASE}/GetNotaryBureaus",
-                              {"regionId": reg["id"], "cityDistrictId": district_id,
-                               "page": int(page), "offset": 50 if name else 10}, headers=self.HEADERS)
-        if "error" in res:
-            return self._err(res["error"])
-        items = [{k: n.get(k) for k in ("fullName", "regionName", "cityDistrictName", "address",
-                                        "mobileNumber", "phoneNumber", "email") if n.get(k)}
-                 for n in res.get("data") or []]
-        if name:
-            items = [i for i in items if all(w in i.get("fullName", "") for w in name.split())]
-        meta = {k: v for k, v in res.items() if k != "data"}
-        return self._result(region=reg.get("name"), page=page, items=items, paging=meta,
-                            source_url="https://www.my.gov.ge/ka-ge/services/6/service/205")
+        rows = []
+        for reg in chosen:
+            res = self._post_json(f"{self.BASE}/GetNotaryBureaus",
+                                  {"regionId": reg["id"], "cityDistrictId": district_id,
+                                   "page": 1, "offset": self.ALL_OFFSET}, headers=self.HEADERS)
+            if "error" in res:
+                return self._err(res["error"])
+            data = res.get("data") or []
+            declared = res.get("totalItemCount")
+            if isinstance(declared, int) and declared != len(data):
+                return self._err(f"notary directory returned {len(data)} of {declared} bureaus for "
+                                 f"{reg.get('name')} — incomplete load")
+            rows += [{k: n.get(k) for k in self.FIELDS if n.get(k)} for n in data]
+        q = (name or "").strip()
+        hits = [r for r in rows if not q or _name_hit(r.get("fullName", ""), q)]
+        for h in hits:
+            if q:
+                h["match"] = "name_only"
+        last = max(1, math.ceil(len(hits) / self.PER_PAGE))
+        if page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {len(hits)} bureaus")
+        return self._result(name_search=bool(q),
+                            region=", ".join(r.get("name", "") for r in chosen), district=district or None,
+                            total=len(hits), page=page, last_page=last, complete=True,
+                            items=hits[(page - 1) * self.PER_PAGE: page * self.PER_PAGE],
+                            source_url="https://www.my.gov.ge/ka-ge/services/6/service/205",
+                            note="the directory publishes name, district, mobile number and e-mail only")
 
 
 # ══════════════════════════════════════════════════════════════
@@ -635,15 +1473,27 @@ class ProcurementListsAPI(_RegistryBase):
     BASE = "https://procurement.gov.ge"
     BODY = "სახელმწიფო შესყიდვების სააგენტო — მიმწოდებელთა სიები"
     LISTS = {"black": 4, "white": 3, "warned": 5}
+    TTL = 3600
 
-    def list_entries(self, list_type: str = "black", page: int = 1) -> dict:
-        """One page of a supplier list, newest first: [{title, id_code, date, url}]."""
-        cat = self.LISTS.get(list_type)
-        if not cat:
-            return self._err(f"list_type must be one of {list(self.LISTS)}")
-        html = self._fetch(f"{self.BASE}/ka/News/List?page={int(page)}&category={cat}")
+    def __init__(self, rate_limit: float = 0.3):
+        super().__init__(rate_limit)
+        self._scans = {}       # list_type → (time, items, total_pages)
+
+    @staticmethod
+    def _total_pages(html: str) -> Optional[int]:
+        pager = re.search(r'<ul class="pagination">(.*?)</ul>', html, re.S)
+        if not pager:
+            return None
+        nums = [int(n) for n in re.findall(r"[?&]page=(\d+)", pager.group(1))]
+        cur = re.search(r'page-item active"><a class="page-link">(\d+)<', pager.group(1))
+        if cur:
+            nums.append(int(cur.group(1)))
+        return max(nums) if nums else None
+
+    def _page(self, cat: int, page: int) -> tuple[Optional[list], Optional[int], str]:
+        html = self._fetch(f"{self.BASE}/ka/News/List?page={page}&category={cat}")
         if html.startswith("ERROR"):
-            return self._err(html)
+            return None, None, html
         items = []
         for href, title, dt in re.findall(r'<a href="(/ka/n/[^"]+)">(.*?)</a>\s*<span class="DateBox">\s*'
                                           r'([^<]*?)\s*</span>', html, re.S):
@@ -651,34 +1501,98 @@ class ProcurementListsAPI(_RegistryBase):
             code = re.search(r"(?<!\d)(\d{11}|\d{9})(?!\d)", title)
             items.append({"title": title, "id_code": code.group(1) if code else "",
                           "date": dt.strip(), "url": self.BASE + href})
-        return self._result(list_type=list_type, page=page, items=items,
+        tp = self._total_pages(html)
+        if tp is None and items:
+            tp = 1
+        if not items:
+            return None, tp, "procurement.gov.ge list page had no entries (layout change?)"
+        return items, tp, ""
+
+    def list_entries(self, list_type: str = "black", page: int = 1) -> dict:
+        """One page of a supplier list, newest first: [{title, id_code, date, url}] + total_pages."""
+        lt = (list_type or "").strip().lower()
+        cat = self.LISTS.get(lt)
+        if not cat:
+            return self._err(f"list_type must be one of {list(self.LISTS)}, got '{list_type}'")
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        if page > 1:
+            first, tp, msg = self._page(cat, 1)
+            if msg:
+                return self._err(msg)
+            if tp and page > tp:
+                return self._err(f"page {page} is beyond the last page ({tp}) of the {lt} list")
+        items, tp, msg = self._page(cat, page)
+        if msg:
+            return self._err(msg)
+        return self._result(list_type=lt, page=page, total_pages=tp, items=items,
                             source_url=f"{self.BASE}/ka/News/List?category={cat}")
 
-    def search(self, query: str, list_type: str = "black", max_pages: int = 15) -> dict:
-        """Scan up to max_pages of a list for an identification code or a company name."""
+    def _scan(self, lt: str, max_pages: int) -> tuple[list, int, int, str]:
+        hit = self._scans.get(lt)
+        if hit and time.time() - hit[0] < self.TTL:
+            return hit[1], hit[2], hit[2], ""
+        cat = self.LISTS[lt]
+        items, tp, msg = self._page(cat, 1)
+        if msg:
+            return [], 0, 0, msg
+        tp = tp or 1
+        scanned, seen = 1, {i["url"] for i in items}
+        limit = tp if not max_pages else min(tp, max_pages)
+        for p in range(2, limit + 1):
+            page_items, _, msg = self._page(cat, p)
+            if msg:
+                return items, scanned, tp, f"page {p}: {msg}"
+            scanned = p
+            for i in page_items:
+                if i["url"] not in seen:
+                    seen.add(i["url"])
+                    items.append(i)
+        if scanned == tp:
+            self._scans[lt] = (time.time(), items, tp)
+        return items, scanned, tp, ""
+
+    def search(self, query: str, list_type: str = "black", max_pages: int = 0) -> dict:
+        """
+        Search a whole supplier list for an identification code or a company name (every page is
+        scanned — ~80 requests for the black list, cached for an hour). max_pages > 0 limits the
+        scan (then `complete` is false unless the list is shorter). Returns items, pages_scanned,
+        total_pages, complete.
+        """
         q = (query or "").strip()
         if not q:
             return self._err("give an identification code or a company name")
-        hits, scanned = [], 0
-        for page in range(1, max(1, min(int(max_pages), 60)) + 1):
-            res = self.list_entries(list_type, page)
-            if "error" in res:
-                break
-            scanned = page
-            if not res["items"]:
-                break
-            hits += [i for i in res["items"] if q in i["id_code"] or q.lower() in i["title"].lower()]
-        return self._result(list_type=list_type, query=q, pages_scanned=scanned, items=hits,
-                            note="not found ≠ not listed if the scan stopped at max_pages"
-                            if not hits else "open 'url' for the procuring body, tender and legal basis")
+        lt = (list_type or "").strip().lower()
+        if lt not in self.LISTS:
+            return self._err(f"list_type must be one of {list(self.LISTS)}, got '{list_type}'")
+        try:
+            mp = int(max_pages or 0)
+        except (TypeError, ValueError):
+            return self._err(f"max_pages must be an integer, got {max_pages!r}")
+        if mp < 0:
+            return self._err("max_pages must be >= 0 (0 = all pages)")
+        items, scanned, tp, msg = self._scan(lt, mp)
+        if msg and not items:
+            return self._err(msg)
+        hits = [i for i in items if q in i["id_code"] or q.lower() in i["title"].lower()]
+        complete = scanned == tp and not msg
+        if complete:
+            note = ("not on this list" if not hits else "open 'url' for the procuring body, tender and legal basis")
+        else:
+            note = (f"INCOMPLETE: scanned {scanned} of {tp} pages" + (f" ({msg})" if msg else "")
+                    + " — not found here is NOT proof that the supplier is not listed")
+        return self._result(list_type=lt, query=q, total=len(hits), pages_scanned=scanned, total_pages=tp,
+                            entries_scanned=len(items), complete=complete, items=hits, note=note,
+                            source_url=f"{self.BASE}/ka/News/List?category={self.LISTS[lt]}")
 
     def get_entry(self, url: str) -> dict:
         """Text of one list entry (procuring entity, tender number, legal basis, dates)."""
-        if not url.startswith(self.BASE + "/ka/n/"):
+        if not str(url or "").startswith(self.BASE + "/ka/n/"):
             return self._err("url must be a procurement.gov.ge list entry (/ka/n/...)")
         html = self._fetch(url)
         if html.startswith("ERROR"):
-            return self._err(html)
+            return self._err(f"could not open the entry: {html[7:200].split(' — <')[0].strip()}")
         title = re.search(r'CMSBreadCrumbsCurrentItem">(.*?)</span>', html, re.S)
         dt = re.search(r'<div class="Date">([^<]*)</div>', html)
         body = re.search(r'<div class="NewsBody">(.*?)<div class="(?:Clearer|Footer|LeftSide)', html, re.S)
@@ -705,6 +1619,27 @@ def _ci_date(value) -> str:
     return str(value or "")[:10]
 
 
+def _en_date(value) -> str:
+    """'November 10, 2026' → '2026-11-10' ('' if unparseable)."""
+    try:
+        return datetime.strptime(str(value or "").strip(), "%B %d, %Y").date().isoformat()
+    except ValueError:
+        return ""
+
+
+_UPLOAD_KEYS = {"document_link", "documentLink", "documentlink"}
+
+
+def _scrub(obj):
+    """Drop robots-disallowed /uploads/ links (companyinfo.ge) from any nested structure."""
+    if isinstance(obj, dict):
+        return {k: _scrub(v) for k, v in obj.items()
+                if k not in _UPLOAD_KEYS and not (isinstance(v, str) and "/uploads/" in v)}
+    if isinstance(obj, list):
+        return [_scrub(v) for v in obj if not (isinstance(v, str) and "/uploads/" in v)]
+    return obj
+
+
 class CompanyInfoAPI(_RegistryBase):
     """
     companyinfo.ge — Transparency International Georgia's monthly mirror of the NAPR business
@@ -712,7 +1647,7 @@ class CompanyInfoAPI(_RegistryBase):
     financial reports (reportal), mining licences and construction permits.
 
     Its robots.txt disallows individual-entrepreneur pages and /uploads/ (registry PDFs), so
-    individual entrepreneurs are excluded and document links are not returned.
+    individual entrepreneurs are excluded and document links are never returned.
     """
 
     BASE = "https://api.companyinfo.ge/api"
@@ -721,8 +1656,10 @@ class CompanyInfoAPI(_RegistryBase):
     _FLAGS = ("sanctionPersons", "indirectSanctionPersons", "procurementBlacklist", "procurementWarningList",
               "dataDeclarations", "officialAffiliationPersons", "privatization", "miningLicenses",
               "constructionPermits", "financialReports", "beneficiaries")
+    # `status` is an exact-text filter on the company status; these are the texts that occur.
+    STATUSES = {"registered": "რეგისტრირებულია", "liquidated": "ლიკვიდირებულია", "active": "აქტიური"}
 
-    def __init__(self, rate_limit: float = 1.0):
+    def __init__(self, rate_limit: float = 1.1):
         super().__init__(rate_limit)
 
     def _api(self, path: str, params: Optional[dict] = None):
@@ -730,6 +1667,8 @@ class CompanyInfoAPI(_RegistryBase):
         raw = self._fetch(url, headers={"Accept": "application/json"})
         if raw.startswith("ERROR"):
             return {"error": raw}
+        if not raw.strip():
+            return {"empty": True}
         try:
             return json.loads(raw)
         except json.JSONDecodeError:
@@ -739,8 +1678,16 @@ class CompanyInfoAPI(_RegistryBase):
         return [f for f in self._FLAGS if row.get(f) is True or (isinstance(row.get(f), list) and row[f])]
 
     def search_companies(self, name: str = "", id_code: str = "", status: str = "", page: int = 1) -> dict:
-        """Companies by name (substring) or identification code → id, name, address, form, flags."""
-        params = {"page": int(page)}
+        """
+        Companies by name (substring) or identification code → id, name, address, form, flags.
+        status (optional): registered | liquidated | active (or the Georgian text) — an exact
+        match on the company's status text; companies with other status texts are not reachable
+        through this filter.
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        params = {"page": page}
         if id_code:
             code, kind = _ident(id_code)
             if not code:
@@ -751,35 +1698,53 @@ class CompanyInfoAPI(_RegistryBase):
         else:
             return self._err("give name or id_code")
         if status:
-            params["status"] = status
+            st = str(status).strip()
+            st = self.STATUSES.get(st.lower(), st)
+            if st not in self.STATUSES.values():
+                return self._err(f"status must be one of {list(self.STATUSES)} (or its Georgian text); "
+                                 f"got '{status}'")
+            params["status"] = st
         res = self._api("corporations/search", params)
         if "error" in res:
             return self._err(res["error"])
-        items, seen, skipped = [], set(), 0
-        for r in res.get("items") or []:
+        rows = res.get("items") or []
+        best = {}
+        skipped = 0
+        for r in rows:
             code = (r.get("idCode") or "").strip()
             if r.get("legalForm") == "1" or r.get("id") in self._EXCLUDED_IDS:
                 skipped += 1
                 continue
-            if not r.get("registrationDate") and code in seen:
-                continue  # junk duplicate rows (e.g. " 204378869")
-            seen.add(code)
-            items.append({"company_id": r.get("id"), "id_code": code, "name": r.get("name"),
-                          "address": r.get("address"), "legal_form": r.get("legalForm"),
-                          "registered": _ci_date(r.get("registrationDate")), "flags": self._flags(r)})
+            k = code or f"id:{r.get('id')}"
+            # junk duplicate rows (e.g. " 204378869" with no registration date): keep the real one
+            if k not in best or (not best[k].get("registrationDate") and r.get("registrationDate")):
+                best[k] = r
+        dups = len(rows) - skipped - len(best)
+        items = [{"company_id": r.get("id"), "id_code": (r.get("idCode") or "").strip(), "name": r.get("name"),
+                  "address": r.get("address"), "legal_form": r.get("legalForm"),
+                  "registered": _ci_date(r.get("registrationDate")), "flags": self._flags(r)}
+                 for r in best.values()]
         return self._result(total=res.get("totalItems"), page=res.get("currentPage"), per_page=res.get("itemPerPage"),
-                            items=items, excluded_individual_entrepreneurs=skipped,
+                            items=items, returned=len(items), excluded_individual_entrepreneurs=skipped,
+                            duplicates_removed=dups, status_filter=params.get("status"),
                             source_url="https://www.companyinfo.ge/ka",
-                            note="flags show linked datasets — open with companyinfo_company")
+                            note="'total' is the site's count and includes excluded individual entrepreneurs and "
+                                 "duplicate rows; flags show linked datasets — open with companyinfo_company")
 
     def company(self, id_code: str = "", company_id: int = 0, history_limit: int = 40) -> dict:
         """
         Full company card: status, legal form, address, email, current directors/partners with roles
-        and shares, role history (newest first, up to history_limit), owned companies, business
-        registry data (size, NACE activity), sanctions, procurement black/warning list, asset
-        declarations of linked officials, mining licences, construction permits, financial reports.
+        and shares, role history (newest first: up to history_limit CURRENT and up to history_limit
+        FORMER distinct person+role entries, with totals), owned companies, business registry data
+        (size, NACE activity), sanctions, procurement black/warning list, asset declarations of
+        linked officials, mining licences, construction permits, financial reports.
         """
-        cid = int(company_id or 0)
+        try:
+            cid, limit = int(company_id or 0), int(history_limit)
+        except (TypeError, ValueError):
+            return self._err("company_id and history_limit must be integers")
+        if limit < 0:
+            return self._err("history_limit must be >= 0")
         if not cid:
             code, kind = _ident(id_code)
             if not code:
@@ -790,38 +1755,53 @@ class CompanyInfoAPI(_RegistryBase):
             try:
                 cid = int(got)
             except (TypeError, ValueError):
-                return self._result(found=False, id_code=code)
+                return self._result(found=False, id_code=code,
+                                    note="companyinfo.ge has no company with this code (or it is an individual "
+                                         "entrepreneur, which is excluded) — try registry_company_search")
         if cid in self._EXCLUDED_IDS:
             return self._err("this record is excluded by companyinfo.ge robots.txt")
         c = self._api(f"corporations/{cid}")
         if "error" in c:
             return self._err(c["error"])
+        corp = c.get("corporation")
+        if not corp:
+            return self._result(found=False, company_id=cid, note="companyinfo.ge has no company with this id")
         if c.get("legalForm") == "1":
             return self._err("individual entrepreneurs are excluded (companyinfo.ge robots.txt) — "
                              "use geostat_company or registry_company_search")
-        corp = c.get("corporation") or {}
         info = self._api(f"company-info/{cid}")
         current = [{"person_id": p.get("personId"), "name": (p.get("personName") or "").lstrip(": ").strip(),
                     "id_number": _pn(p.get("personIdNumber")), "nationality": p.get("personNationality"),
                     "role": p.get("personRole"), "share": p.get("personShare")}
                    for p in (info.get("persons") or [] if isinstance(info, dict) else [])]
-        hist = sorted(c.get("corporationAffiliations") or [], key=lambda a: (a.get("exPerson"), 0))
-        history = [{"person_id": a.get("personId"), "name": (a.get("personName") or "").lstrip(": ").strip(),
-                    "id_number": _pn(a.get("personIdNumber")), "role": a.get("role"),
-                    "share": a.get("share"), "date": a.get("date"), "former": bool(a.get("exPerson")),
-                    "registry_application": a.get("registration_number")}
-                   for a in hist[:max(0, int(history_limit))]]
+        aff = c.get("corporationAffiliations") or []
+        seen, cur_rows, former_rows = set(), [], []
+        for a in aff:                       # upstream order is newest first
+            role = " ".join(str(a.get("role") or "").split())
+            k = (a.get("personId"), role, bool(a.get("exPerson")))
+            if k in seen:
+                continue
+            seen.add(k)
+            row = {"person_id": a.get("personId"), "name": (a.get("personName") or "").lstrip(": ").strip(),
+                   "id_number": _pn(a.get("personIdNumber")), "role": role,
+                   "share": a.get("share"), "date": _en_date(a.get("date")) or a.get("date"),
+                   "former": bool(a.get("exPerson")), "registry_application": a.get("registration_number")}
+            (former_rows if row["former"] else cur_rows).append(row)
+        history = cur_rows[:limit] + former_rows[:limit]
+        history.sort(key=lambda r: str(r["date"] or ""), reverse=True)
         owned = self._api(f"corporation-person-info/{cid}")
         reports = [{"year": r.get("year"), "categories": r.get("categories"),
                     "files": [{k: f.get(k) for k in ("period", "kind", "language", "submittedAt")}
                               for f in r.get("files") or []]} for r in c.get("financialReports") or []]
-        return self._result(
+        return self._result(**_scrub(dict(
             found=True, company_id=cid, id_code=corp.get("idCode"), name=corp.get("name"),
             legal_form=c.get("legalFormKa"), status=c.get("status"),
             registered=_ci_date(corp.get("registrationDate")), address=corp.get("address"),
             email=corp.get("email"), data_as_of=_ci_date(corp.get("updateDate")),
             current_persons=current, role_history=history,
-            role_history_total=len(c.get("corporationAffiliations") or []),
+            role_history_total=len(aff), role_history_current_distinct=len(cur_rows),
+            role_history_former_distinct=len(former_rows),
+            role_history_truncated=len(cur_rows) > limit or len(former_rows) > limit,
             shareholders=c.get("shareHolders"),
             owns=(owned.get("ownership") if isinstance(owned, dict) else None),
             reorganisations=(info.get("reorganisations") if isinstance(info, dict) else None),
@@ -835,20 +1815,26 @@ class CompanyInfoAPI(_RegistryBase):
             financial_reports=reports,
             source_url=f"https://www.companyinfo.ge/ka/corporations/{cid}",
             note="monthly mirror of the NAPR registry (see data_as_of) — confirm current directors/partners "
-                 "with an official extract; financial report PDFs are on reportal.ge")
+                 "with an official extract; role_history entries are distinct person+role pairs, newest first "
+                 "(role_history_total counts the raw rows); financial report PDFs are on reportal.ge")))
 
     def search_people(self, name: str = "", id_number: str = "", page: int = 1) -> dict:
         """
-        People registered as directors / partners / founders, by name (substring) or by personal
-        number. Results can include namesakes: confirm identity (personal number, roles) before
-        attributing anything to a person.
+        People registered as directors / partners / founders, by full name (first + last,
+        substring) or by personal number. Name results can include namesakes: each item has
+        match="name_only" and `candidate_identities` counts distinct personal numbers.
         """
-        params = {"page": int(page)}
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        params = {"page": page}
+        by_id = False
         if id_number:
             code, kind = _ident(id_number)
             if not code:
                 return self._err(kind)
             params["idNumber"] = code
+            by_id = True
         elif len((name or "").split()) >= 2:
             params["name"] = " ".join(name.split())
         else:
@@ -856,39 +1842,53 @@ class CompanyInfoAPI(_RegistryBase):
         res = self._api("people/search", params)
         if "error" in res:
             return self._err(res["error"])
-        items = [{"person_id": r.get("id"), "name": r.get("name"),
+        items = [{"person_id": r.get("id"), "name": (r.get("name") or "").lstrip(": ").strip(),
                   "id_number": _pn(r.get("idNumber") or r.get("personalIdNumber")),
-                  "nationality": r.get("nationality"), "flags": self._flags(r)}
+                  "nationality": r.get("nationality"), "flags": self._flags(r),
+                  "match": "id_confirmed" if by_id else "name_only"}
                  for r in res.get("items") or []]
         names = [i["name"] for i in items]
         namesakes = sorted({n for n in names if names.count(n) > 1})
-        return self._result(total=res.get("totalItems"), page=res.get("currentPage"), items=items,
-                            namesakes=namesakes,
-                            identity_warning=("Several different people share a name here — identify the "
-                                              "right one by personal number and roles before attributing "
-                                              "any company, debt or fact to them.") if namesakes or len(items) > 1
-                            else "", source_url="https://www.companyinfo.ge/ka")
+        ids = {i["id_number"] for i in items if i["id_number"]}
+        return self._result(name_search=not by_id, total=res.get("totalItems"), page=res.get("currentPage"),
+                            items=items, namesakes=namesakes, candidate_identities=len(ids),
+                            identity_warning_detail=("Several different people match — identify the right one by "
+                                                     "personal number and roles before attributing any company, "
+                                                     "debt or fact to them.") if (len(ids) > 1 or namesakes) else "",
+                            source_url="https://www.companyinfo.ge/ka")
 
     def person(self, person_id: int) -> dict:
         """A person's business roles: companies (current and former), role, date, ownership, sanctions."""
-        p = self._api(f"people/{int(person_id)}")
+        try:
+            pid = int(person_id)
+        except (TypeError, ValueError):
+            return self._err(f"person_id must be a number, got {person_id!r}")
+        p = self._api(f"people/{pid}")
         if "error" in p:
+            if "HTTP Error 500" in p["error"]:
+                return self._result(found=False, person_id=pid,
+                                    note="companyinfo.ge answered HTTP 500, which is what it returns for a person_id "
+                                         "that does not exist — get ids from companyinfo_people_search")
             return self._err(p["error"])
         info = p.get("person") or {}
+        if not info:
+            return self._result(found=False, person_id=pid, note="companyinfo.ge has no person with this id")
         roles = [{"company_id": a.get("companyId"), "company": a.get("companyName"), "id_code": a.get("idCode"),
-                  "role": a.get("role"), "date": a.get("date"), "former": bool(a.get("ex")),
-                  "company_flags": self._flags(a)}
+                  "role": a.get("role"), "date": _en_date(a.get("date")) or a.get("date"),
+                  "former": bool(a.get("ex")), "company_flags": self._flags(a)}
                  for a in p.get("affiliations") or []]
-        roles.sort(key=lambda r: r["former"])
-        return self._result(person_id=int(person_id), name=info.get("name"),
-                            id_number=_pn(info.get("idNumber")), nationality=info.get("nationality"),
-                            roles=roles, ownership=p.get("ownership") or [],
-                            sanctions=p.get("sanctionPersons") or [],
-                            indirect_sanctions=p.get("indirectSanctionPersons") or [],
-                            asset_declarations=p.get("dataDeclarations") or [],
-                            source_url=f"https://www.companyinfo.ge/ka/people/{int(person_id)}",
-                            note="business roles only (home address withheld); monthly NAPR mirror — "
-                                 "confirm with an official extract")
+        roles.sort(key=lambda r: (r["former"], ""))
+        return self._result(**_scrub(dict(
+            found=True, person_id=pid, name=(info.get("name") or "").lstrip(": ").strip(),
+            id_number=_pn(info.get("idNumber")), nationality=info.get("nationality"),
+            roles=roles, roles_current=sum(not r["former"] for r in roles),
+            roles_former=sum(r["former"] for r in roles), ownership=p.get("ownership") or [],
+            sanctions=p.get("sanctionPersons") or [],
+            indirect_sanctions=p.get("indirectSanctionPersons") or [],
+            asset_declarations=p.get("dataDeclarations") or [],
+            source_url=f"https://www.companyinfo.ge/ka/people/{pid}",
+            note="business roles only (home address withheld); monthly NAPR mirror — "
+                 "confirm with an official extract")))
 
 
 # ══════════════════════════════════════════════════════════════
@@ -904,11 +1904,15 @@ class GeostatRegisterAPI(_RegistryBase):
 
     BASE = "https://br-api.geostat.ge/api"
     BODY = "საქსტატი — ბიზნეს რეგისტრი (br.geostat.ge)"
-    SIZES = {"small": 1, "medium": 2, "large": 3, "unknown": 4}
+    # /sizes: 1 small, 2 medium, 3 large; 4 "size unknown" exists but the API cannot filter by it
+    SIZES = {"small": 1, "medium": 2, "large": 3}
 
-    def __init__(self, rate_limit: float = 1.2):  # ~50 requests/minute window
+    # The API allows 300 requests / 60 s on entity endpoints (X-RateLimit-Limit, sliding window)
+    # and 600 on lookups; 0.4 s spacing (≤150/min) stays comfortably below.
+    def __init__(self, rate_limit: float = 0.4):
         super().__init__(rate_limit)
         self._activities = None
+        self._lookups = {}
 
     def _api(self, path: str, params: Optional[dict] = None):
         url = f"{self.BASE}/{path}" + ("?" + urllib.parse.urlencode(params, doseq=True) if params else "")
@@ -919,6 +1923,14 @@ class GeostatRegisterAPI(_RegistryBase):
             return json.loads(raw)
         except json.JSONDecodeError:
             return {"error": "Invalid JSON from br-api.geostat.ge"}
+
+    def _lookup(self, path: str) -> list:
+        if path not in self._lookups:
+            data = self._api(path, {"lang": "ge"})
+            if not isinstance(data, list):
+                return []
+            self._lookups[path] = data
+        return self._lookups[path]
 
     @staticmethod
     def _entity(d: dict) -> dict:
@@ -939,45 +1951,101 @@ class GeostatRegisterAPI(_RegistryBase):
 
     def search(self, name: str = "", id_code: str = "", activity_code: str = "", region_code: str = "",
                legal_form_id: int = 0, size: str = "", active: Optional[bool] = None,
-               page: int = 1, limit: int = 20) -> dict:
+               page: int = 1, limit: int = 20, head_name: str = "", partner_name: str = "",
+               ownership_type: int = 0) -> dict:
         """
-        Search/filter the register: name (substring), ID code, NACE rev.2 activity code without the
-        section letter ("64.19", "64.19.1"), region code ("11" = Tbilisi; see geostat_regions),
-        legal_form_id (see /legal-forms), size (small/medium/large/unknown), active.
+        Search/filter the register: name (ordered phrase substring), ID code, NACE rev.2 activity
+        code without the section letter ("64.19", prefix match) or a bare section letter ("K"),
+        region code ("11" = Tbilisi; see regions()), legal_form_id (see legal_forms()), size
+        (small / medium / large — "unknown" cannot be filtered), active=True (the API cannot list
+        inactive entities), head_name / partner_name (director / partner name substring — a
+        person search: hits are match="name_only"), ownership_type (see legal_forms()).
         """
-        params = {"lang": "ge", "page": int(page), "limit": max(1, min(int(limit), 100))}
+        bad = _check_page(page) or _check_limit(limit, 100)
+        if bad:
+            return self._err(bad)
+        params = {"lang": "ge", "page": page, "limit": limit}
         if id_code:
             code, kind = _ident(id_code)
             if not code:
                 return self._err(kind)
             params["identificationNumber"] = code
         if (name or "").strip():
-            params["organizationName"] = name.strip()
+            params["organizationName"] = " ".join(name.split())
         if activity_code:
-            params["activityCode"] = re.sub(r"^[A-Za-z]\s*", "", activity_code.strip())
+            ac = activity_code.strip().upper()
+            if re.fullmatch(r"[A-Z]", ac):
+                params["activityCode"] = ac
+            else:
+                ac = re.sub(r"^[A-Z]\s*", "", ac)
+                if not re.fullmatch(r"\d{2}(\.\d{1,2}(\.\d)?)?", ac):
+                    return self._err(f"activity_code must look like '64', '64.19', '64.19.1' or a section letter "
+                                     f"'K', got '{activity_code}'")
+                params["activityCode"] = ac
         if region_code:
-            params["legalAddressRegion"] = str(region_code)
+            rc = str(region_code).strip()
+            known = {str(r.get("Location_Code")) for r in self._lookup("locations/regions")}
+            if known and rc not in known:
+                return self._err(f"unknown region_code '{region_code}'; use one of {sorted(known)} (see regions())")
+            params["legalAddressRegion"] = rc
         if legal_form_id:
+            known = {int(f.get("ID")) for f in self._lookup("legal-forms") if str(f.get("ID", "")).isdigit()}
+            if known and int(legal_form_id) not in known:
+                return self._err(f"unknown legal_form_id {legal_form_id}; see legal_forms()")
             params["legalForm"] = int(legal_form_id)
+        if ownership_type:
+            known = {int(f.get("ID")) for f in self._lookup("ownership-types") if str(f.get("ID", "")).isdigit()}
+            if known and int(ownership_type) not in known:
+                return self._err(f"unknown ownership_type {ownership_type}; see legal_forms()")
+            params["ownershipType"] = int(ownership_type)
         if size:
             if size not in self.SIZES:
-                return self._err(f"size must be one of {list(self.SIZES)}")
+                return self._err(f"size must be one of {list(self.SIZES)} — entities of unknown size cannot be "
+                                 f"filtered (the API ignores that value and returns the whole register)")
             params["size"] = self.SIZES[size]
         if active is not None:
-            params["isActive"] = "true" if active else "false"
-        if len(params) <= 3:
-            return self._err("give at least one of name, id_code, activity_code, region_code, legal_form_id, size")
+            if not active:
+                return self._err("the API cannot list inactive entities (isActive=false returns nothing) — "
+                                 "omit `active` and check the `active` field of each item")
+            params["isActive"] = "true"
+        hn, pn = " ".join((head_name or "").split()), " ".join((partner_name or "").split())
+        if hn:
+            params["head"] = hn
+        if pn:
+            params["partner"] = pn
+        if len(params) <= 3 or set(params) <= {"lang", "page", "limit", "isActive"}:
+            return self._err("give at least one of name, id_code, activity_code, region_code, legal_form_id, "
+                             "size, head_name, partner_name, ownership_type")
         res = self._api("documents", params)
         if "error" in res:
             return self._err(res["error"])
-        return self._result(pagination=res.get("pagination"), items=[self._entity(d) for d in res.get("data") or []],
+        pg = res.get("pagination") or {}
+        items = [self._entity(d) for d in res.get("data") or []]
+        person = bool(hn or pn)
+        if person:
+            for i in items:
+                i["match"] = "name_only"
+        total_pages = pg.get("totalPages")
+        if isinstance(total_pages, int) and pg.get("total") and page > total_pages:
+            return self._err(f"page {page} is beyond the last page ({total_pages})")
+        return self._result(name_search=person, total=pg.get("total"), page=pg.get("page"),
+                            last_page=total_pages, pagination=pg, items=items,
                             source_url="https://br.geostat.ge/", cite="წყარო: საქსტატი (Geostat business register)")
 
-    def company(self, id_code: str) -> dict:
-        """One entity with director history (representatives) and dated name/address history."""
+    def company(self, id_code: str, representatives_limit: int = 100) -> dict:
+        """
+        One entity with director history (representatives, newest first, with total) and dated
+        name/address history.
+        """
         code, kind = _ident(id_code)
         if not code:
             return self._err(kind)
+        try:
+            rlim = int(representatives_limit)
+        except (TypeError, ValueError):
+            return self._err("representatives_limit must be an integer")
+        if rlim < 0:
+            return self._err("representatives_limit must be >= 0")
         res = self._api("documents", {"identificationNumber": code, "lang": "ge", "page": 1, "limit": 5})
         if "error" in res:
             return self._err(res["error"])
@@ -989,10 +2057,15 @@ class GeostatRegisterAPI(_RegistryBase):
         reps = self._api("representatives", {"statId": sid})
         names = self._api("full-name-web", {"statId": sid})
         addrs = self._api("address-web", {"statId": sid})
+        for label, part in (("representatives", reps), ("name history", names), ("address history", addrs)):
+            if isinstance(part, dict) and "error" in part:
+                return self._err(f"Geostat {label} request failed: {part['error']}")
+        reps = reps if isinstance(reps, list) else []
         return self._result(
             found=True, **ent,
             representatives=[{"name": r.get("Name"), "position": r.get("Position"), "as_of": r.get("Date")}
-                             for r in (reps if isinstance(reps, list) else [])][:60],
+                             for r in reps][:rlim],
+            representatives_total=len(reps), representatives_truncated=len(reps) > rlim,
             name_history=[{"name": n.get("Full_Name"), "legal_form": n.get("Legal_Form"), "as_of": n.get("Date")}
                           for n in (names if isinstance(names, list) else [])],
             address_history=[{"address": a.get("Address"), "as_of": a.get("Date")}
@@ -1004,58 +2077,714 @@ class GeostatRegisterAPI(_RegistryBase):
         """Find NACE rev.2 activity codes by Georgian keyword or code prefix (for search filters)."""
         if self._activities is None:
             acts = self._api("activities")
-            self._activities = acts if isinstance(acts, list) else []
+            if not isinstance(acts, list):
+                return self._err(f"Geostat activities dictionary unavailable: {acts.get('error') if isinstance(acts, dict) else acts}")
+            self._activities = acts
         q = (query or "").strip().lower()
+        if not q:
+            return self._err("give a keyword or a code prefix")
+        if re.fullmatch(r"[a-z]\s*\d.*", q):
+            q = re.sub(r"^[a-z]\s*", "", q)
         hits = []
         for a in self._activities:
             code = str(a.get("Activity_Code") or a.get("Code") or "")
             label = str(a.get("Activity_Name") or a.get("Name") or "")
-            if q and (code.startswith(q) or q in label.lower()):
+            if code.lower().startswith(q) or q in label.lower():
                 hits.append({"code": code, "name": label})
         return self._result(total=len(hits), items=hits[:max(1, int(limit))])
 
     def regions(self) -> dict:
         regs = self._api("locations/regions")
-        return self._result(items=[{"code": r.get("Location_Code"), "name": r.get("Location_Name")}
-                                   for r in (regs if isinstance(regs, list) else [])])
+        if not isinstance(regs, list):
+            return self._err(f"Geostat regions unavailable: {regs.get('error') if isinstance(regs, dict) else regs}")
+        return self._result(items=[{"code": r.get("Location_Code"), "name": r.get("Location_Name")} for r in regs])
+
+    def legal_forms(self) -> dict:
+        """Legal-form ids (for legal_form_id), ownership-type ids (ownership_type) and size classes."""
+        forms, owners, sizes = (self._lookup("legal-forms"), self._lookup("ownership-types"),
+                                self._lookup("sizes"))
+        if not forms:
+            return self._err("Geostat legal-forms lookup unavailable")
+        return self._result(
+            legal_forms=[{"id": f.get("ID"), "abbreviation": f.get("Abbreviation"), "name": f.get("Legal_Form"),
+                          "inactive": bool(f.get("Inactive"))} for f in forms],
+            ownership_types=[{"id": o.get("ID"), "name": o.get("Ownership_Type") or o.get("Name") or o.get("name")}
+                             for o in owners],
+            sizes=sizes, size_filter_values=list(self.SIZES),
+            source_url="https://br.geostat.ge/", cite="წყარო: საქსტატი (Geostat business register)")
+
+
+# ══════════════════════════════════════════════════════════════
+#  Mediators (mediators.ge)
+# ══════════════════════════════════════════════════════════════
+
+class MediatorRegistryAPI(_CachedRegistry):
+    """
+    Georgian Mediators Association (mediators.ge) — list of mediators (~330).
+
+    This is the Association's own list, not a state register. Court-annexed mediators are
+    flagged by `mediator_type` ("სასამართლო მედიატორი") on the detail page (get()). Contact
+    details are deliberately not returned — use profile_url. Items carry match="name_only":
+    namesakes exist, confirm identity from the profile before attributing anything.
+    """
+
+    BASE = "https://mediators.ge"
+    BODY = "საქართველოს მედიატორთა ასოციაცია — მედიატორთა სია"
+    LIST_URL = BASE + "/ka/mediators/all/worldwide/all/all/0/{page}/"
+    PER_PAGE = 12
+    MAX_PAGES = 60
+    _ITEM = re.compile(r'<a\s+href="(https://mediators\.ge/ka/mediator/[^"]+/(\d+))"\s+class="item">(.*?)</a>',
+                       re.S)
+    _URL_OK = re.compile(r"^https://mediators\.ge/ka/mediator/[^/?#\s]+/\d+/?$")
+
+    def _parse_list(self, raw: str):
+        items = []
+        for m in self._ITEM.finditer(raw):
+            t = re.search(r'<h2 class="title">(.*?)</h2>', m.group(3), re.S)
+            s = re.search(r'<div class="subtitle">(.*?)</div>', m.group(3), re.S)
+            items.append({"id": m.group(2), "name": re.sub(r"\s+", " ", _html.unescape(t.group(1))).strip() if t else "",
+                          "role": re.sub(r"\s+", " ", _html.unescape(s.group(1))).strip() if s else "",
+                          "profile_url": m.group(1)})
+        if len(items) != len(re.findall(r'class="item"', raw)) or any(not i["name"] for i in items):
+            return None
+        return items
+
+    def _load_all(self):
+        seen, order, prev = {}, [], None
+        for page in range(1, self.MAX_PAGES + 1):
+            raw = self._fetch(self.LIST_URL.format(page=page))
+            if not raw or raw.startswith("ERROR"):
+                return None, f"mediators.ge page {page} failed: {str(raw)[:200]}"
+            items = self._parse_list(raw)
+            if items is None:
+                return None, f"mediators.ge page {page}: list markup not recognised (structure changed?)"
+            ids = [i["id"] for i in items]
+            if not items:
+                if page == 1:
+                    return None, "mediators.ge returned no mediators on page 1 (structure changed?)"
+                break
+            if ids == prev:      # past the last page the site repeats the last page
+                break
+            prev = ids
+            for i in items:
+                if i["id"] not in seen:
+                    seen[i["id"]] = i
+                    order.append(i["id"])
+        else:
+            return None, f"mediators.ge list did not end within {self.MAX_PAGES} pages"
+        return [seen[i] for i in order], None
+
+    def search(self, name: str = "", page: int = 1, limit: int = 12) -> dict:
+        """
+        List mediators (empty name = the whole list), filtered by name (case-insensitive, all
+        words, any order) and paginated locally. Items: id, name, role, profile_url, match.
+        Use get(profile_url) for list number, mediator type and languages.
+        """
+        bad = _check_page(page) or _check_limit(limit, 100)
+        if bad:
+            return self._err(bad)
+        data, err = self._cached("all", self._load_all)
+        if err:
+            return self._err(err)
+        q = (name or "").strip()
+        hits = [i for i in data if not q or _name_hit(i["name"], q)]
+        last = max(1, math.ceil(len(hits) / limit))
+        if page > last:
+            return self._err(f"page {page} is beyond the last page ({last}) for {len(hits)} matches")
+        chunk = hits[(page - 1) * limit: page * limit]
+        return self._result(
+            total=len(hits), register_size=len(data), page=page, last_page=last,
+            items=[{**i, "match": "name_only"} for i in chunk], complete=last == 1,
+            source_url=self.BASE + "/ka/mediators",
+            note="the Mediators Association's own list (not a state register); court mediators "
+                 "are flagged by mediator_type on the profile — see get()")
+
+    def get(self, url: str) -> dict:
+        """
+        Profile of one mediator from a profile_url (https://mediators.ge/ka/mediator/<slug>/<id>):
+        name, list_number ("სიითი N…"), mediator_type (e.g. "სასამართლო მედიატორი" when a
+        court mediator), working_languages and a short bio (<=1500 chars, phone/e-mail removed).
+        """
+        url = str(url or "").strip()
+        if not self._URL_OK.match(url):
+            return self._err("url must look like https://mediators.ge/ka/mediator/<slug>/<id>")
+        raw = self._fetch(url)
+        if not raw or raw.startswith("ERROR"):
+            return self._err(f"mediator profile failed: {str(raw)[:200]}")
+        raw = re.sub(r"<!--.*?-->", "", raw, flags=re.S)
+        h1 = re.search(r'<h1 class="ttl">(.*?)</h1>', raw, re.S)
+        if not h1:
+            return self._err("mediator profile markup not recognised (structure changed?)")
+        clean = lambda s: re.sub(r"\s+", " ", _html_to_text(s)).strip()  # noqa: E731
+        pos = re.search(r'<div class="position[^"]*">(.*?)</div>', raw, re.S)
+        num = re.search(r'<div class="member-number[^"]*">(.*?)</div>', raw, re.S)
+        typ = re.search(r'<div class="member">.*?<span[^>]*>(.*?)</span>', raw, re.S)
+        txt = re.search(r'<div class="text">(.*?)</div>\s*<div class="bottom">', raw, re.S)
+        bio = clean(re.sub(r"<br\s*/?>", "\n", txt.group(1))) if txt else ""
+        langs = re.search(r"სამუშაო ენ(?:ა|ები)\s*:\s*([^\n<]+?)\s*(?:$|\n)", _html_to_text(txt.group(1)) if txt else "")
+        bio = re.sub(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+", "[e-mail removed]", bio)
+        bio = re.sub(r"(?<!\d)\+?\d[\d\s()-]{7,}\d", "[number removed]", bio)
+        return self._result(
+            url=url, name=clean(h1.group(1)), role=clean(pos.group(1)) if pos else "",
+            list_number=clean(num.group(1)) if num else "",
+            mediator_type=clean(typ.group(1)) if typ else "",
+            working_languages=clean(langs.group(1)) if langs else "",
+            bio=bio[:1500], bio_truncated=len(bio) > 1500, match="name_only", source_url=url)
+
+
+# ══════════════════════════════════════════════════════════════
+#  National Bureau of Enforcement: insolvency practitioners, private enforcers
+# ══════════════════════════════════════════════════════════════
+
+class InsolvencyPractitionerAPI(_CachedRegistry):
+    """
+    National Bureau of Enforcement (აღსრულების ეროვნული ბიურო, nbe.gov.ge) public registers:
+      - search(): insolvency (bankruptcy) practitioners — გადახდისუუნარობის პრაქტიკოსთა რეესტრი
+      - private_enforcers(): licensed private enforcers — კერძო აღმასრულებელთა რეესტრი
+    Both are small whole-register lists (~16 / ~21 entries) loaded once and cached for 6 hours.
+    Birth dates / personal numbers present in the API are dropped. Each item has
+    match="name_only" — confirm identity (authorization / licence number) before attributing.
+    """
+
+    API = "https://api.nbe.gov.ge/api/public-info/"
+    BODY = "აღსრულების ეროვნული ბიურო — საჯარო რეესტრები"
+    PRACTITIONER_URL = "https://nbe.gov.ge/public-information/insolvency-practitioners?locale=ka&id=8"
+    ENFORCER_URL = "https://nbe.gov.ge/public-information/registry?locale=ka&id=12"
+
+    def _load(self, endpoint: str):
+        rows, page, last = [], 1, 1
+        while page <= last:
+            raw = self._fetch(f"{self.API}{endpoint}?page={page}",
+                              headers={"locale": "ka", "Accept": "application/json"})
+            if not raw or raw.startswith("ERROR"):
+                return None, f"api.nbe.gov.ge {endpoint} page {page} failed: {str(raw)[:200]}"
+            try:
+                items = json.loads(raw)["items"]
+                data, last = items["data"], int(items.get("last_page") or 1)
+                declared = items.get("total")
+            except (ValueError, KeyError, TypeError):
+                return None, f"api.nbe.gov.ge {endpoint}: unexpected response shape"
+            rows.extend(data)
+            page += 1
+            if page > 20:
+                return None, f"api.nbe.gov.ge {endpoint}: too many pages"
+        if declared is not None and declared != len(rows):
+            return None, f"api.nbe.gov.ge {endpoint}: got {len(rows)} rows but total says {declared}"
+        return [r for r in rows if not r.get("deleted_at")], None
+
+    @staticmethod
+    def _tr(row: dict) -> dict:
+        tr = row.get("translates") or []
+        return next((t for t in tr if t.get("language") == "ka"), tr[0] if tr else {})
+
+    def _list(self, endpoint, mapper, name, limit, source_url, note):
+        bad = _check_limit(limit)
+        if bad:
+            return self._err(bad)
+        rows, err = self._cached(endpoint, lambda: self._load(endpoint))
+        if err:
+            return self._err(err)
+        items = [mapper(r) for r in rows]
+        q = (name or "").strip()
+        hits = [i for i in items if not q or _name_hit(i["name"], q)]
+        return self._result(total=len(hits), register_size=len(items), items=hits[:limit],
+                            complete=len(hits) <= limit, source_url=source_url, note=note)
+
+    def search(self, name: str = "", limit: int = 100) -> dict:
+        """
+        Insolvency practitioners (empty name = the whole list, ~16). Items: name, status
+        (raw NBE flag), position, authorization_number, authorization_date, authorization_type
+        (e.g. permanent/temporary), registration_number, email (professional), comment.
+        Practitioner addresses are omitted.
+        """
+        def mapper(r):
+            t = self._tr(r)
+            return {"name": (t.get("title") or "").strip(), "status": r.get("status"),
+                    "position": r.get("position"),
+                    "authorization_number": r.get("authorization_number"),
+                    "authorization_date": r.get("autorization_date"),
+                    "authorization_type": r.get("authorization_type"),
+                    "registration_number": r.get("registration_number"),
+                    "email": r.get("email"), "comment": t.get("comment"), "match": "name_only"}
+        return self._list("insolvent", mapper, name, limit, self.PRACTITIONER_URL,
+                          "NBE public register; 'status' is the raw CMS flag (soft-deleted entries "
+                          "are excluded) — verify current standing with the Bureau")
+
+    def private_enforcers(self, name: str = "", limit: int = 100) -> dict:
+        """
+        Licensed private enforcers (კერძო აღმასრულებლები; empty name = whole list, ~21).
+        Items: name, licence_number, licence_date, registration_number, registration_date,
+        office_address (the enforcer's working office), administrative_act (title/number/date
+        as published, e.g. the licensing order), comment. Personal numbers and birth dates
+        are dropped.
+        """
+        def mapper(r):
+            t = self._tr(r)
+            act = {"title": t.get("administration_act_title"), "number": r.get("administration_act_num"),
+                   "date": r.get("administration_act_release_date")}
+            return {"name": (t.get("name") or "").strip(), "status": r.get("status"),
+                    "licence_number": r.get("license_num"), "licence_date": r.get("license_release_date"),
+                    "registration_number": r.get("registration_num"),
+                    "registration_date": r.get("registration_date"),
+                    "office_address": t.get("working_address"),
+                    "administrative_act": act if any(act.values()) else None,
+                    "comment": t.get("comment"), "match": "name_only"}
+        return self._list("private-executor", mapper, name, limit, self.ENFORCER_URL,
+                          "NBE public register (API found at api.nbe.gov.ge/api/public-info/"
+                          "private-executor); 'status' is the raw CMS flag — verify with the Bureau")
+
+
+# ══════════════════════════════════════════════════════════════
+#  Audit supervision (SARAS)
+# ══════════════════════════════════════════════════════════════
+
+class AuditorRegistryAPI(_RegistryBase):
+    """
+    SARAS — Service for Accounting, Reporting and Auditing Supervision (saras.gov.ge):
+    public registers of statutory auditors and audit firms.
+
+    - auditors(last_name): individual auditors (professional register data only)
+    - firms(id_code / name): audit firms, with authority (statutory / non-statutory),
+      whether quality monitoring was done, and any restriction
+    - firm(detail_id): firm profile + sanctions list (სანქციები)
+    The site does the filtering (server-side), 10 rows per page; `total` and `last_page` come
+    from the page's own summary. Auditor items carry match="name_only"; firm items match
+    "id_confirmed" when searched by id_code.
+    """
+
+    BASE = "https://saras.gov.ge"
+    BODY = "ბუღალტრული აღრიცხვის, ანგარიშგებისა და აუდიტის ზედამხედველობის სამსახური (SARAS)"
+    PER_PAGE = 10
+
+    def __init__(self, rate_limit: float = 1.0):
+        super().__init__(rate_limit)
+
+    def _list(self, path: str, params: dict, page: int, cols: int, mapper, source_url: str) -> dict:
+        q = {**{k: v for k, v in params.items() if v}, "page": page}
+        raw = self._fetch(f"{self.BASE}{path}?{urllib.parse.urlencode(q)}")
+        if not raw or raw.startswith("ERROR"):
+            return self._err(f"saras.gov.ge request failed: {str(raw)[:200]}")
+        if 'id="auditor-insurance"' not in raw:
+            return self._err("saras.gov.ge page has no register table (structure changed?)")
+        body = raw.split("<tbody>", 1)[-1].split("</tbody>", 1)[0] if "<tbody>" in raw else ""
+        trs = re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S)
+        items = []
+        for tr in trs:
+            cells = _cells(tr)
+            href = re.search(r'href="(/ka/[A-Za-z]+/Detail/(\d+))"', tr)
+            if len(cells) < cols or not href:
+                return self._err("saras.gov.ge row did not parse (structure changed?)")
+            notes = [_html.unescape(t).strip() for t in re.findall(r'title="([^"]+)"', tr)]
+            items.append(mapper(cells, href, notes))
+        m = re.search(r"ჩანაწერი გვერდზე:\s*(\d+)", raw)
+        has_pager = 'class="pagination"' in raw
+        if m:
+            total = int(m.group(1))
+        elif not has_pager:
+            total = len(items)
+        else:
+            total = None
+        last = math.ceil(total / self.PER_PAGE) if total is not None else None
+        if page > 1 and not items:
+            return self._err(f"page {page} is beyond the last page"
+                             + (f" ({last})" if last else "") + " for this filter")
+        if total is not None and page == 1 and total > 0 and not items:
+            return self._err("saras.gov.ge reports records but no rows parsed (structure changed?)")
+        return self._result(total=total, page=page, last_page=last, per_page=self.PER_PAGE, items=items,
+                            complete=bool(total is not None and total <= self.PER_PAGE and page == 1),
+                            source_url=source_url)
+
+    def auditors(self, last_name: str = "", page: int = 1) -> dict:
+        """
+        Statutory auditors, filtered server-side by last name (Georgian script; partial match
+        as implemented by the site). Empty last_name lists the whole register (~430, 10/page).
+        Items: registration_number (SARAS-A-…), last_name, first_name, workplace (audit firm),
+        authority, monitoring_done, restriction, detail_id, match.
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        ln = (last_name or "").strip()
+
+        def mapper(c, href, notes):
+            return {"registration_number": c[0], "last_name": c[1], "first_name": c[2],
+                    "workplace": c[3], "authority": c[4], "monitoring_done": c[5],
+                    "restriction": c[6], "detail_id": int(href.group(2)),
+                    "detail_url": self.BASE + href.group(1), "match": "name_only"}
+        return self._list("/ka/Auditors", {"LastName": ln}, page, 7, mapper,
+                          f"{self.BASE}/ka/Auditors")
+
+    def firms(self, id_code: str = "", name: str = "", page: int = 1) -> dict:
+        """
+        Audit firms, filtered server-side by 9-digit id_code and/or name. Empty filters list
+        the whole register (~240, 10/page). Items: registration_number (SARAS-F-…), id_code,
+        name, authority (e.g. სავალდებულო = statutory), monitoring_done, restriction,
+        detail_id (for firm()), notes (site badges), match.
+        """
+        bad = _check_page(page)
+        if bad:
+            return self._err(bad)
+        idc = re.sub(r"\s", "", str(id_code or ""))
+        if idc and not re.fullmatch(r"\d{9}", idc):
+            return self._err(f"id_code must be a 9-digit legal-entity code, got {id_code!r}")
+
+        def mapper(c, href, notes):
+            return {"registration_number": c[0], "id_code": c[1], "name": c[2], "authority": c[3],
+                    "monitoring_done": c[4], "restriction": c[5], "detail_id": int(href.group(2)),
+                    "detail_url": self.BASE + href.group(1), "notes": notes,
+                    "match": "id_confirmed" if idc else "name_only"}
+        return self._list("/ka/Companies", {"IdCode": idc, "Name": (name or "").strip()}, page, 6,
+                          mapper, f"{self.BASE}/ka/Companies")
+
+    def firm(self, detail_id: int) -> dict:
+        """
+        Profile of one audit firm (detail_id from firms()): registration date, legal form,
+        addresses, firm contact (office phone / e-mail / website) and the sanctions list
+        (date, sanction, file link, appeal info). Owners / staff / auditors tabs are not fetched.
+        """
+        if isinstance(detail_id, bool) or not isinstance(detail_id, int) or detail_id < 1:
+            return self._err(f"detail_id must be a positive integer, got {detail_id!r}")
+        info = self._fetch(f"{self.BASE}/ka/Companies/Info/{detail_id}")
+        if info and info.startswith("ERROR: HTTP Error 500"):
+            return self._err(f"no firm with detail_id {detail_id} (site answered HTTP 500)")
+        if not info or info.startswith("ERROR"):
+            return self._err(f"saras.gov.ge firm info failed: {str(info)[:120]}")
+        pairs = re.findall(r'<label class="control-label">([^<]*?)\s*:?\s*</label>\s*'
+                           r'<label class="control-label"[^>]*>(.*?)</label>', info, re.S)
+        if not pairs:
+            return self._err(f"no firm with detail_id {detail_id} (or markup changed)")
+        fields = {re.sub(r"\s+", " ", k).strip(): re.sub(r"\s+", " ", _html_to_text(v)).strip()
+                  for k, v in pairs}
+        san = self._fetch(f"{self.BASE}/ka/Companies/Sanctions/{detail_id}")
+        if not san or san.startswith("ERROR"):
+            return self._err(f"saras.gov.ge sanctions tab failed: {str(san)[:120]}")
+        if "<table" not in san:
+            return self._err("saras.gov.ge sanctions tab markup not recognised")
+        body = san.split("<tbody>", 1)[-1].split("</tbody>", 1)[0]
+        sanctions = []
+        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S):
+            c = _cells(tr)
+            f = re.search(r'href="([^"]+)"', tr)
+            sanctions.append({"date": c[0] if c else "", "sanction": c[1] if len(c) > 1 else "",
+                              "file": urllib.parse.urljoin(self.BASE, f.group(1)) if f else None,
+                              "appeal_info": c[3] if len(c) > 3 else ""})
+        return self._result(detail_id=detail_id, fields=fields, sanctions=sanctions,
+                            sanctions_count=len(sanctions), complete=True,
+                            source_url=f"{self.BASE}/ka/Companies/Detail/{detail_id}")
+
+
+# ══════════════════════════════════════════════════════════════
+#  Arbitrators (GIAC roster)
+# ══════════════════════════════════════════════════════════════
+
+class ArbitratorRosterAPI(_CachedRegistry):
+    """
+    Roster of arbitrators of the Georgian International Arbitration Centre (GIAC, giac.ge).
+
+    This is ONE institution's roster — NOT a state register: Georgia has no central register
+    of arbitrators, so absence here says nothing about whether someone sits as an arbitrator
+    elsewhere. Names are in Latin script, surname first. Each item links the arbitrator's CV
+    PDF (readable with pdf_get_text). match="name_only".
+    """
+
+    URL = "https://giac.ge/arbitrators"
+    BODY = "საქართველოს საერთაშორისო საარბიტრაჟო ცენტრი (GIAC) — არბიტრთა სია"
+    _LI = re.compile(r'<li>\s*<a\s+href="(https://giac\.ge/cv/[^"]+)"[^>]*>(.*?)</a>\s*</li>', re.S)
+
+    def _load(self):
+        raw = self._fetch(self.URL)
+        if not raw or raw.startswith("ERROR"):
+            return None, f"giac.ge request failed: {str(raw)[:200]}"
+        block = raw.split('class="arbitrators-list"', 1)
+        if len(block) < 2:
+            return None, "giac.ge page has no arbitrators list (structure changed?)"
+        seg = block[1]
+        items = []
+        for href, label in self._LI.findall(seg):
+            name = re.sub(r"\s+", " ", _html.unescape(re.sub(r"<[^>]+>", "", label))).strip()
+            items.append({"name": name, "cv_pdf_url": urllib.parse.quote(href, safe=":/%")})
+        if not items or len(items) != seg.count("/cv/"):
+            return None, "giac.ge arbitrators list did not parse completely (structure changed?)"
+        return items, None
+
+    def search(self, name: str = "", limit: int = 200) -> dict:
+        """Arbitrators by name (case/diacritic-insensitive, all words, any order; empty = whole roster, ~94). Items: name, cv_pdf_url, match."""
+        bad = _check_limit(limit)
+        if bad:
+            return self._err(bad)
+        data, err = self._cached("roster", self._load)
+        if err:
+            return self._err(err)
+        q = (name or "").strip()
+        hits = [i for i in data if not q or _name_hit(i["name"], q)]
+        return self._result(
+            total=len(hits), register_size=len(data), complete=len(hits) <= limit,
+            items=[{**i, "match": "name_only"} for i in hits[:limit]], source_url=self.URL,
+            note="GIAC's own roster, not a state register — no central register of arbitrators "
+                 "exists in Georgia; read a CV with pdf_get_text(cv_pdf_url)")
+
+
+# ══════════════════════════════════════════════════════════════
+#  Revenue Service public lists (rs.ge jsGrid registries)
+# ══════════════════════════════════════════════════════════════
+
+class RevenueServiceListsAPI(_RegistryBase):
+    """
+    Revenue Service (rs.ge) public lists: international-company status, charity organisations,
+    gambling permits, mountain-region status, authorized exporters, AEO (authorized economic
+    operators), pharmaceutical companies, tax-privilege agreements. See lists().
+
+    WHAT THIS IS NOT: the taxpayer / VAT-payer status check (rs.ge/TaxPayersRegistry) is
+    protected by reCAPTCHA and is deliberately NOT wrapped. These lists therefore do NOT tell
+    you whether a company is a VAT payer, is registered as a taxpayer, or has tax debts — an
+    absence from a list means only that the company holds no such special status. The
+    fixed-tax-payers list is excluded (it carries individuals' personal numbers); rows whose
+    identifier is an 11-digit personal number (individual entrepreneurs) are returned with the
+    number AND the name withheld and individual=True.
+    """
+
+    BASE = "https://www.rs.ge"
+    BODY = "შემოსავლების სამსახური — საჯარო სიები (rs.ge)"
+    LISTS = {
+        "company_status": ("CompanyStatus", "CompanyStatus/GrdCompanyStatus", "SAID_PID", "COMPANY_NAME"),
+        "charity": ("CharityOrganization", "CharityOrganizations/GrdCharityOrganization", "SA_IDENT_NO", "FULL_NAME"),
+        "gambling_permits": ("GamblingBusiness", "GamblingBusiness/GrdGamblingPermission", "SAIDENT_NO", "GAMB_NAME"),
+        "mountain_region": ("MountainRegion", "MountainRegion/GrdMountainRegion", "SAID_PID", "FULL_NAME"),
+        "authorized_exporters": ("ExporterStatus", "ExporterStatus/GrdExporterStatus", "SAID_KOD", "FULL_NAME"),
+        "aeo": ("AuthorizedPersons", "AuthorizedPersons/GetAuthorizedPersons", "SA_IDENT_NO", "FULL_NAME"),
+        "pharma": ("PharmCompStatuses", "PharmCompStatuses/GrdPharmCompStatuses", "SAID_CODE", "PAYER_NAME"),
+        "tax_privileges": ("TaxPrivileges", "TaxPrivileges/TaxPrivilegesGrid", "REALISATOR_SN", "REALISATOR_NAME"),
+    }
+    DESCRIPTIONS = {
+        "company_status": "International company status (საერთაშორისო კომპანიის სტატუსი): companies holding it, status date, registration date",
+        "charity": "Charity organisations (საქველმოქმედო ორგანიზაციები) granted charity status, with start/end dates",
+        "gambling_permits": "Gambling business permits (აზარტული და მოგებაზე დაფუძნებული თამაშობები): holder, permit type/number, validity, premises address",
+        "mountain_region": "Mountain-region (მაღალმთიანი რეგიონი) status holders: individuals are redacted",
+        "authorized_exporters": "Authorized exporters (უფლებამოსილი ექსპორტიორები)",
+        "aeo": "Authorized economic operators, AEO (უფლებამოსილი ეკონომიკური ოპერატორები): type, status, status date",
+        "pharma": "Pharmaceutical companies with the special status (ფარმაცევტული კომპანიები), accept date",
+        "tax_privileges": "Tax-privilege agreements / projects (საგადასახადო შეღავათები): agreement, project, beneficiary, VAT/excise/import-tax relief, validity",
+    }
+    DROP_FIELDS = {"ID"}          # internal row keys
+    TOKEN_TTL = 600
+
+    def __init__(self, rate_limit: float = 1.0):
+        super().__init__(rate_limit)
+        self._tokens = {}         # list_key → (time, token)
+
+    def lists(self) -> dict:
+        """Describe the available list_key values (English), with their id/name filter fields and page URLs."""
+        return self._result(items=[
+            {"key": k, "description": self.DESCRIPTIONS[k], "id_field": v[2], "name_field": v[3],
+             "page_url": f"{self.BASE}/{v[0]}"} for k, v in self.LISTS.items()],
+            total=len(self.LISTS), complete=True, source_url=self.BASE,
+            note="status lists only — NOT the VAT-payer / taxpayer check (reCAPTCHA-protected, not wrapped)")
+
+    def _token(self, key: str, fresh: bool = False):
+        hit = self._tokens.get(key)
+        if hit and not fresh and time.time() - hit[0] < self.TOKEN_TTL:
+            return hit[1], None
+        raw = self._fetch(f"{self.BASE}/{self.LISTS[key][0]}")
+        if not raw or raw.startswith("ERROR"):
+            return None, f"rs.ge page {self.LISTS[key][0]} failed: {str(raw)[:200]}"
+        m = (re.search(r'name="__RequestVerificationToken"[^>]*value="([^"]+)"', raw)
+             or re.search(r'value="([^"]+)"[^>]*name="__RequestVerificationToken"', raw))
+        if not m:
+            return None, "rs.ge page has no anti-forgery token (structure changed?)"
+        self._tokens[key] = (time.time(), m.group(1))
+        return m.group(1), None
+
+    def _grid(self, key: str, filters: list, start: int, rows: int):
+        for attempt in (0, 1):
+            tok, err = self._token(key, fresh=bool(attempt))
+            if err:
+                return None, err
+            d = {"__RequestVerificationToken": tok, "gridData[StartRowIndex]": start,
+                 "gridData[MaximumRows]": rows, "gridData[DataPart]": 0,
+                 "gridData[DataExportType]": 0, "gridData[IgnorePeriod]": "false"}
+            for i, (field, value) in enumerate(filters):
+                p = f"gridData[FilterExpression][{i}]"
+                d.update({f"{p}[FieldName]": field, f"{p}[DataType]": 0, f"{p}[Func]": 1,
+                          f"{p}[FilterValueStr]": value})
+            raw = self._fetch(f"{self.BASE}/RsGe.Module/{self.LISTS[key][1]}", data=d,
+                              headers={"X-Requested-With": "XMLHttpRequest"})
+            if raw.startswith("ERROR"):
+                return None, f"rs.ge list request failed: {raw[:200]}"
+            try:
+                j = json.loads(raw)
+                return (j["Data"]["Fields"], j["Data"]["Rows"], int(j["Summary"]["_Count"])), None
+            except (ValueError, KeyError, TypeError):
+                if attempt:
+                    return None, "rs.ge returned an unexpected (non-JSON) response for the list request"
+        return None, "unreachable"
+
+    def search(self, list_key: str, id_code: str = "", name: str = "", page: int = 1, limit: int = 50) -> dict:
+        """
+        Query one Revenue Service list (see lists()). id_code = 9-digit legal-entity code
+        (11-digit personal numbers are refused); name = words that must all appear (any order).
+        Empty filters page through the whole list. Returns items as {field: value} (site field
+        names, dates dd-mm-yyyy / dd-Mon-yyyy), total (server count for the filter), page,
+        complete (True when this call returned every match), source_url. Reminder: this does not
+        show VAT-payer status or tax debts.
+        """
+        if list_key not in self.LISTS:
+            return self._err(f"unknown list_key {list_key!r}; choose from {sorted(self.LISTS)}")
+        bad = _check_page(page) or _check_limit(limit, 500)
+        if bad:
+            return self._err(bad)
+        idc = re.sub(r"\s", "", str(id_code or ""))
+        if idc and not re.fullmatch(r"\d{9}", idc):
+            return self._err("id_code must be a 9-digit legal-entity code "
+                             "(personal numbers are deliberately not searchable)")
+        words = (name or "").split()
+        _, _, id_field, name_field = self.LISTS[list_key]
+        filters = ([(id_field, idc)] if idc else []) + [(name_field, w) for w in words]
+        res, err = self._grid(list_key, filters, (page - 1) * limit, limit)
+        if err:
+            return self._err(err)
+        fields, rows, total = res
+        if page > 1 and not rows and total > 0 and (page - 1) * limit >= total:
+            return self._err(f"page {page} is beyond the last page for {total} matches")
+        items, withheld = [], 0
+        for r in rows:
+            if len(r) != len(fields):
+                return self._err("rs.ge row/field count mismatch (structure changed?)")
+            row = {f: v for f, v in zip(fields, r) if f not in self.DROP_FIELDS}
+            personal = [f for f, v in row.items() if isinstance(v, str) and re.fullmatch(r"\d{11}", v.strip())]
+            if personal:
+                for f in personal + [name_field]:
+                    row.pop(f, None)
+                row["individual"] = True
+                row["withheld"] = "personal number and name of a private individual"
+                withheld += 1
+            if idc or words:
+                row["match"] = "id_confirmed" if idc else "name_only"
+            items.append(row)
+        return self._result(
+            list=list_key, description=self.DESCRIPTIONS[list_key], total=total, page=page,
+            limit=limit, items=items, withheld_individuals=withheld,
+            complete=page == 1 and len(rows) >= total, source_url=f"{self.BASE}/{self.LISTS[list_key][0]}",
+            note="special-status list only — does NOT show VAT-payer status or tax debts "
+                 "(that check is reCAPTCHA-protected and not wrapped)")
 
 
 if __name__ == "__main__":
+    # Live self-test: one call per registry plus CHECK lines for every bug fixed in 2026-11
+    # (a CHECK FAIL line means a regression). Prints counts and codes only.
     sys.stdout.reconfigure(encoding="utf-8")
-    BOG = "204378869"
+    BOG, TBC = "204378869", "204854595"
+    fails = []
 
-    def show(label, res, keys=("total",), n=2):
+    def show(label, res, keys=("total",), n=1):
         print(f"\n== {label}: " + ("ERROR " + res["error"] if "error" in res else
                                     " ".join(f"{k}={res.get(k)}" for k in keys)))
         for it in (res.get("items") or [])[:n]:
-            print("   ", json.dumps(it, ensure_ascii=False)[:260])
+            print("   ", json.dumps(it, ensure_ascii=False)[:220])
+        return res
+
+    def check(label, ok):
+        print(f"   CHECK {'ok  ' if ok else 'FAIL'} {label}")
+        if not ok:
+            fails.append(label)
 
     co = CompanyRegistryAPI()
     show("company by id", co.search_companies(id_code=BOG))
-    show("company by name", co.search_companies(name="საქართველოს ბანკი"))
-    show("participations", co.find_participations(org_name="საქართველოს ბანკი"))
-    show("insolvency filings (30 days)", co.search_applications(
-        date_from=(date.today() - timedelta(days=30)).isoformat(), app_type="insolvency_start"),
-        ("total", "period"))
+    r = show("company by name + legal form", co.search_companies(name="საქართველოს ბანკი", legal_form="jsc"),
+             ("total", "last_page"))
+    check("exact name ranked first", bool(r.get("items")) and r["items"][0]["exact_name"])
+    check("short name refused", "error" in co.search_companies(name="ბან"))
+    r = show("participations by id", co.find_participations(id_code=BOG))
+    check("participations deduped", "duplicates_removed" in r and all(i["match"] == "id_confirmed" for i in r["items"]))
+    check("one name alone refused", "error" in co.find_participations(last_name="ბერიძე"))
+    y = date.today() - timedelta(days=2)
+    r = show("applications one day (inclusive end)", co.search_applications(y.isoformat(), y.isoformat()),
+             ("total", "period"))
+    check("single-day window not empty", (r.get("total") or 0) > 0)
+    r = show("state-forced deregistration 60 d", co.search_applications(
+        (date.today() - timedelta(days=60)).isoformat(), app_type="state_forced_deregistration"), ("total",))
+    check("type 66 searchable", "error" not in r)
+    r = co.search_applications(date_from="2024-01-01", date_to="2024-12-31", app_type="liquidation_start")
+    check("legacy type flagged", "old-law" in (r.get("note") or ""))
+    r = co.search_applications(reg_number="b26454308")
+    check("reg_number case-insensitive", r.get("total") == 1)
+    check("bad date refused", "error" in co.search_applications(date_from="2024-13-45"))
+    r = show("applicant search by id", co.search_applicants(id_code=BOG), ("total", "last_page"))
+    check("applicant search works", (r.get("total") or 0) > 100)
+
     pr = PropertyRegistryAPI()
     p = pr.parcel("01.18.04.009.016")
-    print("\n== parcel:", {k: p.get(k) for k in ("cadastral_code", "area", "parcel_type", "ownership_type",
-                                                  "address")}, "docs:", len(p.get("documents", [])),
-          p.get("documents", [{}])[0] if p.get("documents") else p.get("error"))
-    show("property applications", pr.applications(cadastral_code="01.18.04.009.016"), ("total", "last_page"))
+    print("\n== parcel:", {k: p.get(k) for k in ("cadastral_code", "area", "ownership_type")},
+          "docs:", len(p.get("documents", [])), p.get("error", ""))
+    r = show("property applications", pr.applications(cadastral_code="01.18.04.009.016"), ("total", "last_page"))
+    r2 = pr.applications(cadastral_code="01.18.04.009.016", date_from="2025-08-15", date_to="2025-08-15")
+    check("property single day inclusive", r2.get("total") == 1)
+    check("date_to alone applied", pr.applications(id_code=BOG, date_to="2020-01-01").get("period") is not None)
+    check("bad reg_number refused", "error" in pr.applications(reg_number="abc"))
+    check("unknown cadastral -> found False", pr.applications(cadastral_code="99.99.99.999.999").get("found") is False)
+    check("id window > 92 days refused", "error" in pr.applications(id_code=BOG, date_from="2025-01-01",
+                                                                       date_to="2025-12-31"))
+
     li = LienRegistryAPI()
     show("liens by id", li.search(id_code=BOG), ("total", "last_page"))
-    show("liens by parcel", li.search(cadastral_code="05.34.23.779.01.01.506"))
+    r = show("liens by parcel", li.search(cadastral_code="01.14.14.005"), ("total",))
+    check("prefix rows flagged", bool(r.get("items")) and all("exact_object" in i for i in r["items"]))
+    r = show("liens by name (org)", li.search(name="საქართველოს ბანკი"), ("total", "filtered_out_on_page"))
+    check("name hits are name_only", all(i.get("match") == "name_only" for i in r.get("items", [])))
+    r = show("seizures only", li.search(id_code=TBC, lien_type="seizure"), ("total",))
+    check("lien_type filter", (r.get("total") or 0) < (li.search(id_code=TBC).get("total") or 0))
+    show("lien applications by id", li.applications(person=BOG, date_from="2026-11-01"), ("total",))
+
     mp = MovablePledgeAPI()
-    s = mp.search(BOG)
-    show("movable pledges", s)
-    if s.get("items"):
-        d = mp.get_pledge(s["items"][0]["app_id"], 400)
-        print("   detail:", d.get("text", d.get("error"))[:300].replace("\n", " | "), "scans:", len(d.get("scans", [])))
-    show("lawyer by number", LawyerRegistryAPI().search("0001"), ("total_members", "total"))
-    show("notaries Tbilisi", NotaryAPI().search("თბილისი"), ("region",))
+    r = show("movable pledges (lessor co)", mp.search("205016560"), ("total", "last_page"))
+    check("no HTML leaks in parties", not any("<" in json.dumps(i, ensure_ascii=False) for i in r.get("items", [])))
+    if (r.get("total") or 0) > mp.PER_PAGE:
+        r2 = mp.search("205016560", page=2)
+        check("page 2 differs", r2.get("items") and r2["items"][0]["app_id"] != r["items"][0]["app_id"])
+    check("bogus app_id is an error", "error" in mp.get_pledge(999999999))
+    show("new registrations 3 d", mp.new_registrations((date.today() - timedelta(days=3)).isoformat()), ("total",))
+
+    show("lawyer by number", LawyerRegistryAPI().search("0001"), ("total_members", "total", "data_source"), n=0)
+    show("law bureaus", LawBureauRegistryAPI().search("საადვოკატო", limit=1), ("total", "register_size"))
+    no = NotaryAPI()
+    r = show("notaries Tbilisi", no.search("თბილისი"), ("total", "last_page"), n=0)
+    check("all Tbilisi bureaus loaded", (r.get("total") or 0) > 100)
+    check("ambiguous district refused", "error" in no.search("თბილისი", district="ჩუღურეთი"))
+
     pl = ProcurementListsAPI()
-    b = pl.list_entries("black")
-    show("black list p1", b, ("list_type",))
-    if b.get("items"):
-        print("   entry:", pl.get_entry(b["items"][0]["url"]).get("text", "")[:300].replace("\n", " | "))
+    b = show("black list p1", pl.list_entries("black"), ("list_type", "total_pages"))
+    check("past-the-end page refused", "error" in pl.list_entries("white", 500))
+    check("invalid list_type refused", "error" in pl.search("x", list_type="x"))
+    r = show("black list full scan", pl.search("zzzz-not-there"), ("pages_scanned", "total_pages", "complete"))
+    check("whole list scanned", r.get("complete") is True and (r.get("entries_scanned") or 0) > 300)
+
+    ci = CompanyInfoAPI()
+    show("companyinfo search", ci.search_companies(name="ბანკი"), ("total", "returned"))
+    check("unknown status refused", "error" in ci.search_companies(name="ბანკი", status="X"))
+    r = ci.company(id_code=BOG, history_limit=10)
+    print("\n== companyinfo company:", r.get("name"), "history", len(r.get("role_history") or []),
+          "former", sum(h["former"] for h in r.get("role_history") or []), r.get("error", ""))
+    check("role history includes former roles", any(h["former"] for h in r.get("role_history") or []))
+    check("no /uploads/ links", "/uploads/" not in json.dumps(r, ensure_ascii=False))
+    check("unknown company_id -> found False", ci.company(company_id=99999999).get("found") is False)
+
+    ge = GeostatRegisterAPI()
+    show("geostat search", ge.search(name="ფოსტა"), ("total", "last_page"))
+    check("size=unknown refused", "error" in ge.search(name="ფოსტა", size="unknown"))
+    check("active=False refused", "error" in ge.search(name="ფოსტა", active=False))
+    r = ge.company(BOG, representatives_limit=10)
+    print("\n== geostat company:", r.get("name"), "representatives", len(r.get("representatives") or []),
+          "of", r.get("representatives_total"), r.get("error", ""))
+    check("representatives total reported", (r.get("representatives_total") or 0) > 10)
+    show("geostat legal forms", ge.legal_forms(), ())
+    show("geostat activity K64", ge.activity_codes("K64"), ("total",))
+
+    show("mediators", MediatorRegistryAPI().search(), ("total", "last_page"), n=0)
+    ins = InsolvencyPractitionerAPI()
+    show("insolvency practitioners", ins.search(), ("total",), n=0)
+    show("private enforcers", ins.private_enforcers(), ("total",), n=0)
+    show("audit firms KPMG", AuditorRegistryAPI().firms(name="KPMG"), ("total",))
+    show("GIAC arbitrators", ArbitratorRosterAPI().search(limit=1), ("total",), n=0)
+    show("rs.ge charity list", RevenueServiceListsAPI().search("charity", limit=1), ("total",))
+
+    print(f"\n{len(fails)} CHECK failure(s)" + (": " + "; ".join(fails) if fails else ""))
+    sys.exit(1 if fails else 0)

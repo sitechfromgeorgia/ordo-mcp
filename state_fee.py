@@ -30,11 +30,12 @@ Usage:
     fc.calculate_fee("claim_property", claim_value=250000, party_type="legal_entity")
 """
 
+import math
 import re
 import sys
 from typing import Optional
 
-from deadlines import APC, CPC, DeadlineCalculator, _parse_input_date
+from deadlines import APC, CPC, DeadlineCalculator, _date_arg
 
 # ── Warning carried by every result ─────────────────────────────
 
@@ -143,6 +144,7 @@ FEE_TYPES = {
         "name_en": "Setting aside / recognition and enforcement of an arbitral award"},
     "court_mediation_claim": {
         "sub": "ა3", "near": "187", "kind": "percent", "instance": "first", "first_sentence": True,
+        "mediation_extra": True,
         "name_ka": "სარჩელი, რომელიც სავალდებულო სასამართლო მედიაციას ექვემდებარება (სსსკ 187³)",
         "name_en": "Claim subject to mandatory court mediation (CPC art. 187³)"},
     "mediation_security": {
@@ -179,6 +181,11 @@ _GEL = r'(\d{1,3}(?:[  ]\d{3})+|\d+)'
 _AMOUNT = re.compile(_GEL + r'(?=\s*(?:ლარ|და\s+\d[\d  ]*\s*ლარ))')
 _PERCENT = re.compile(r'(\d+(?:[.,]\d+)?)\s*(?:%|პროცენტ)')
 _MINIMUM = re.compile(r'არანაკლებ\s+' + _GEL + r'\s*ლარ')
+# art. 39(1)(ა³), second sentence: extra fee when court mediation fails
+_MEDIATION_EXTRA = re.compile(
+    r'მედიაციის\s+პროცესში\s+დავა\s+მხარეთა\s+შეთანხმებით\s+არ\s+დასრულდა.*?'
+    r'დამატებით\s+წარადგინოს\s+დავის\s+საგნის\s+ღირებულების\s+(\d+(?:[.,]\d+)?)\s*%\S*\s*,\s*'
+    r'მაგრამ\s+არანაკლებ\s+' + _GEL + r'\s*ლარ', re.S)
 
 
 def _norm(line: str) -> str:
@@ -192,6 +199,36 @@ def _gel(raw: str) -> float:
 
 def _money(x: float) -> float:
     return round(x + 1e-9, 2)
+
+
+def _err(message: str, **extra) -> dict:
+    """Error dict that always carries the warning."""
+    return {"error": message, **extra, "warning": WARNING}
+
+
+def _date_input(value, name: str):
+    """Validated date input -> (iso string ('' if empty), error dict | None); errors carry the FEE warning."""
+    d, err = _date_arg(value, name)
+    if err:
+        return "", {**err, "warning": WARNING}
+    return (d.isoformat() if d else ""), None
+
+
+def _claim_value_arg(value):
+    """claim_value -> (float | None, error dict | None). Must be a finite number >= 0 (no NaN/inf/bool)."""
+    if value is None:
+        return None, None
+    if isinstance(value, bool):
+        return None, _err(f"claim_value must be a number of GEL, got {value!r}")
+    try:
+        x = float(value)
+    except (TypeError, ValueError):
+        return None, _err(f"claim_value must be a number of GEL, got {value!r}")
+    if not math.isfinite(x):
+        return None, _err(f"claim_value must be a finite number, got {value!r}")
+    if x < 0:
+        return None, _err("claim_value must be >= 0")
+    return x, None
 
 
 class FeeCalculator:
@@ -244,6 +281,14 @@ class FeeCalculator:
             return {"ok": False, "reason": f"expected {spec['amounts']} GEL amount(s), found {amounts}"}
         return {"ok": True, "amounts": amounts, "fixed": amounts[spec["pick"]]}
 
+    @staticmethod
+    def _parse_mediation_extra(text: str) -> Optional[dict]:
+        """Extra fee of art. 39(1)(ა³) when court mediation fails: {"percent", "minimum"} or None."""
+        found = _MEDIATION_EXTRA.findall(text)
+        if len(found) != 1:
+            return None
+        return {"percent": _gel(found[0][0]), "minimum": _gel(found[0][1])}
+
     def _caps(self, as_of: str) -> dict:
         """art. 39(3) → {"first": {"individual": 3000, "legal_entity": 5000}, ...} or {"error"}."""
         res = self._part(3, as_of)
@@ -295,13 +340,9 @@ class FeeCalculator:
         if not spec:
             return {"error": f"Unknown fee_type '{fee_type}'", "available": list(FEE_TYPES),
                     "warning": WARNING}
-        as_of = ""
-        if as_of_date:
-            d = _parse_input_date(as_of_date)
-            if not d:
-                return {"error": f"Unrecognized date '{as_of_date}' — use YYYY-MM-DD or DD/MM/YYYY",
-                        "warning": WARNING}
-            as_of = d.isoformat()
+        as_of, err = _date_input(as_of_date, "as_of_date")
+        if err:
+            return err
         out = {"fee_type": fee_type, "name_ka": spec["name_ka"], "name_en": spec["name_en"],
                "citation": self.dc._cite(CPC, FEE_ARTICLE, 1) + f", ქვეპუნქტი „{spec['sub']}“",
                "as_of_date": as_of or "current"}
@@ -327,6 +368,14 @@ class FeeCalculator:
             return out
         out["rule"] = parsed
         out["status"] = "extracted"
+        if spec.get("mediation_extra"):
+            extra = self._parse_mediation_extra(sub_text)
+            if extra:
+                out["rule"]["additional_if_mediation_fails"] = extra
+            else:
+                out["additional_if_mediation_fails_not_parsed"] = (
+                    "The additional fee payable when court mediation fails could not be read from the "
+                    "sub-point (wording changed?) — it is NOT computed; read quoted_subpoint.")
         if spec["kind"] == "percent":
             caps = self._caps(as_of)
             out["ceilings"] = {"instance": spec["instance"], **caps}
@@ -348,19 +397,21 @@ class FeeCalculator:
             filing_date: Filing date → version of the code in force (default: current)
             settlement: "" | "at_main_hearing" (fee halved) | "before_main_hearing" (fee waived) —
                 withdrawal, admission or settlement (art. 49)
-            administrative: Administrative case — adds APC art. 9 (exemptions, halving on termination)
+            administrative: Administrative case — only appends APC art. 9 (exemptions, halving on
+                termination) to related_norms; nothing from it is applied to the amount
 
         Returns:
             {"status": "computed"|"conservative"|"needs_input"|"not_computed", "amount_gel",
              "steps", "quoted_subpoint", "url", "notes", "related_norms", "warning", ...}
         """
-        as_of = ""
-        if filing_date:
-            d = _parse_input_date(filing_date)
-            if not d:
-                return {"error": f"Unrecognized filing_date '{filing_date}' — use YYYY-MM-DD or DD/MM/YYYY",
-                        "warning": WARNING}
-            as_of = d.isoformat()
+        if fee_type not in FEE_TYPES:
+            return _err(f"Unknown fee_type '{fee_type}'", available=list(FEE_TYPES))
+        as_of, err = _date_input(filing_date, "filing_date")
+        if err:
+            return err
+        value, err = _claim_value_arg(claim_value)
+        if err:
+            return err
         rule = self.get_fee_rule(fee_type, as_of)
         if "fee_type" not in rule:
             return rule
@@ -382,22 +433,19 @@ class FeeCalculator:
         spec, r = FEE_TYPES[fee_type], rule["rule"]
         steps, notes, status = [], [], "computed"
         if spec["kind"] == "percent":
-            if claim_value is None:
+            if value is None:
                 out.update(status="needs_input", rule=r, ceilings=rule.get("ceilings"),
                            reason="claim_value (GEL) is required for this fee type — see CPC art. 40–41",
                            warning=WARNING)
                 return out
-            value = float(claim_value)
-            if value < 0:
-                return {**out, "error": "claim_value must be ≥ 0", "warning": WARNING}
-            raw = value * r["percent"] / 100
+            raw = value / 100 * r["percent"]
             amount = max(raw, r["minimum"])
             steps.append(f"{value:,.2f} × {r['percent']:g}% = {raw:,.2f} GEL"
                          + (f" → minimum {r['minimum']:,.2f} GEL applies" if amount > raw else ""))
         else:
             amount = r["fixed"]
             steps.append(f"fixed amount: {amount:,.2f} GEL")
-            if claim_value is not None:
+            if value is not None:
                 notes.append("claim_value ignored — this fee type is a fixed amount")
 
         if magistrate:
@@ -453,11 +501,35 @@ class FeeCalculator:
                 notes.append(f"{cite} wording not recognized — settlement reduction NOT applied")
 
         if fee_type == "court_mediation_claim":
-            notes.append("art. 39(1)(ა³): if court mediation fails, an additional fee is due on resumption "
-                         "— see the quoted sub-point")
+            extra = r.get("additional_if_mediation_fails")
+            if extra:
+                add_raw = value / 100 * extra["percent"]
+                add_amt = max(add_raw, extra["minimum"])
+                out["additional_fee_if_mediation_fails"] = {
+                    "percent": extra["percent"], "minimum_gel": extra["minimum"],
+                    "amount_gel": _money(add_amt),
+                    "total_if_mediation_fails_gel": _money(amount + add_amt),
+                    "when": "payable on resumption of the case if court mediation ends without a settlement "
+                            "(art. 39(1)(ა³), second sentence)",
+                    "calculation": f"{value:,.2f} × {extra['percent']:g}% = {add_raw:,.2f} GEL"
+                                   + (f" → minimum {extra['minimum']:,.2f} GEL applies" if add_amt > add_raw else "")}
+                notes.append("additional_fee_if_mediation_fails is computed on the full claim value; the "
+                             "art. 39(3) ceilings, the art. 39(2) halving and the art. 49 reductions are NOT "
+                             "applied to it (the sub-point does not say they are) — confirm with the court "
+                             "registry.")
+            else:
+                out["additional_fee_if_mediation_fails"] = {
+                    "status": "not_computed",
+                    "reason": rule.get("additional_if_mediation_fails_not_parsed",
+                                       "the additional fee could not be read from the sub-point")}
+                notes.append("art. 39(1)(ა³): if court mediation fails, an additional fee is due on resumption "
+                             "— NOT computed (could not be read reliably); see the quoted sub-point")
         if fee_type == "claim_property":
             notes.append("art. 39(1)(ა) excludes claims under art. 187³ (court mediation) — "
                          "use fee_type 'court_mediation_claim' for those")
+        if not math.isfinite(amount):
+            return {**out, "error": "the computed amount is not a finite number — check claim_value",
+                    "warning": WARNING}
         out.update(status=status, amount_gel=_money(amount), steps=steps, rule=r)
         if notes:
             out["notes"] = notes
@@ -524,3 +596,11 @@ if __name__ == "__main__":
     show("settled at main hearing", fc.calculate_fee("claim_property", 20000, settlement="at_main_hearing"))
     show("admin claim 2015", fc.calculate_fee("claim_property", 20000, filing_date="2015-06-01",
                                               administrative=True))
+    med = fc.calculate_fee("court_mediation_claim", 10000)
+    show("court mediation 10 000", med)                                             # 100 (+200 if it fails)
+    print("   additional_fee_if_mediation_fails:", med.get("additional_fee_if_mediation_fails"))
+    for bad in (float("nan"), float("inf"), -1, "abc", True):
+        r = fc.calculate_fee("claim_property", bad, "individual")
+        print(f"   claim_value={bad!r}: error={r.get('error')!r} warning={'warning' in r}")
+    r = fc.calculate_fee("claim_property", 1000, filing_date="03/27/2026")
+    print(f"   filing_date 03/27/2026: error={r.get('error', '')[:70]!r} warning={'warning' in r}")

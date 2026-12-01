@@ -1,541 +1,377 @@
 ---
-name: matsne-gov-ge-scraping
+name: ordo-georgian-legal-apis
 description: >
-  Complete API wrappers for Georgia's legal ecosystem — matsne.gov.ge legislation,
-  ecd.court.ge common-court decisions/acts, and supremecourt.ge cassation + Grand
-  Chamber decisions. Reverse-engineered undocumented APIs. Includes 12+ matsne
-  endpoints, court classifiers/search/full-text, rate limiting, retry logic.
+  Reference for the wrappers behind Ordo, a Georgian legal-research MCP server: matsne.gov.ge
+  legislation, common/Supreme/Constitutional courts, ECHR (HUDOC + HUDOC-EXEC), Parliament bills,
+  Supreme Court analytics, administrative bodies and regulators, State Audit Office / Personal Data
+  Protection Service, anti-corruption registers, Sakpatenti, public registries, court registers,
+  deadlines, state fees, PDFs and cross-source person search. Reverse-engineered undocumented
+  endpoints, rate limits, formats and what is deliberately not wrapped.
 ---
 
-# Matsne.gov.ge — Complete API Reference
+# Ordo — Georgian legal ecosystem API Reference
 
 ## Overview
 
-matsne.gov.ge is Georgia's official legislative database (საკანონმდებლო მაცნე).
-It runs Drupal CMS with custom modules. No official public API exists, but the
-site's JavaScript exposes **12+ internal JSON endpoints** that are significantly
-more reliable than HTML scraping.
+Every module is a stdlib-only wrapper (except `pdf_text.py`, which needs `pypdfium2`) over sites that have no
+official API. `mcp_server.py` exposes them as **143 tools, 3 prompts and 6 resources**. Run it with
+`uv run mcp_server.py`. Everything below was reverse-engineered; endpoints can change, so every wrapper
+returns `{"error": ...}` (never a silent empty result) when a page does not parse. **An `error` is never "no
+results".** Offline tests: `uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests`.
 
-**API Wrapper:** `matsne_api.py`  
-**MCP Server:** `mcp_server.py`
+| Module | Sources |
+|---|---|
+| `matsne_api.py` | matsne.gov.ge legislation |
+| `court_api.py` | ecd.court.ge (common courts), supremecourt.ge (cassation, Grand Chamber, schedule) |
+| `court_registers_api.py` | ecd public notices, ecourt.ge insolvency, Tbilisi City Court hearings |
+| `higher_courts_api.py` | constcourt.ge, HUDOC (ECHR), HUDOC-EXEC |
+| `parliament_api.py` | info.parliament.ge bills |
+| `research.py` | citation verification, article practice research |
+| `supreme_practice_api.py` | Supreme Court analytics |
+| `agencies_api.py` | InfoHub (MoF council, RS disputes, guidance), gcca.gov.ge, ombudsman.ge, procurement disputes, gba.ge ethics |
+| `regulators_api.py` | ComCom, National Bank, GNERC, High Council of Justice, Civil Service Bureau |
+| `sao_api.py` | State Audit Office, Personal Data Protection Service (+ archive, journal) |
+| `anticorruption_api.py` | asset declarations, political finance, FARA |
+| `ip_api.py` | Sakpatenti trademarks, patents, designs |
+| `registries_api.py` | NAPR registries, lawyers, notaries, procurement lists, companyinfo.ge, Geostat, NBE, SARAS, GIAC, rs.ge lists |
+| `person_search.py` | `person_find` fan-out |
+| `deadlines.py`, `state_fee.py` | procedural deadlines, court state fees (read live from matsne) |
+| `pdf_text.py` | PDF text + search with legacy Georgian font repair |
 
-## Quick Start
+`authority_level` (attached to every court / body result): 7 ECHR, 6 Constitutional Court, 5 Supreme Court Grand
+Chamber (binding), 4 Supreme cassation (also its Disciplinary Chamber rows and analytical guidance — the latter
+non-binding), 3 appeals, 2 first instance, 1 administrative bodies, regulators and public registers (reviewable
+by courts).
 
-### Python API
+---
+
+# Legislation — matsne.gov.ge (`matsne_api.py`)
+
+matsne.gov.ge is Georgia's official legislative database (საკანონმდებლო მაცნე), a Drupal site with no
+official API; its JavaScript exposes **12+ internal JSON endpoints** that are more reliable than HTML scraping.
+
 ```python
 from matsne_api import MatsneAPI
-
 api = MatsneAPI()
-
-# Autocomplete search (0.58s)
-results = api.suggest("პერსონალური")
-
-# Search with filters
-docs = api.search(page=0, query="შრომის", limit=10)
-
-# Full document
-doc = api.get_document(6840140)
-
-# Quick date check
-api.has_today()  # → True/False
-api.today_documents()  # → [{id, title, date}, ...]
+api.suggest_search("პერსონალური")                 # {results, count, truncated, query_used}
+api.search(query="შრომის", limit=10, query_target="title", status="active")
+api.get_article("361", law="სამოქალაქო კოდექსი", part=2, as_of_date="2015-03-01")
+api.published_on("18/11/2026")                    # "what is new" feed (publication date)
 ```
 
-## Complete Endpoint Catalog
+## Endpoint catalog (no auth)
 
-### Public Endpoints (no auth required)
+| # | Endpoint | Method | Response | Description |
+|---|----------|--------|----------|-------------|
+| 1 | `/document/suggest` | POST | `[{id, state, title}]` | Autocomplete over TITLES, cap 50 rows; `<` and `'` stripped (firewall) |
+| 2 | `/ka/document/search?...&is-ajax=1` | GET | `{documents_list, pagination}` | Search results (parsed into `{id, title, date, doc_type, organ, number, status}`) |
+| 3 | `/ka/document/tree/{id}/{publication}` | GET | `{Title, Anchor, DocumentPart}` | Structure tree. **Second segment = PUBLICATION number** |
+| 4 | `/ka/document/backReferences/{id}?part_id=X` | GET | `[{ref}]` or `[]` | Citing documents |
+| 5 | `/ka/document/comment/{id}/read?part_id=X` | GET | `[{comment}]` or `[]` | Visitor comments |
+| 6 | `/ka/document/linked/{id}/{anchor}` | GET | `{html}` | Inline fragment (`anchor=document` = whole current text) |
+| 7 | `/annotation/api/search?uri=...` | GET | `{total, rows}` | Annotations |
+| — | `/ka/document/view/{id}?publication=N` | GET | HTML | Consolidated version N (0 = original); intermittently bot-blocked |
 
-| # | Endpoint | Method | Response | Speed | Description |
-|---|----------|--------|----------|-------|-------------|
-| 1 | `/document/suggest` | POST | `[{id, state, title}]` | 0.58s | Autocomplete search |
-| 2 | `/ka/document/search?page=N&is-ajax=1` | GET | `{documents_list, pagination}` | 1.3s | JSON search results |
-| 3 | `/ka/document/tree/{id}/{part}` | GET | `{Title, Anchor, DocumentPart}` | 1.1s | Document structure tree |
-| 4 | `/ka/document/backReferences/{id}?part_id=X` | GET | `[{ref}]` or `[]` | 1.0s | Back references |
-| 5 | `/ka/document/comment/{id}/read?part_id=X` | GET | `[{comment}]` or `[]` | 1.0s | Read comments |
-| 6 | `/ka/document/linked/{id}/{anchor}` | GET | `{html: "..."}` | 1.0s | Inline HTML fragment |
-| 7 | `/annotation/api/search?uri=...` | GET | `{total, rows}` | 1.0s | Annotation search |
-| — | `/ka/document/view/{id}?publication=N` | GET | HTML | 2–4s | Consolidated version N (0 = original); bot-protected like any view page |
+Authenticated endpoints (comments create/update/remove/rate, highlights, favorites) and the voice server
+(`speech.matsne.gov.ge`, `XZCookie` + `document.ZXKey` anti-bot) are not wrapped.
 
-### Authenticated Endpoints (require login)
+Headers: browser `User-Agent`, `Accept: application/json` + `X-Requested-With: XMLHttpRequest` for JSON endpoints,
+`Accept-Language: ka,en;q=0.9`. The wrapper waits 0.3 s between requests.
 
-| # | Endpoint | Method | Description |
-|---|----------|--------|-------------|
-| 8 | `/ka/document/comment/{id}/create` | POST | Create comment |
-| 9 | `/ka/document/comment/{cid}/update` | POST | Update comment |
-| 10 | `/ka/document/comment/{cid}/remove` | GET | Delete comment |
-| 11 | `/ka/document/comment/{cid}/rate` | GET | Rate comment |
-| 12 | `/ka/document/highlight/{id}/create` | POST | Create highlight |
-| 13 | `/favorites` | POST | Add/remove favorite |
-| 14 | `/favorites?method=getFavoritesList` | GET | Get favorites list |
+## Search (`GET /ka/document/search?is-ajax=1`)
 
-### Voice Server
+- `query` (max 128 chars; `<` `'` removed) with **`query_target`**: `title` (default, titles only), `text`
+  (inside the documents), `all` (extended search — thousands of hits).
+- `page` (the wrapper is 0-based; the site is 1-based), `limit` any 1..200 (>200 clamped), `sort` one of
+  `signingDate_desc|asc`, `publishDate_desc|asc`, `typeName_desc|asc`, `issuerName_desc|asc`.
+- Filters: `issuer`, `group` (document type; the wrapper maps `doc_type='კანონი'` to the id), `type` (`main` =
+  consolidated only | `all` — NOT the document type), `number`, `registration_code`, `label` (one of 18 subject
+  classifiers), `status` (`active` | `expired` | `toBeActivated`). `additional_status` (normative/informative)
+  is not wrapped.
+- **Dates:** the wrapper accepts `DD/MM/YYYY`, `DD-MM-YYYY`, `DD.MM.YYYY`, `YYYY-MM-DD` and normalises to
+  `DD-MM-YYYY`. The site honours ONLY `DD-MM-YYYY` (the datepicker is `dd-mm-yy`) and silently ignores anything
+  else (unfiltered results) — invalid dates are errors. Signing date: `signing_date_fr[date]` / `signing_date_to[date]`;
+  publication date: `publishing_date_fr[date]` / `publishing_date_to[date]` (use these for "what is new").
+- `lang='en'` searches the English translations.
+- Panel colour = status (`panel-success` active, `panel-danger` expired, `panel-info` toBeActivated). The result
+  carries `applied_filters` (check it), `has_more`, `total_pages`; the exact total ("სულ მოიძებნა: N") exists
+  only in the non-ajax page (`with_total=True` spends one extra request).
 
-| # | Endpoint | Method | Description |
-|---|----------|--------|-------------|
-| 15 | `speech.matsne.gov.ge:443/voice?t=TEXT` | GET | TTS for short text |
-| 16 | `speech.matsne.gov.ge:443/voice/big` | POST | TTS for full document |
-
-### MCP Server
-
-The repo includes an MCP server (`mcp_server.py`) that exposes the matsne API as 14 tools + 2 resources (78 tools, 6 resources and 3 prompts in total across all sources — see the other sections):
-
-**Tools:**
-- `matsne_suggest` — keyword autocomplete
-- `matsne_search` — filtered search (date, type, organ, pagination)
-- `matsne_get_document` — full document (meta + text + tree + back-refs + comments); `publication` / `as_of_date` / `max_chars`
-- `matsne_get_article` — one article by citation (law name or doc_id + article, optional part, `as_of_date`)
-- `matsne_list_versions` — consolidated versions + amending acts
-- `matsne_compare_versions` — article-level diff between two versions
-- `matsne_check_status` — in force / expired, latest version, recent amendments
-- `matsne_get_tree` — document structure tree
-- `matsne_get_back_references` — citing documents
-- `matsne_get_comments` — user comments
-- `matsne_get_linked` — inline HTML fragment for a document part
-- `matsne_search_by_keyword` — quick active-doc keyword search
-- `matsne_has_today` — check today's publications
-- `matsne_today_documents` — today's documents list
-
-**Resources:**
-- `matsne://document/{id}` — document as JSON
-- `matsne://today` — today's documents as JSON
-
-**Run:** `uv run mcp_server.py`
-
-## Required Headers
-
-```
-User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36
-Accept: application/json          # for JSON endpoints
-X-Requested-With: XMLHttpRequest  # for JSON endpoints
-Accept-Language: ka,en;q=0.9
-```
-
-## Endpoint Details
-
-### 1. POST /document/suggest — Autocomplete
-
-**Input:** `text=პერსონალური` (form-urlencoded)
-**Output:**
-```json
-[
-  {"id": 1244845, "state": "active", "title": "პერსონალური მონაცემების..."},
-  {"id": 2352161, "state": "expired", "title": "..."}
-]
-```
-- Returns up to 50 results
-- `state` can be "active" or "expired"
-- Fastest endpoint (~0.58s)
-
-### 2. GET /ka/document/search?is-ajax=1 — Search
-
-**Parameters:**
-- `page` — Page number (0-indexed; the site's own `?page=N` is 1-based)
-- `query` — Full-text search
-- `limit` — Results per page (5, 10, 20, 30, 50, 100)
-- `sort` — Sort order (e.g., `publishDate_desc`)
-- `issuer` — Document issuer filter
-- `group` — Document type filter (label or numeric id; the wrapper accepts
-  `doc_type='კანონი'` and maps it here). `type` is **not** the document type —
-  it selects `main` (consolidated only) vs `all` documents.
-- `number` — Document number
-- `registration_code` — Registration code
-- `signing_date_fr[date]` — Date from (DD/MM/YYYY)
-- `signing_date_to[date]` — Date to (DD/MM/YYYY)
-
-**Output:** `{documents_list: "<HTML>", pagination: "<HTML>"}`
-- `documents_list` contains panel-based HTML with document links
-- The wrapper parses this into structured `{id, title, date, doc_type, organ}`
-
-**HTML Structure (query search):**
 ```html
 <div class="panel panel-success document-search-result-item">
-  <div class="panel-heading">
-    <p><a href="/ka/document/view/{id}">Title</a></p>
-  </div>
-  <div class="panel-body">
-    <ul class="list-inline">
-      <li><small>დოკუმენტის ტიპი</small></li>
-      <li><small>●</small></li>
-      <li><small>ორგანო</small></li>
-      <li><small>●</small></li>
-      <li><small>DD/MM/YYYY</small></li>
-    </ul>
-  </div>
+  <div class="panel-heading"><p><a href="/ka/document/view/{id}">Title</a></p></div>
+  <div class="panel-body"><ul class="list-inline">
+    <li><small>დოკუმენტის ტიპი</small></li><li><small>ორგანო</small></li><li><small>DD/MM/YYYY</small></li>
+  </ul></div>
 </div>
 ```
 
-### 3. GET /ka/document/tree/{id}/{part} — Document Tree
-
-**Output:**
-```json
-{
-  "Title": "დოკუმენტი. კანონის შაბლონი",
-  "Anchor": "DOCUMENT:1;",
-  "DocumentPart": {
-    "Title": "საქართველოს კანონი",
-    "Anchor": "DOCUMENT:1;HEADER:1;"
-  }
-}
-```
-
-**Variations by document type:**
-- **Simple law:** Flat structure, single DocumentPart
-- **Decree:** Multiple DocumentParts (HEADER, ARTICLE:1, ARTICLE:2)
-- **Complex code:** Deep nested tree (506KB for Civil Code)
-- **Resolution:** Same flat structure as simple law
-
-**Tree node structure:**
-```json
-{
-  "Title": "მუხლი 1",
-  "Anchor": "DOCUMENT:1;ARTICLE:1;",
-  "DocumentPart": [...]  // nested parts or single object
-}
-```
-
-### 4. GET /ka/document/backReferences/{id} — Back References
-
-**Output:** `[]` (empty array) or list of references
-- Returns documents that cite/reference the given document
-- New documents typically have 0 back-references
-
-### 5. GET /ka/document/comment/{id}/read — Comments
-
-**Output:**
-```json
-[{
-  "cid": 12345,
-  "text": "Comment text",
-  "html": "<p>Comment HTML</p>",
-  "anchor": "DOCUMENT:1;",
-  "rating": 5,
-  "author": {
-    "name": "username",
-    "fullName": "Full Name",
-    "uid": 12345,
-    "avatar": "..."
-  },
-  "created": 1234567890,
-  "formattedCreate": "01/01/2026",
-  "changed": 1234567890,
-  "formattedChange": "01/01/2026"
-}]
-```
-
-### 6. GET /ka/document/linked/{id}/{anchor} — Inline Fragment
-
-**Output:** `{"html": "<a name='...'>...</a><table>..."}`
-- Returns HTML fragment for inline display of linked documents
-- Used when hovering over document links within other documents
-- `anchor` format: `DOCUMENT:1;HEADER:1;` or `DOCUMENT:1;ARTICLE:1;`, or a view-page anchor `part_N`
-- **`anchor=document` returns the WHOLE current document** (e.g. ~1.2 MB for the Civil Procedure Code) — the bot-proof way to get full text; `get_text_via_linked()` and `get_article()` use it as fallback
-- ⚠️ `part_N` anchors from the **tree** endpoint are stale (they follow an older numbering — Civil Procedure Code tree says `part_304` for art. 178, the live page uses `part_185`). Never use tree anchors to fetch a specific article.
-
-### 7. GET /annotation/api/search — Annotations
-
-**Parameters:** `uri=document/view/{id}` (URL-encoded)
-**Output:** `{"total": 0, "rows": []}`
-
-## Versions, Articles, Status (legal research)
+## Document, versions, articles, status
 
 View pages carry everything needed for "which text applied when":
 
 | Data | Where on `/ka/document/view/{id}` | Parsed by |
 |---|---|---|
-| Consolidated versions | sidebar `<a href="/ka/document/view/{id}?publication=N" class="list-group-item">DD/MM/YYYY</a>`; current one has `class="active list-group-item"` | `_parse_versions()`, `_active_version()` |
-| Amending acts | `#changesModal` → `<a href="/ka/document/view/{amending_id}" class="row list-group-item">` with index, მიღების/გამოქ. თარიღი, number, title | `_parse_amendments()` |
+| Consolidated versions | sidebar `<a href="...?publication=N" class="list-group-item">DD/MM/YYYY</a>`; current has `class="active list-group-item"` | `_parse_versions()`, `_active_version()` |
+| Amending acts | `#changesModal` rows (index, adoption/publication dates, number, title) | `_parse_amendments()` |
 | Expiry | metadata row `ძალის დაკარგვის თარიღი` (absent while in force) | `parse_document_meta()` → `status`, `expiry_date` |
-| Articles | `<a name="part_N">მუხლი 361. …</a>`; superscripts as `მუხლი 1507<sup>1</sup>` | `_split_articles()` |
+| Articles | `<a name="part_N">მუხლი 361. …</a>`; superscripts `მუხლი 1507<sup>1</sup>` | `_split_articles()` |
 
-- **Version date = adoption date of the amending act**, not entry into force (Civil Code v140: adopted 25/06/2026,
-  published 29/06/2026). `version_for_date()` picks the latest version dated on/before the target date and returns
-  the amending act + a caveat so the agent can check transitional provisions.
-- Article keys: `"361"`, `"1507^1"` (input also accepts `1507¹`); text renders superscripts as `¹²³`.
-- English: `get_article(..., lang="en")` reads `/en/document/view/{id}` (no `part_N` anchors —
-  split on `Article N –` headings) and returns `pdf_url` = `/en/document/download/{id}/{pub}/en/pdf`
-  plus a `translation_caveat` (unofficial; Georgian text is authentic). Untranslated documents
-  serve Georgian text on the English URL → error "No English translation".
-- `get_full_text(doc_id, publication)` — complete text (no 500-line cap), view page or linked fallback.
-- Core codes resolve without a request via `MatsneAPI.CORE_LAWS` (civil 31702, civil procedure 29962,
-  criminal 16426, criminal procedure 90034, general administrative 16270, administrative procedure 16492,
-  administrative offences 28216, tax 1043717, labour 1155567, constitution 30346); other names go through `suggest()`.
+- **Version date = adoption date of the amending act**, not entry into force (`version_for_date()` returns the
+  amending act + a caveat so transitional provisions can be checked).
+- **Article keys:** `"361"`, `"1507^1"` (input also `1507¹`); a superscript is any digit-only `<sup>` /
+  `vertical-align:super` span. `list_articles()` returns every key (+ label, heading, size) parsed by the same
+  splitter as `get_article()`, so every listed key can be fetched; `keys_with_other_matches` names articles that
+  also have a bracketed not-yet-in-force block.
+- **`get_article(article, law, doc_id, part, publication, as_of_date, lang)`**: `part` as `2`, `"2"`, `"2¹"` or
+  `"2^1"` (exact: part 2 never contains 2¹; an article without numbered parts gives `part_error`); returns
+  `text`, `amendment_notes`, a citeable `url`, `publication`/`version_date`, `other_matches_detail` + `warning`
+  when a bracketed pending block with the same number exists (read it before relying on `text`), and a U+FFFD
+  warning when matsne's own text is mangled.
+- **`get_articles(articles, ...)`**: a list of keys or a range string `'361-365'` (inclusive, document order, superscripts
+  in between included; items may be ranges, e.g. `['40', '67^1-70']`); max 30 per call; `missing` lists absent keys.
+- **`get_document(doc_id, publication, as_of_date, include_tree, include_comments, include_back_references,
+  include_amendments, max_chars, offset)`**: the text is paged (`max_chars` default 20000 in the MCP tool, 0 =
+  everything; `text_offset`, `text_total_chars`, `text_truncated`, `next_offset`); no amendment list or footer inside the
+  text; tree / comments / back-references are OFF by default and always current; failed sub-requests are listed
+  in `errors`. `get_full_text(doc_id, publication)` returns the complete text.
+- **`compare_versions(doc_id, from_publication, to_publication, article, max_articles)`**: COMPLETE `added` /
+  `removed` / `modified` key lists, `modified_count`, unified diffs in `diffs` for the first `max_articles` (default
+  30; 0 = all) with `diffs_shown` / `diffs_omitted` / `truncated`; pending bracketed amendments are not compared.
+- **`check_status(doc_id)`**: `in_force` true/false/null; `status` `active` | `active_until` (a FUTURE expiry date)
+  | `expired` | `unknown` (page unavailable: bot-block, PRO-restricted or non-existent id); `checked_on` = Georgia date
+  (UTC+4); `back_references_count` = distinct citing documents (`back_references_basis`).
+- **English:** `lang="en"` reads `/en/document/view/{id}` (no `part_N` anchors — articles split on `Article N –`
+  headings), returns `pdf_url` = `/en/document/download/{id}/{pub}/en/pdf` plus a `translation_caveat` (unofficial;
+  Georgian is authentic). Untranslated documents serve Georgian text on the English URL → error "No English
+  translation". `lang` is validated (`ka` | `en`).
+- **Core codes** resolve offline via `MatsneAPI.CORE_LAWS` (civil 31702, civil procedure 29962, criminal 16426,
+  criminal procedure 90034, general administrative 16270, administrative procedure 16492, administrative offences 28216,
+  tax 1043717, labour 1155567, constitution 30346). `resolve_law` also accepts English abbreviations: CrPC, CPC
+  (= CIVIL procedure), APC, GAC; other names go through `suggest()`.
+- **Publication feed:** `published_on(date_from, date_to)` pages through ALL results (max 2000; `complete=false` +
+  note if capped); `has_today()` / `today_documents()` use the publication filter and the Georgia date.
 
-```python
-api.get_article("361", law="სამოქალაქო კოდექსი", part=2)          # current text of art. 361 §2
-api.get_article("178", law="civil procedure code", as_of_date="2015-03-01")
-api.list_versions(31702)                                           # 141 versions + 140 amending acts
-api.compare_versions(31702, 138, 140)                              # added / removed / modified articles + diffs
-api.check_status(26350)                                            # old Labour Code → in_force False, expiry 27/12/2010
-```
+## Tree, back references, comments, linked
 
-## Drupal.settings API Map
+- **Tree:** `get_tree(doc_id, publication=None)` = the CURRENT publication (0 = original, not for every document).
+  The anchors match the live page for the current publication (Tax Code art. 1 = `part_503`) except that repealed
+  articles share one anchor and some headings have no anchor/class (Labour Code). `DocumentPart` can be an object or
+  an array. The old default publication 0 gave stale anchors and failed for 16426 / 30346 / 28216.
+- **`linked/{id}/{anchor}`** mostly agrees with the page anchors but can return `""`, `{"html": false}`, an empty body,
+  the WHOLE document (default `anchor=document`, 700,000+ chars) or a neighbouring article; the result's `warning` says
+  when. Use `get_article` for citations. `get_text_via_linked()` is the bot-proof text fallback.
+- **Back references** `part_id`: `0` (default) = distinct documents citing the act or any part (61 for the Civil Code);
+  `DOCUMENT` = citing the act as a whole (53); `N` / `part_N` = citing that part. Returns `[{id, title, group,
+  groupOriginal, isExplanation, links}]`; `[]` = nobody cites it (or the id is unknown — indistinguishable).
+- **Comments** `part_id`: `DOCUMENT` (default), `N` / `part_N`, or `0` / `index` = the list of parts that have comments.
+  Comments are unmoderated opinions (`authoritative=false`); `rating` is the voters' user-id list and `mail` /
+  `uid` / `login` are private — dropped.
+- **Access Denied:** matsne answers bot detection AND unknown/restricted ids, parts and publications with the same
+  840-byte HTML page with HTTP 200. Every JSON method reports `{"error": ..., "blocked": True}` (lists:
+  `[{"error"...}]`), never `[]` / "Invalid JSON". Bot block vs missing vs PRO cannot be told apart.
 
-Found in `Drupal.settings.document_view.api` on document pages:
+## Anti-bot summary
 
-```json
-{
-  "document": "/ka/document/view/",
-  "backReferences": "/ka/document/backReferences/{id}?part_id=%",
-  "markerString": "/ka/document/view/{id}&getMarkers",
-  "tree": "/ka/document/tree/{id}/{part}",
-  "comments": {
-    "read": "/ka/document/comment/{id}/read?part_id=%",
-    "create": "/ka/document/comment/{id}/create",
-    "update": "/ka/document/comment/%/update",
-    "remove": "/ka/document/comment/%/remove",
-    "rate": "/ka/document/comment/%/rate"
-  },
-  "highlights": {
-    "create": "/ka/document/highlight/{id}/create?publication_id=0",
-    "read": "/ka/annotation/api/search?uri=document/view/{id}",
-    "update": "/ka/annotation/api/annotations/%?action=update",
-    "remove": "/ka/annotation/api/annotations/%?action=destroy"
-  },
-  "voiceServer": "https://speech.matsne.gov.ge:443/voice/big"
-}
-```
+- `/ka/document/view/{id}` is INTERMITTENTLY blocked (`get_document()` falls back to the linked endpoint — no
+  historical versions then, `?publication=N` exists only on the view page); `/ka/document/recent` is consistently
+  blocked; direct `/ka/search?text=` URLs are blocked. The JSON endpoints (suggest, search with `is-ajax=1`, tree,
+  backReferences, comment read, linked, annotation search) work reliably. No explicit rate limit was observed.
+- PRO documents: the internal API returns text for most of them; a few (e.g. 6382847, 6427001) are Access Denied
+  there too — then only metadata/suggest rows exist.
+- Pre-2010 publications: unquoted attributes, numeric entities, U+FFFD indent junk, no anchors (parsed; a U+FFFD
+  inside text = source corruption). Word conditional comments are stripped.
+- Pitfalls: `DocumentPart` object-or-array; titles can contain `<b>` (keyword highlight) — strip HTML; the homepage
+  "ცვლილებების მაცნე" sidebar shows OLD content.
 
-## Anti-Bot / Bot Detection
+## Drupal.settings API map (`Drupal.settings.document_view.api`)
 
-### What's Protected
-- `/ka/document/view/{id}` — INTERMITTENTLY blocked (some IDs work, some don't)
-- `/ka/document/recent` — CONSISTENTLY blocked
-- Search form date pickers — Non-functional via automation
-- Direct URL search with `date_from/date_to` — Blocked
+`document` `/ka/document/view/`; `backReferences` `/ka/document/backReferences/{id}?part_id=%`; `tree`
+`/ka/document/tree/{id}/{part}`; `comments.read|create|update|remove|rate` under `/ka/document/comment/`;
+`highlights.*` under `/ka/document/highlight/` and `/ka/annotation/api/`; `voiceServer`
+`https://speech.matsne.gov.ge:443/voice/big`.
 
-### What's NOT Protected (API endpoints work reliably)
-- `/document/suggest` — Always works ✅
-- `/ka/document/search?is-ajax=1` — Always works ✅
-- `/ka/document/tree/{id}/{part}` — Always works ✅
-- `/ka/document/backReferences/{id}` — Always works ✅
-- `/ka/document/comment/{id}/read` — Always works ✅
-- `/ka/document/linked/{id}/{anchor}` — Always works ✅
-- `/annotation/api/search` — Always works ✅
+## MCP tools (17)
 
-### Document Text Fallback
-
-`get_document()` auto-falls back to `get_text_via_linked()` when the HTML page is blocked. It fetches `/ka/document/linked/{id}/document` (never blocked), which returns the whole current text; only if that is empty does it walk tree anchors one by one. The fallback has no historical versions — `?publication=N` exists only on the view page.
-
-### Voice Server Anti-Bot
-The voice server uses a special anti-bot mechanism:
-- Cookie name: `XZCookie` (set on first visit)
-- JavaScript reads `document.ZXKey` and sends it as header
-- Not easily bypassable without browser execution
-
-## Rate Limiting
-
-No explicit rate limiting observed on API endpoints (5 rapid requests all returned 200).
-The wrapper enforces 0.3s delay between requests as a safety measure.
-
-## Pitfalls
-
-- ⚠️ `curl` for `/ka/document/view/{id}` pages is **INTERMITTENTLY blocked** — some IDs work via curl, others return "Access Denied". Use API endpoints instead.
-- ❌ `curl` for `/ka/document/recent` is **CONSISTENTLY blocked**
-- ❌ matsne homepage sidebar "ცვლილებების მაცნე" shows **OLD content** (2023 and earlier)
-- ❌ UI date pickers and `additional_status=normative` parameter are **non-functional**
-- ❌ Direct URL search (`/ka/search?text=...`) is **blocked by anti-bot**
-- ❌ Search results with `query` parameter return different HTML structure than plain search
-- ⚠️ `DocumentPart` in tree can be a single object OR an array — always check type
-- ⚠️ Title parsing: some titles contain `<b>` tags (keyword highlighting) — strip HTML
-- ⚠️ Speech server uses XZCookie anti-bot — not easily bypassable
-- ✅ API endpoints (tree, comments, search, suggest) are **reliably unprotected**
-- ✅ `is-ajax=1` parameter converts search results to JSON
-- ✅ `limit` parameter works (5, 10, 20, 30, 50, 100)
-- ✅ `sort` parameter works (e.g., `publishDate_desc`)
-
-## Workflow Examples
-
-### Daily Scan (Cron Job)
-```python
-from matsne_api import MatsneAPI
-api = MatsneAPI()
-
-# Quick check
-dates = api.search_quick()
-if not api.has_today():
-    print("დღეს რელევანტური ცვლილება არ არის")
-    exit()
-
-# Get today's documents
-today_docs = api.today_documents()
-for doc in today_docs:
-    print(f"ID:{doc['id']} | {doc['title']}")
-```
-
-### Keyword Monitoring
-```python
-keywords = ["პერსონალური", "მონაცემ", "ელექტრონული", "შრომის", "საგადასახადო"]
-for kw in keywords:
-    results = api.suggest(kw)
-    active = [r for r in results if r.get("state") == "active"]
-    print(f"'{kw}': {len(active)} active laws")
-```
-
-### Full Document Analysis
-```python
-doc = api.get_document(6840140)
-print(f"Title: {doc['meta']['title']}")
-print(f"Number: {doc['meta']['number']}")
-print(f"Organ: {doc['meta']['organ']}")
-print(f"Tree: {doc['tree']}")
-print(f"Back-refs: {len(doc['back_references'])}")
-print(f"Text: {len(doc['text'])} chars")
-```
-
-## Files
-
-- **Wrapper:** `matsne_api.py`
-- **Court wrapper:** `court_api.py`
-- **MCP Server:** `mcp_server.py`
-- **Skill:** `SKILL.md`
-- **AGENTS.md** — agent instructions (OpenCode / Claude Code)
+`matsne_suggest`, `matsne_search`, `matsne_get_document`, `matsne_get_article`, `matsne_list_articles`,
+`matsne_get_articles`, `matsne_list_versions`, `matsne_compare_versions`, `matsne_check_status`, `matsne_get_tree`,
+`matsne_get_back_references`, `matsne_get_comments`, `matsne_get_linked`, `matsne_search_by_keyword`,
+`matsne_has_today`, `matsne_today_documents`, `matsne_published`. Resources: `matsne://document/{doc_id}`
+(first 20,000 chars, no tree/comments/back-references), `matsne://today`.
 
 ---
 
-# Court Practice API Reference (`court_api.py`)
+# Common courts and Supreme Court (`court_api.py`)
 
-Two classes cover Georgia's court practice. **`authority_level`** is attached to every result:
+`_BaseAPI` is the shared core (rate limit 0.3 s, cookies, retry, UTF-8 JSON/HTML). Optional members:
+`NO_RETRY_STATUSES`, `last_status`, `last_headers`. Date helpers accept `YYYY-MM-DD`, `DD/MM/YYYY`, `DD.MM.YYYY` and convert
+per site. SSRF guard: caller-supplied URLs go through `_check_public_url` + `_safe_opener`, which resolves the host once,
+refuses non-public addresses, connects to the checked IP (TLS still verifies the hostname; env proxies bypassed) and
+refuses redirects into non-public hosts.
 
-| Level | Authority |
-|-------|-----------|
-| 5 | Supreme Court **Grand Chamber** (დიდი პალატა) — binding on all common courts |
-| 4 | Supreme Court chamber (cassation) |
-| 3 | Appeals court (second instance) |
-| 2 | First-instance court |
+## EcdCourtAPI — ecd.court.ge
 
-## EcdCourtAPI — ecd.court.ge (common courts)
-
-ASP.NET, all endpoints are **POST + JSON** (`Content-Type: application/json; charset=utf-8`).
+ASP.NET, **POST + JSON** (`Content-Type: application/json; charset=utf-8`). **Holds only decisions dated 2018-01 …
+2020-04** (~44k); nothing newer is published anywhere (publication stopped 1 May 2020).
 
 | Method | Endpoint | Returns |
 |--------|----------|---------|
-| `get_instances()` | `/Classifiers/Instances` | `[{Id, Name, Fullname}]` — 1=first, 2=appeals, 3=supreme |
-| `get_courts(instance_id)` | `/Classifiers/Courts` | courts filtered by instance |
-| `get_case_categories(instance_id)` | `/Classifiers/CaseCategories` | case categories |
-| `get_litigation_types(instance_id, case_category_id)` | `/Classifiers/LitigationTypes` | dispute category / article (მუხლი) |
-| `get_decision_types(instance_id)` | `/Classifiers/DecisionTypes` | decision types |
-| `search_decisions(...)` | `/Decision/DecisionDocuments` | `{total, items}` — full search |
-| `get_decision(decision_document_id, instance_id)` | `/Decision/DecisionDocumentText` | `{text, pdf_url}` — full text |
-| `verify_act(barcode, case_no)` | `/FinalDocument/FinalDecisionDocument` | court-act verification |
+| `get_instances()` / `get_courts(instance_id)` / `get_case_categories(...)` / `get_litigation_types(...)` / `get_decision_types(...)` | `/Classifiers/*` | classifier lists (litigation types cut at 10,000 rows, ×3 duplicated per instance; `dedupe`) |
+| `search_decisions(...)` | `/Decision/DecisionDocuments` | `{total, items, has_more}` |
+| `search_article(article, law, mode, ...)` | same | decisions citing one article (`auto` / `phrase` / `cooccur` / `classifier`; `total` is a lower bound unless `total_exact`) |
+| `get_decision(decision_document_id, instance_id)` | `/Decision/DecisionDocumentText` | `{text, pdf_url}` (unknown id → HTTP 500 → `not_found`) |
+| `verify_act(barcode, case_no)` | `/FinalDocument/FinalDecisionDocument` | `verified` true/false (`data: null` = not found); BOTH arguments required |
 
-`search_decisions` params: `case_no`, `date_from`/`date_to` (`YYYY-MM-DD`), `instance_id`,
-`court_code`, `case_category_id`, `litigation_type_id`, `type_id`, `texts` (list), `skip`, `take`.
+- `Texts`: one word = substring; several words = exact phrase of whole adjacent words; list items = AND; no wildcards/OR;
+  a hyphen splits words; `take` > 50 → HTTP 500; `word*` expands to case forms (`expand_forms`, merged by `search_any`).
+- **skip+take must stay <= 10,000** (Elasticsearch window; the server silently answers 0 — the wrapper refuses).
+  Case numbers are 18 digits, exact match. Dates `YYYY-MM-DD`; results come back as C# `/Date(ms)/`.
+- The litigation-type classifier has article codes for criminal ("177 2 ა", "189 (1) 4" = 189¹ part 4) and
+  administrative-offence cases, but the data uses them almost only for first-instance criminal decisions — counts are
+  lower bounds; civil has ~90 dispute categories only.
 
-Decision dates come back as C# `/Date(1588260918000)/` — parsed to `YYYY-MM-DD` by `_parse_csharp_date`.
+## SupremeCourtAPI — supremecourt.ge
 
-## SupremeCourtAPI — supremecourt.ge (Supreme Court)
-
-Laravel-style, endpoints are **GET + HTML** (Georgian params must be URL-encoded).
+Laravel, **GET + HTML** (Georgian parameters URL-encoded).
 
 | Method | Endpoint | Returns |
 |--------|----------|---------|
-| `search_cases(...)` | `/ka/getCases` | `{total, cases}` — cassation search |
-| `get_case(case_id, palata)` | `/ka/fullcase/{id}/{palata}` | `{text, ...}` — full text |
-| `grand_chamber(category)` | `/decisions-grand-chamber/{slug}` | `{items: [{title, url}]}` — binding decisions (PDFs) |
+| `search_cases(...)` | `/ka/getCases` | `{total, total_pages, has_more, cases}` — 30 per page, unstable ordering (duplicates removed) |
+| `get_case(case_id, palata)` | `/ka/fullcase/{id}/{palata}` | full text |
+| categories | POST `/ka/caseGetCategory` (form `_token`, `sKind`, `sCategory`, `palata`, `val` 1\|2; the token is inline JS on `/ka/cases`) | category / kind codes (palata 0/1 only) |
+| schedule | `/ka/schedule` | upcoming oral hearings (cards per chamber tab) |
+| `grand_chamber(category)` | `/decisions-grand-chamber/{slug}` | PDFs: title, year, date, case_number |
 
-`search_cases` params: `palata` (0=ადმინისტრაციული, 1=სამოქალაქო, 2=სისხლის), `page` (1-indexed),
-`texts` (list, up to 6 full-text terms), `case_number`, `date_from`/`date_to` (`YYYY/MM/DD`),
-`judge`, `result` (see `RESULT_CODES`), `appeal_type` (see `APPEAL_TYPE_CODES`), `category`, `kind`.
+`search_cases` params: `palata` (0 administrative, 1 civil, 2 criminal), `page`, `texts` (up to 6, ANDed), `case_number`,
+`date_from`/`date_to` (any common format, sent as `YYYY/MM/DD`), `judge` (>= 3 chars), `result`, `appeal_type`, `category`,
+`kind`. Grand Chamber categories: `civil`, `criminal`, `admin`, `norms` (the single compiled PDF of binding norm
+interpretations). The static archive ends 2017 (civil), 2014 (criminal), 2009 (admin); Grand Chamber rulings are NOT in `/ka/cases`.
 
-`grand_chamber` categories: `civil`, `criminal`, `admin`, `norms`. `norms` returns the single
-compiled PDF of binding norm interpretations — the highest authority below the Constitution/law.
+**Rate limit and bans.** `/ka/*` allows **10 requests per minute** (`x-ratelimit-limit: 10`, then 429 + `retry-after`) and
+answers bots with `403 "Blocked for bot activity"` (this IP was banned for hours on `/ka/cases`, `/ka/getCases`,
+`/ka/fullcase` while `/ka/schedule`, Grand Chamber pages and PDFs still answered). `SupremeCourtAPI` paces `/ka/*` at 7 s
+with class-level state (shared by every instance), honours Retry-After (waits once if <= 20 s), holds `/ka/*` for 60 s when
+remaining = 0 and for 15 min after a bot ban, never retries 4xx/5xx, caches 1 h, and returns `error_code` in
+`rate_limited`, `blocked_for_bot_activity`, `not_found`, `http_error`, `network_error`, `empty_response`, `layout_changed`,
+`bad_input`. `empty_response` / `layout_changed` are NOT "no results". Do not work around a block; call sequentially.
+
+MCP tools: `court_search_decisions`, `court_search_article`, `court_get_decision`, `court_classifiers`, `court_verify_act`,
+`supreme_search`, `supreme_get_case`, `supreme_classifiers`, `supreme_case_categories`, `supreme_grand_chamber`,
+`supreme_hearing_schedule`. Resources: `court://decision/{decision_document_id}/{instance_id}`, `supreme://case/{case_id}/{palata}`.
 
 ---
 
-# Higher Courts API Reference (`higher_courts_api.py`)
+# Court registers (`court_registers_api.py`)
 
-Two apex-court sources. `authority_level` continues the hierarchy upward:
+Party-searchable by NAME TEXT only — every item is `match: "name_only"` with a bilingual `warning` (no personal number
+is exposed; a notice / hearing / filing is not a judgment). Input dates `YYYY-MM-DD` / `DD/MM/YYYY` / `DD.MM.YYYY`; output ISO. >= 1.0 s
+between requests.
 
-| Level | Authority |
-|-------|-----------|
-| 7 | European Court of Human Rights (ECHR) — supranational, binding on Georgia |
-| 6 | Constitutional Court of Georgia — can strike down laws |
-| 5 | Supreme Court Grand Chamber |
-| 4 | Supreme Court chamber |
+| Class | Endpoint | Notes |
+|---|---|---|
+| `PublicNotificationAPI` | POST `ecd.court.ge/PublicNotification/PublicNotificationData` (+ `PublicNotificationType`) | notices served by publication (CPC art. 78); only currently published ones (~4 months, NOT an archive); `take` clamped to 50; requires party (>= 3 chars), case no. or dates |
+| `InsolvencyAPI` | GET `ecourt.ge/Insolvency/InsolvencyDocs?FromDate&ToDate&CaseNo&CouCode&JudgeId&Partator&PageNumber` | HTML, 20 rows/page, hidden `dataCount` = total (back to ~2017); 5 courts (Tbilisi, Kutaisi, Rustavi, Gori, Zestafoni) |
+| `HearingScheduleAPI` | POST `tcc.court.ge/ka/Sessions/Search` (form, JSON) | Tbilisi City Court only; party/judge text >= 3 chars; `page` 0-based, no total count; other courts have no Sessions endpoint |
 
-## ConstitutionalCourtAPI — constcourt.ge
-
-Laravel + DataTables. Endpoints are **GET + HTML**, results render server-side only when a
-search is performed.
-
-| Method | Endpoint | Returns |
-|--------|----------|---------|
-| `search_acts(...)` | `/ka/judicial-acts` (GET params) | `{items: [{id, title, summary, url}], count}` |
-| `get_act(legal_id)` | `/ka/judicial-acts?legal={id}` | `{id, title, text, url}` — full act text |
-
-`search_acts` params: `fullsearch` (name/number/result), `intext` (full-text), `number`,
-`name`, `date_from`/`date_to` (site format), `quantity` (10–100), `sort` (`desc`/`asc`).
-The wrapper auto-adds `intextsearch=intextsearch` when `intext` is set. Act text lives in
-`id="printablePageContent"` (extracted with a balanced-div walk).
-
-## EchrAPI — hudoc.echr.coe.int (HUDOC)
-
-GET + JSON. HUDOC rate-limits aggressively, so the default delay is 0.5s.
-
-| Method | Endpoint | Returns |
-|--------|----------|---------|
-| `search(...)` | `/app/query/results?query=...&select=...` | `{total, items}` — metadata search |
-| `get_case(itemid)` | `/app/conversion/docx/html/body?library=ECHR&id={itemid}` | `{itemid, text, url}` — full text |
-
-`search` params: `respondent` (state code, e.g. `GEO`), `article` (e.g. `6`, `6-1`, `8`),
-`appno` (application number), `text` (free-text keyword), `language` (`ENG`/`FRE`),
-`start`/`length` (pagination, `length` max 500), `query` (raw HUDOC query override), and `sort`
-(HUDOC sort expression — default `kpdate Descending`, i.e. newest judgments first; pass `sort=""`
-for HUDOC's relevance ranking).
-
-**Cloudflare bot management (2026-09-25):** HUDOC is fronted by Cloudflare, which challenges
-non-browser-looking clients with `HTTP 403` + `Cf-Mitigated: challenge` — the *same* URL returns
-200 to `curl`. A bare browser UA (no `sec-ch-ua*` hints) and `Python-urllib/3.x` are both
-challenged, so `EchrAPI` sends a browser-consistent UA + client hints and falls back to a plain
-`curl/<version>` UA if a 403 still occurs.
-
-The wrapper builds the mandatory query parts — `contentsitename:ECHR` plus exclusion of press
-releases (`doctype:PR`, `HFCOMOLD`, `HECOMOLD`) — so results are real judgments. `itemid`s look
-like `001-57574`. Full text is an HTML body with numeric entities — `_html_to_text` unescapes it.
-
-**Rate-limit guidance for agents:** HUDOC returns empty/404 on bursty parallel requests. Always
-call the `echr_*` tools **sequentially** (never fire several in one batch), and if a call returns
-an empty/error result, pause a few seconds and retry once. This is server-side throttling, not a
-wrapper bug — the 0.5s delay only helps for serial calls.
-
+MCP tools: `court_notices_search`, `court_notice_types`, `insolvency_search`, `insolvency_courts`, `court_hearings_search`;
+Supreme Court hearings: `supreme_hearing_schedule`.
 
 ---
 
-# Parliament API Reference (`parliament_api.py`)
+# Higher Courts (`higher_courts_api.py`)
 
-info.parliament.ge is an ExtJS single-page app; reverse-engineered from `app.js` + network
-traffic (2026-10-29). Plain urllib works (Cloudflare only challenges the HTML shell).
+## ConstitutionalCourtAPI — constcourt.ge (authority 6)
+
+Laravel + DataTables, GET + HTML; results render server-side only when a search is performed (a bare `/ka/judicial-acts` = "record not found").
 
 | Method | Endpoint | Returns |
 |--------|----------|---------|
-| `search_bills(query, bill_type_id, page, limit)` | `GET /law/1/bill?searchItem=&billTypeId=&page=&start=&limit=&sort=` | `{total, bills}` |
-| `get_bill(id)` | `GET /law/1/bill/{id}` + `/law/1/bill/{id}/billReview` | bill + `stages` |
-| (per stage) | `GET /law/1/billReview/{review_id}/billReviewContent` | files → `/file/1/BillReviewContent/{file_id}` |
-| (per stage) | `GET /law/1/billReview/{review_id}/billCommittee` | committees (lead / mandatory opinion) |
-| `get_package_bills(package_id)` | `GET /law/1/billPackage/{id}/bill` | bills in one package |
-| `bill_types()` | `GET /law/lib/1/billType` | 50 types (1 law, 11 organic, 12 constitutional, 2 resolution) |
+| `search_acts(...)` | `/ka/judicial-acts` | `{items, count, total_pages, has_more}` (act_type, number, date ISO, collegium, judges, defendants, result) |
+| `get_act(legal_id)` | `/ka/judicial-acts?legal={id}` | text from `id="printablePageContent"` + `source_file_url` (.doc/.docx), `citation` ("ციტირება"), `related_acts` |
+| `filter_options()` | the form | `[{id, name}]` for judge / collegium / defendant / result / act_type |
 
-- Dates are `DD-MM-YYYY`. Stages: ინიციირებული ვარიანტი → I/II/III მოსმენა (+ დადგენილება) → კანონი;
-  `voteY`/`voteN` carry the plenary votes.
-- Pitfalls: `limit` max 50; `billTypeId` ignored together with `searchItem` (client-side filter);
-  `searchItem` matches package names too (`name_match` flag); sort by `billPackage.registrationDate`.
+Params: `fullsearch` (title/number/result), `intext` (+ `intextsearch=intextsearch`, added by the wrapper; `phrase=True` for exact),
+`number`, `name`, `date_from`/`date_to` (**the site needs `YYYY-MM-DD`**; DD/MM/YYYY gave 404, the wrapper converts), `quantity`
+(10/20/50/100), `sort`, `page`, and filters `judge[]`/`collegium[]`/`defendant[]`/`result[]`/`type[]` (numeric ids or unique names; an
+ambiguous name is an error listing candidates). **The intext search is non-deterministic**: results are flagged `results_unstable`.
 
-# Research Helpers (`research.py`)
+## EchrAPI — HUDOC (authority 7)
 
-- `verify_quote(text, quote)` → `{verdict: exact|close|partial|not_found, similarity, matched_text, context}`.
-  Normalizes case, whitespace, quote marks (`„“«»`) and dashes; fuzzy search is a sliding
-  `difflib.SequenceMatcher` window (coarse step len/5, refined ±step).
-- `LegalResearch.verify_citation(quote, source, **ids)` — `source`: `matsne` (law/doc_id, article,
-  part, as_of_date), `ecd` (decision_document_id, instance_id), `supreme` (case_id, palata),
-  `constitutional` (legal_id), `echr` (itemid).
-- `LegalResearch.research_article(article, law, doc_id, as_of_date)` — article + practice:
-  constcourt `intext="<law genitive> <phrase>"`, Supreme Court `texts=[phrase, law genitive]` in the
-  chamber(s) from `LAW_CONTEXT`, ecd `texts=[full phrase]`. ecd full-text matching is strict
-  (few hits); the Supreme Court search is the productive one. Grand Chamber PDFs are not searchable.
-- `article_phrase(key)` — Georgian ordinal citation stems: 1 → `პირველი მუხლ`, 2–20 and multiples of
-  20 → `მე-N მუხლ`, others → `N-ე მუხლ`, superscripts → `151¹ მუხლ`.
+GET + JSON, default delay 0.5 s; bursts return empty/404 — call sequentially and retry once. Query parts built by the wrapper:
+`contentsitename:ECHR` and exclusion of press releases (`doctype:PR`, `HFCOMOLD`, `HECOMOLD`). itemids look like `001-57574`.
 
-# Supreme Court Analytics (`supreme_practice_api.py`)
+| Method | Endpoint | Returns |
+|--------|----------|---------|
+| `search(...)` | `/app/query/results?query=...&select=...` | `{total, items}` |
+| `get_case(itemid)` | `/app/conversion/docx/html/body?library=ECHR&id={itemid}` | `{itemid, text, url}` (an unknown id → error `not_found`) |
+| `execution_status(appno, text, respondent, ...)` | `hudoc.exec.coe.int/app/query/results` (`contentsitename:EXEC`) | `cases` (status pending/closed, supervision standard/enhanced, type leading/repetitive, judgment date) + `documents` |
+
+`search` params: `respondent` (`GEO`), `article` (`6`, `6-1`, `8`, `P1-1`), `appno`, `text` (a bare `("…")` term — `text:` is not a field), `language`
+(`ENG`/`FRE` originals; `GEO` = Georgian translations/summaries, mostly by the Supreme Court's Human Rights Centre, unofficial; `''` any),
+`doc_type` (judgment | decision | communicated | legal_summary → HEJUD/HEDEC/HECOM/CLIN; Georgian translations `HJUDGEO`/`HDECGEO`),
+`importance` (1 key … 4), `key_cases_only`, `date_from`/`date_to` (`kpdate>="YYYY-MM-DDT00:00:00.0Z"`), `start`/`length` (<= 500), `sort`
+(default `kpdate Descending`; keep a sort — a burst without one answered 404). `judgementdate` is `DD/MM/YYYY hh:mm:ss`. HUDOC-EXEC fields:
+`execstate`, `execappno`, `execisclosed`, `execsupervision` (STAND/ENH), `exectype` (L/R), `execdocumenttypecollection` (CEC = case record),
+`execjudgmentdate`. No Cloudflare challenge was seen (~20 requests, 2026-11-20); the wrapper sends browser-consistent headers and retries once
+as plain `curl/<version>` — check the `Cf-Mitigated` header before blaming the endpoint.
+
+MCP tools: `constitutional_search_acts`, `constitutional_get_act`, `constitutional_filters`, `echr_search`, `echr_get_case`, `echr_execution_status`.
+Resources: `constitutional://act/{legal_id}`, `echr://case/{itemid}`.
+
+---
+
+# Parliament (`parliament_api.py`)
+
+info.parliament.ge is an ExtJS app (reverse-engineered 2026-10-29); plain urllib works.
+
+| Method | Endpoint | Returns |
+|--------|----------|---------|
+| `search_bills(query, bill_type_id, page, limit, ...)` | `GET /law/1/bill?searchItem=&billTypeId=&...` | `{total, total_at_least, has_more, bills}` |
+| `get_bill(id)` | `GET /law/1/bill/{id}` + `/billReview` | bill + `stages` (+ votes, committees, files; `with_files=False` skips them) |
+| (per stage) | `/law/1/billReview/{id}/billReviewContent`, `/billCommittee` | files → `/file/1/BillReviewContent/{file_id}`; committees |
+| `get_package_bills(package_id)` | `GET /law/1/billPackage/{id}/bill` | bills of one package |
+| `bill_types()` | `GET /law/lib/1/billType` | 51 types (1 law, 11 ORGANIC, 12 constitutional, 2 resolution) |
+
+- **Filters:** `registered_from` / `registered_to` (`registrationDate1/2`: the site honours ONLY `DD-MM-YYYY`; other formats are silently ignored — the
+  wrapper converts), `initiator` (substring), `registration_number` (exact), `pending_only` (client-side over the newest 600 matches — no stage
+  filter exists; old never-decided bills count as pending), `exact_query`, `scan_related`.
+- Advanced fields (`billName`, `packageName`, `billDescription`, `initiator`, dates) combine with `billTypeId` but are ignored together with
+  `searchItem`; `search_bills()` takes name matches server-side, then scans "related" bills (query only in the package) in parallel only when needed
+  (refused with filters). `name_match=False` = the hit came from a sibling bill of the same package.
+- **Nominative queries are stemmed** (the last word: "კოდექსი" → "კოდექს"; `query_original` / `query_used`).
+  Codes that are organic laws (Labour Code since 2013, Election Code) are amended by `bill_type_id=11`, not 1 — search both.
+- `limit` 1..50 and `page >= 1` are validated (the site returns an empty body above 50; `limit <= 0` once hung 93 s). An unknown bill id answers `[null]` →
+  error "Bill N not found". File `listed_size` = size before stamping (PDFs download ~10% larger). New bill fields: `review_procedure`, `bill_note`,
+  `session_number`, `bureau_number`, `resolution`. Stages: initiated version → I/II/III hearing (+ resolution) → law; abstentions are not published.
+- Older adopted-law / vote files are scans (no text layer; not OCR'd). Sort is by `billPackage.registrationDate` (sorting by `id` is string-ordered).
+
+MCP tools: `parliament_search_bills`, `parliament_get_bill`, `parliament_package_bills`, `parliament_bill_types`.
+
+---
+
+# Research helpers (`research.py`)
+
+- `verify_quote(text, quote)` → `{verdict, similarity, matched_text, differences, critical_differences, context}`. Matching ignores case, quote marks,
+  dashes and spacing and works on whole words: exact match at word boundaries, else candidate windows seeded from the quote's rarest words + char/word
+  alignment. **Verdicts:** `exact`; `close` (small wording differences, no critical token changed — cite `matched_text`); **`mismatch`** (matches a passage but a
+  critical token differs IN EITHER DIRECTION: digit, number word, negation, modal/obligation word, time unit, month, article/part reference, list label,
+  only/except/or — DO NOT USE the quote); `partial` (related passage — do not cite); `not_found`. Also `source_unavailable` (missing id, source down) and
+  `invalid_quote` (< 10 chars).
+- `LegalResearch.verify_citation(quote, source, **ids)`: `source` = `matsne` (law/doc_id, article, part, as_of_date), `ecd` (decision_document_id + instance_id),
+  `supreme` (case_id, palata), `constitutional` (legal_id), `echr` (itemid), `pdf` (url). Ids are validated per source before any request.
+  `verify_citations(quotes, source, ...)` = up to 20 quotes against ONE source with a single fetch (`summary`, `all_exact`).
+- `LegalResearch.research_article(article, law, doc_id, as_of_date, max_results, verify_hits)`: article text + practice. Core codes search
+  `"<law genitive> <N>-ე მუხლ"`; other laws `„<title>“ საქართველოს [ორგანული ]კანონის <N>-ე მუხლ` (type from matsne `doc_type`; `precision: "low"`). Constitutional
+  Court + ecd hits are fetched and kept only if the article is cited next to the law name (`verified_mentions`, `unverified_dropped`); Constitutional
+  `total_is_page_cap`, Supreme `total_approximate`, ecd lower bound (2018-01..2020-04). A failed source (HTTP 429 retried after 3 s and 8 s, outage, block)
+  is listed in `missing_sources` with `partial: true`. ECHR is not searched; Grand Chamber PDFs are not searchable here. Takes 20–40 s.
+- `article_phrase(key)`: 1 → `პირველი მუხლ`, 2–20 and multiples of 20 → `მე-N მუხლ`, others → `N-ე მუხლ`, superscripts → `151¹ მუხლ`.
+
+MCP tools: `verify_citation`, `verify_citations`, `research_article`.
+
+---
+
+# Supreme Court analytics (`supreme_practice_api.py`)
 
 | Category key | Source | Items | Authority |
 |---|---|---|---|
@@ -547,87 +383,236 @@ traffic (2026-10-29). Plain urllib works (Cloudflare only challenges the HTML sh
 | `research`, `research_publications` | cat 30, 32 | 25, 10 | 1 (4 if title is practice/guidance) |
 | `human_rights_center` | cat 10 | 75 | 7 for ECHR material, else 1 |
 | `echr_vs_georgia`, `echr_key_judgments` | cat 12, 13 | 152, 25 | 7 (unofficial translation) |
-| `international_acts` | cat 23 | 37 | 1 (official text on matsne) |
+| `international_acts` | cat 23 | 37 | 1 |
 | `digest_{civil,criminal,admin,disciplinary,qualification}` | `/decisions/...` | 318/188/319/65/17 | 4, decision_collection |
 | `journal` | `/journal/ka/issues` | 78 (2006–2026) | 1 |
 
-`POST https://www.supremecourt.ge/get-analitics` with `cat`, `searchT`, `collectin`, `alldoc`, `_token`
-(CSRF from the page's inline JS, plus the session cookie). Methods: `list_categories()`,
-`list_materials(category, query, year, limit)`, `search_materials(query, categories, limit)`,
-`get_material(url)`, `check_available(url)`.
+`POST https://www.supremecourt.ge/get-analitics` with `cat`, `searchT`, `collectin`, `alldoc`, `_token` (CSRF from the page's inline JS + session cookie; a stale
+token = HTTP 405). A global `alldoc`/`searchT` search seems to exist but is not wrapped. Methods: `list_categories()`, `list_materials(category, query, year, limit)`
+(`skipped_undated` with `year`), `search_materials(query, categories, limit)` (empty query = error), `get_material(url, max_chars, verify)`, `check_available(url)`.
+`old.supremecourt.ge` PAGES return empty bodies, but ~17 PDFs (2021–24 disciplinary, 2022 digests) exist ONLY there: `_norm_url` keeps the linked host, items carry
+`alt_url`, `available: null` = not checked, `verify=True` probes both hosts (`resolved_url`, "dead link on both hosts"). Early-year (2000–2007) collection links are
+mostly dead. Only supremecourt.ge URLs are accepted (SSRF guard).
 
-# Administrative Bodies (`agencies_api.py`)
+MCP tools: `supreme_practice_categories`, `supreme_practice_list`, `supreme_practice_search`, `supreme_practice_get`.
+
+---
+
+# Administrative bodies (`agencies_api.py`)
+
+All items: `authority_level 1`, `kind`, `binding`, `doc_type`. `_AgencyBase._fetch` keeps the first 300 chars of a 4xx/5xx body in the error and does not retry 4xx
+(except 408/429).
 
 | Class | Source | Coverage |
 |---|---|---|
-| `TaxDisputeCouncilAPI` | InfoHub type 16 | MoF Dispute Resolution Council, ~4.7k, 2018→, full text |
-| `RevenueServiceDisputeAPI` | InfoHub type 15 | RS dispute council orders, ~6.7k, 2018→ |
-| `TaxGuidanceAPI` | InfoHub types 2/4/17/1 | public rulings (16), situational guides (~630), tax court decisions (203) |
-| `CompetitionAgencyAPI` | gcca.gov.ge `index.php?m=…` | 9 categories, PDFs |
-| `PublicDefenderAPI` | ombudsman.ge | recommendations ~276, proposals ~156, general ~72 |
-| `ProcurementDisputeAPI` | tenders.procurement.gov.ge dispute engine | ~15k complaints 2011→ |
-| `BarEthicsAPI` | gba.ge | ethics decisions (anonymised PDFs), 12 categories |
+| `TaxDisputeCouncilAPI` | InfoHub type 16 | MoF Dispute Resolution Council, ~4,800, decided 2018→ (most 2022→), full text |
+| `RevenueServiceDisputeAPI` | InfoHub type 15 | RS dispute-council orders, ~6,800, decided 2016→; numbers reused across years |
+| `TaxGuidanceAPI` | InfoHub many types | public rulings, situational guides, methodological guidance, individual acts, subordinate acts, treaties incl. DTAs, municipal resolutions, laws, Constitutional Court / CJEU, tax court decisions, dispute bundles |
+| `CompetitionAgencyAPI` | gcca.gov.ge | 9 categories (consumer ~650), PDFs |
+| `PublicDefenderAPI` | ombudsman.ge | recommendations, proposals, general proposals, amicus curiae, special reports, annual reports |
+| `ProcurementDisputeAPI` | tenders.procurement.gov.ge dispute engine | complaints 2011→ |
+| `BarEthicsAPI` | gba.ge | ethics decisions (anonymised PDFs), Supreme Court Disciplinary Chamber (authority 4), recommendations |
 
-InfoHub: `GET https://infohubapi.rs.ge/api/documents/search?q=&types=&skip=&take=&searchType=3…`
-(header `languageCode: ka`), `/api/documents/{id}/details`, `/api/documents/{id}/export/pdf`.
-All items: `authority_level 1`, `kind`, `binding`, `doc_type`.
+**InfoHub** (`https://infohubapi.rs.ge/api/documents/search?q=&types=&skip=&take=…`, header `languageCode: ka` mandatory, `take` < 99; `/api/documents/{id}/details`,
+`/export/pdf`; `/api/documents/{id}` is 401): type 16 MoF council, 15 RS disputes, 2/4/17 guidance, 5/44/45 individual acts & methodological guidance, 8 laws, 9 treaties
+(incl. DTAs), 10 subordinate acts, 83/85/87 municipal resolutions, 12 Constitutional Court, 13 CJEU. **`receiptDateFrom/To` = decision date (inclusive);
+`fromDate/toDate` = upload date (toDate exclusive)** — they do NOT filter the decision date. Several types = repeated `types=` (a comma list is HTTP 422). A missing id =
+HTTP 204 with an empty body. `number` is exact and some stored numbers carry a leading space (the wrapper tries both). Search rows have no `outcome`; `get` fills it
+(1 upheld, 2 rejected, 3 partly upheld, 4 left without consideration, 5 procedural ruling).
 
-# Procedural Deadlines (`deadlines.py`)
+- gcca.gov.ge: 10/page; a page past the end re-serves the last page (the pager's active number shows it); the consumer layout has a commented-out `sm_title` (strip comments).
+- ombudsman.ge: 12/page; slugs are global (the section is known only from listings).
+- Procurement disputes: PHP session (POST filter then GET pages); free-text org names are ignored — `find_organization` resolves them; an ambiguous name returns
+  `ambiguous=true` + `candidates` and nothing is searched; status codes 40 inadmissible … 95 not considered; 50 per page.
+- gba.ge: 8/page, the Laravel pager gives the last page.
+- The Personal Data Protection Service moved to the State Audit Office (see `sao_api.py`).
 
-`DeadlineCalculator().calculate_deadline(procedure, start_date, as_of_date="", extra_holidays=None)`
-→ `status` (computed / conservative / not_computed), `end_date`, `steps`, `period.quoted_sentence`,
-`url`, `counting_rules`, `holidays_source`, `related_norms`, `version_caveat`, `warning`.
-22 procedures (`list_procedures()`): civil appeal/cassation/private complaint/default judgment,
-administrative appeal/cassation/lawsuits (individual act, normative act, refusal), GAC complaints,
-criminal appeal/cassation/restoration motion, labour dismissal claims, civil limitation periods.
-`calculate_custom()` for any other period (flags a mismatch with the cited norm), `holidays(year)`.
-Known limits: start-date choice, suspension (CPC 62), ad-hoc government holidays (pass
-`extra_holidays`), GAC month periods (`conservative`), Saturday/Sunday assumed as rest days.
+MCP tools: `tax_dispute_search`, `tax_dispute_get`, `rs_dispute_search`, `rs_dispute_get`, `tax_guidance_search`, `tax_guidance_get`, `competition_search`,
+`competition_get`, `ombudsman_search`, `ombudsman_get`, `procurement_dispute_search`, `procurement_dispute_get`, `bar_ethics_search`.
 
-# Court State Fee (`state_fee.py`)
+---
 
-`FeeCalculator().calculate_fee(fee_type, claim_value=None, party_type="", magistrate=False,
-filing_date="", settlement="", administrative=False)` → `status` (computed / conservative /
-needs_input / not_computed), `amount_gel`, `steps`, `quoted_subpoint`, `rule`, `ceilings`, `url`,
-`version_date`, `notes`, `related_norms` (CPC 40, 41, 46–49, APC 9), `warning`.
-26 fee types (`list_fee_types()`) read from CPC art. 39(1): property claim / appeal / cassation
-(percent + minimum, ceiling by party type and instance from 39(3)), non-property, private complaint,
-claim security, reopening, annulment, lost case, bill of exchange, uncontested proceedings,
-entrepreneurs / squeeze-out, arbitration and mediation applications. `get_fee_rule()` = the norm
-only. `settlement`: `at_main_hearing` (half, 49(1)) / `before_main_hearing` (waived, 49(2)).
-Known limits: claim value is the user's input (CPC 40–41), exemptions are not applied
-automatically, magistrate + ceiling order is ambiguous (higher amount → `conservative`).
+# Regulators (`regulators_api.py`)
 
-# Public Registries (`registries_api.py`)
+Same conventions (`authority_level 1`). `search()` → `{total, page, page_size, items, complete, truncated, total_note}`; errors `{"error"}`. robots.txt checked 2026-11-20
+(comcom.ge, hcoj.gov.ge, csb.gov.ge: none; nbg.gov.ge disallows only `/generate-structure-pdf/`; gnerc.org only asset/admin paths).
 
-All read-only, anonymous, no CAPTCHA; each result carries `warning` (personal data, reference only).
-
-| Class.method | Endpoint | Input → output |
+| Class | Source | Notes |
 |---|---|---|
-| `CompanyRegistryAPI.search_companies` | POST enreg `/_dea/main.php` `c=search&m=find_legal_persons` | id_code / name → id code, name, legal form, status, registry_id |
-| `.find_participations` | `m=find_participations2` (`s_participants_orgname` / `_idnumber`) | entity, participant, role (founder/partner) |
-| `.search_applications` | `m=search_app` (`s_app_from_date` `DD.MM.YYYY`, `s_app_tr_type`) | reg number, date, service, status, parties |
-| `PropertyRegistryAPI.parcel` | POST maps.gov.ge `/map/portal/search` → GET `getinfo.alpha?lbl=` | area, type, address, ownership, owners, documents (PDF) |
-| `.applications` | POST naprweb `/api/search` JSON | transactions, status, applicants, dates |
-| `LienRegistryAPI.search` | POST naprlmr `/api/searchlien` JSON | kind, object, active, basis act, reg number |
-| `MovablePledgeAPI.search` / `.get_pledge` | POST mmr `/_dea/main.php` / `show_lien_details` | subject, creditor, owner / full record + scans |
-| `LawyerRegistryAPI.search` | GET gba.ge `ajax/employers/ka-<hash>.json` | name, list number, specializations |
-| `NotaryAPI.search` | api.my.gov.ge `NotaryBureaus/GetRegions`, `GetNotaryBureaus` | notary, district, phone, email |
-| `ProcurementListsAPI.list_entries` / `.search` / `.get_entry` | procurement.gov.ge `/ka/News/List?category=4,3,5` | black / white / warned suppliers |
+| `ComComAPI` | comcom.ge | solutions (~18,800 since 2000), resolutions (~185), commands (~360, to 2018). Filters are base64(JSON) in the URL path `/ge/legal-acts/{section}/{b64}/{offset}`; 3–4 s per request; total = last pager offset + rows on the last page |
+| `NbgLegalActsAPI` | nbg.gov.ge `/gw/api/pg` (JSON, `Accept-Language: ka`) | ~330 acts in force; PDF/DOCX |
+| `NbgSanctionsAPI` | same gateway | AML/CFT sanctions (~580 since 2020); details only by slug (numeric id → 204) |
+| `NbgSupervisoryMeasuresAPI` | same gateway | individual measures published since 2025; list is HTML inside six CMS pages; `with_text` extracts the PDF |
+| `GnercAPI` | gnerc.org | ~8,100 PDFs since 2003; list needs `formsubmit=1`; no dates in rows (year from the path; dates accepted only for ONE day/month/year); missing PDF = HTTP 500 |
+| `HcojAPI` | hcoj.gov.ge | ~4,500 PDFs; **register frozen at 2023-06-02**; no separate disciplinary corpus |
+| `CivilServiceBureauAPI` | csb.gov.ge (JSON) | ~490 documents 2019–2025 (library, NOT decisions); legal acts duplicate matsne |
 
-| `CompanyInfoAPI.search_companies` / `.company` | api.companyinfo.ge `corporations/search`, `getcorporation/{idCode}`, `corporations/{id}`, `company-info/{id}` | company card: current + historical directors/partners, shares, sanctions, blacklists, declarations, reports |
-| `CompanyInfoAPI.search_people` / `.person` | `people/search?name=|idNumber=`, `people/{id}` | persons (full personal numbers, namesakes flagged) → business roles |
-| `GeostatRegisterAPI.search` / `.company` | br-api.geostat.ge `/documents`, `/representatives`, `/full-name-web`, `/address-web` | activity, size, addresses, director, history; filtered lists |
-| `GeostatRegisterAPI.activity_codes` / `.regions` | `/activities`, `/locations/regions` | filter dictionaries |
+NOT implemented: CEC cesko.ge and labour.gov.ge / moh.gov.ge (Cloudflare managed challenge `Cf-Mitigated: challenge`), sis.gov.ge (unreachable), nasp.gov.ge
+(no decisions), NBG Financial Ombudsman (none published).
 
-Not wrapped (CAPTCHA): company extract/detail, debtors registry, naprweb application detail.
+MCP tools: `comcom_search`, `comcom_get`, `nbg_legal_acts_search`, `nbg_sanctions_search`, `nbg_sanction_get`, `gnerc_search`, `gnerc_get`, `hcoj_search`,
+`hcoj_get`, `csb_library_search`.
 
-# PDF Text (`pdf_text.py`)
+---
 
-`extract_pdf_text(url_or_bytes, max_pages=None, include_pages=False)` → `text, pages, method
-(pdfium | pdfium+legacy-font-map), legacy_font_fixed, legacy_fonts, scanned, scanned_pages, note`.
-`search_pdf(url_or_bytes, query, max_results=20, context=200, fuzzy=True)` → matches with page
-numbers (+ `fuzzy_match` via `research.verify_quote`). `download_pdf()` (40 MB cap, retries,
-`%PDF-` check), `legacy_to_unicode()`, `legacy_score()`. Library comparison on 66 real PDFs:
-pypdfium2 best (pypdf joins lines on the norms PDF, pdfminer misorders justified text, pymupdf
-drops spaces + AGPL).
+# State Audit Office and Personal Data Protection (`sao_api.py`)
+
+`_StrictBase`: definitive HTTP statuses (401/403/404/500) are returned at once; only network errors and 429/502/503/504 are retried. All items carry
+`authority_level=1`, `kind`, `binding`, `doc_type`, citeable `url`/`pdf_url` (percent-encoded, HEAD-verified).
+
+- **`DataProtectionAPI`** (pdp.sao.ge, Laravel; the old pdps.ge at a new address): `list(section, page)` (9/page), `search(query, section, page, page_size)`, `get("980/8224" | url)`.
+  Detail sections: decisions (980), campaigns (987), blog (1075). PDF sections: recommendations (984), reports (988), international_decisions (1080), laws (1063), bylaws (1064),
+  international_regulations (993), world_practice (986), proactive_info (1065). Decisions are anonymised narrative summaries (~100, from 2023), NOT the full administrative act;
+  news (978) and foreign-DPA decisions (1068) show up in search but their detail pages 404 (`detail_available: false`); `section="decisions"` filters the mixed search PER PAGE;
+  PDF sections have only a local title match (<= 7 list pages).
+- **`StateAuditAPI`** (www.sao.ge): `search_reports(query, page, audit, sector_ids, type_ids, office_ids, periods, date_from, date_to, state_level_ids)` (10/page, only `total_pages`),
+  `filters(audit)` (sectors 10, types 4, offices ~231, periods), `get_report(url)` (summary, recommendations, `pdf_url`, `documents`), `documents(section, page, query)`
+  (presidium_decisions, recommendation_monitoring, municipal_summaries, annual_audit_plan). `audit=False` = budget reports. A report page without a PDF gives `pdf_url: None`.
+- **`OldPdpArchiveAPI`** (oldpdp.sao.ge, frozen March 2024): `list_posts`, `search_posts` (local title match over <= 30 pages; reports `complete`/`pages_scanned`; its own search is HTTP 500),
+  `get_post(id)`, `documents("reports"|"legislation")`. Annual reports 2013–2021 exist ONLY here. `/ka/decisions`, `/recommendations`, `/organization`, `/api/search` all return HTTP 500;
+  pre-2023 individual decisions are not published anywhere online.
+- **`PdpJournalAPI`** (journalpdp.sao.ge): `issues()`, `articles(issue)`, `get_article(id)`, `search(query)`; doctrine (ISSN 2720-8761), PDF links rewritten from the dead journal.pdps.ge host.
+
+MCP tools: `pdp_list`, `pdp_search`, `pdp_get`, `pdp_archive_posts`, `pdp_archive_get`, `pdp_archive_documents`, `pdp_journal`, `pdp_journal_article`, `sao_report_search`,
+`sao_report_filters`, `sao_report_get`, `sao_documents`.
+
+---
+
+# Anti-corruption registers (`anticorruption_api.py`)
+
+Every result carries `warning` (ka/en/agent_instruction), `source`, `authority_level=1`, `kind="public_register"`, `binding`.
+
+- **`AssetDeclarationsAPI`** — declaration.acb.gov.ge official JSON API: `GET /Api/Declarations?Key=&Firstname=&Lastname=&OrganisationIds=&PositionIds=&YearSelectedValues=`
+  (repeatable ids/years) → bare array of FULL declarations, no paging (several MB); `GET /Home/DownloadPdf/{Id}` = the PDF (official record). **At least one real filter** is
+  required (years alone or a first name alone are rejected; an unfiltered query hangs). Ids come from the home page `<select>`s (3.7 MB, read once): 1,265 organisations, ~12,780
+  positions, years 1998→. robots.txt `Crawl-delay: 480` → `MIN_INTERVAL = 5.0` s, in-process cache, no bulk helpers. `get(id)` returns the structured record only if it was seen earlier
+  in the session, otherwise the PDF URL. Sections: family_members, real_estate, movable_property, securities, bank_accounts, cash, paid_work, contracts, gifts, income_and_expenses,
+  enterprises, linked_enterprises, history; field names keep the API's typos.
+- **`PoliticalFinanceAPI`** — monitoring.sao.ge (Laravel DataTables): `GET /ka/{donations|advertisement|salaries}` with `X-Requested-With: XMLHttpRequest` and the FULL `columns[]` spec
+  (else 500); `start`/`length` <= 100; filters `p[]` party ids, `f[]` type ids, `y` year (donations only), `from`/`to` **`YYYY-MM-DD` only** (dd/mm/yyyy is silently ignored — rejected),
+  `af`/`at` amount range, `l` legal form, `n` name, `i` id number (LIKE match → the wrapper requires the full 9/11 digits). `salaries` return names / ids only with `include_personal=True`.
+  `filter_options(table, query)`, `donation_years()`. **Party declarations:** `party_declarations(section, page)` and `party_declaration_files(url)` read STATIC CMS pages
+  `/ka/declarations/annual` and `/ka/elections/<parliamentary|local|presidential|midterm>` — only the main column (`gr-9`; the `gr-3@sm` sidebar repeats every link); PDFs under `/files/<n>/...`;
+  an item may lead to sub-pages (reporting periods, turnover classes) first; a `note` is whatever the SAO printed beside a party's file. `/api/stats` returns HTTP 500.
+- **`FaraAPI`** — fara-api.sao.ge: `GET /api/Fara/GetActiveRegistrants | GetActivePrincipals | GetActiveRegistrationForms | SearchFull/{term}`, `POST SearchWithFilter`. Anonymous, but every call returns 0 records
+  today (explicit note: NOT proof that nobody is registered); no positive sample exists. `GetFaraByID`, `GeteFilesByRegistrantID`, `GetOrgNameByUserID` are 401 — not wrapped.
+
+MCP tools: `asset_declaration_search`, `asset_declaration_get`, `asset_declaration_lookup`, `political_finance_donations`, `political_finance_advertising`, `political_finance_salaries`,
+`political_finance_options`, `political_finance_declarations`, `political_finance_declaration_files`, `fara_search`.
+
+---
+
+# Sakpatenti (`ip_api.py`)
+
+Trademarks, patents (inventions / utility models) and industrial designs at sakpatenti.gov.ge. **robots.txt disallows `/ka/search_engine` and `/en/search_engine`** — the owner chose to
+include it for ON-DEMAND SINGLE LOOKUPS only: one call = one page (20 rows) = one request, >= 3 s pacing, 1 h cache (128 entries), the shared User-Agent unchanged, no crawling / bulk / export helpers.
+If a CAPTCHA or login appears the wrapper returns a structured error and it must NOT be worked around.
+
+- `GET /ka/search_engine/tmsearch_get_data/{N}/?filter0=<field>&filterval0=<text>&filter0_extra=0&filter0_extra=<contains|identical|fuzzy|pattern>&filter_max_no=0&search_type_val=advanced&page=<n>&search-target=everywhere&selected_rows={}&sm=0&src=frm`
+  (N: 1 patent, 3 trademark, 4 design; 7 geographical indication and 8 plant variety exist but are not wrapped; extra filters filter1… with `filter_max_no=1…`, ANDed).
+- `GET /ka/search_engine/view/{id}/{N}/` — full record (labelled rows). Header "რეზულტატი a-b / სულ: N".
+- Methods: `search_trademarks`, `search_patents`, `search_designs` (`owner`, `name`, `number`, `application_number`, `page`, `match`), `get_record(kind, id)`. Number searches are exact.
+  Georgian-script patent searches often return 0 (use Latin or the number). Inventor/designer names and private addresses are omitted. Statuses can lag — confirm in an official extract.
+
+MCP tools: `ip_trademark_search`, `ip_patent_search`, `ip_design_search`, `ip_get_record`.
+
+---
+
+# Deadlines (`deadlines.py`) and state fees (`state_fee.py`)
+
+**Deadlines.** `DeadlineCalculator().calculate_deadline(procedure, start_date, as_of_date="", extra_holidays=None)` → `status` (computed / conservative / not_computed), `end_date`, `steps`,
+`period.quoted_sentence`, `url`, `counting_rules`, `holidays_source`, `holidays_basis`, `related_norms`, `version_caveat`, `warning`. **30 procedures** (`list_procedures()`): civil appeal / cassation /
+private complaint / default-judgment objection, reopening or annulment of a judgment (CPC 426), administrative appeal / cassation / private complaint / lawsuits (individual act, normative act, refusal),
+GAC complaints, criminal appeal / cassation / restoration motion, labour dismissal claims, civil limitation periods incl. tort (Civil Code 1008), setting aside an arbitral award (Law on Arbitration 42),
+tax disputes (Tax Code 299, 305). No periods are stored — read live. `calculate_custom(start_date, value, unit, regime, law, article, part, ...)`: regimes `civil_procedure`, `administrative_procedure`,
+`criminal_procedure`, `general_administrative`, `civil_code`, `tax_code` (days only), `arbitration_law` (days only); `part` may be a superscript string (`"2^1"`); value is an int >= 1 with caps (days 36500,
+weeks 5200, months 1200, years 100, working_days 10000); a cited norm is fetched and a mismatch is flagged. `holidays(year, as_of_date="")` (1900–2099): version in force during that year (read at 1 Jan and
+31 Dec; `changed_during_year`, `uncertain_dates`), error when no version exists. Holidays for a calculation: Labour Code version at the start date, re-read at the end date (end version wins); `as_of_date`
+pins; before the first version = `conservative`; fetch error = `not_computed`. Dates are day-first (`YYYY-MM-DD`, `DD/MM/YYYY`, `DD.MM.YYYY`, `DD-MM-YYYY`); an invalid `as_of_date` or ANY invalid
+`extra_holidays` item is an error. Every error is `{"error", "warning"}`. `admin_*` results carry `special_regime_warning` (shorter special APC terms, e.g. art. 21¹⁰⁷); criminal results on a non-working day carry an
+interpretation note (CrPC 86). Known limits: start-date choice, suspension (CPC 62), government-decreed holidays (pass `extra_holidays`), GAC month periods (`conservative`), no CPC 201 / 259¹ / enforcement /
+Constitutional Court terms, terms in hours.
+
+**State fee.** `FeeCalculator().calculate_fee(fee_type, claim_value=None, party_type="", magistrate=False, filing_date="", settlement="", administrative=False)` → `status` (computed / conservative / needs_input /
+not_computed), `amount_gel`, `steps`, `quoted_subpoint`, `rule`, `ceilings`, `url`, `version_date`, `notes`, `related_norms`, `warning`. Fee types (`list_fee_types()`) are read from CPC art. 39(1): property claim /
+appeal / cassation (percent + minimum, ceiling by party type from 39(3)), non-property, private complaint, claim security, reopening, annulment, bill of exchange, uncontested proceedings, arbitration and mediation
+applications. `claim_value` must be finite >= 0. `settlement`: `at_main_hearing` (half, 49(1)) / `before_main_hearing` (waived, 49(2)). `court_mediation_claim` adds `additional_fee_if_mediation_fails`.
+`administrative=True` only adds APC 9 to `related_norms`; an administrative-act annulment claim is `claim_non_property`. Exemptions (CPC 46–48, APC 9) are never applied automatically.
+
+MCP tools: `deadline_list_procedures`, `deadline_get_rule`, `deadline_calculate`, `deadline_calculate_custom`, `deadline_holidays`, `fee_list_types`, `fee_get_rule`, `fee_calculate`.
+
+---
+
+# Public registries (`registries_api.py`)
+
+Read-only, anonymous, no CAPTCHA; every result carries `warning` (personal data, reference only, the official extract prevails). Inputs are validated (`_ident`: 9-digit company code or 11-digit personal
+number; `_cadastral`: dotted code). **Person-capable hits carry `match: id_confirmed | name_only`**; name results add `identity_warning`. **Exclusive end dates:** enreg `s_app_to_date`, mmr `s_app_to_date`, naprweb
+`dateto`, naprlmr `flTdate` are EXCLUSIVE — the wrappers send end+1 and report the inclusive period.
+
+| Class.method | Endpoint | Notes |
+|---|---|---|
+| `CompanyRegistryAPI.search_companies` | POST enreg `/_dea/main.php` `m=find_legal_persons` (GET `?m=new_index` first for the session) | id_code / name (>= 4 chars) / legal form / e-mail (needs "@"); pages >= 15 wrap to page 1 (wrapper errors) |
+| `.find_participations` | `m=find_participations2` | `s_participants_orgname` / `_idnumber`, or person `_firstname` / `_lastname` / `_citizenship` (exact whole names) |
+| `.search_applications` | `m=search_app` (`s_app_from_date` / `s_app_to_date` `DD.MM.YYYY`, `s_app_tr_type`) | `APP_TYPES` mirrors the live form (incl. 66 state-forced deregistration, 40/41 dissolution, 48 conformity); `s_app_regnumber` is case-sensitive |
+| `.search_applicants` | `m=search_people` (`s_people_idnumber`, `_firstname`, `_lastname`) | filings BY applicant; `s_people_orgname` is dead; subject company only on the CAPTCHA page |
+| `PropertyRegistryAPI.parcel` | POST maps.gov.ge `/map/portal/search` → GET `/lr/bo/mg/getinfo.alpha?lbl=` | owners + documents (`bs.napr.gov.ge/GetBlob` PDF extracts); only 5-segment parcel codes have a card; `maps.napr.gov.ge` fails TLS |
+| `.applications` | POST naprweb `/api/search` JSON (dates `DD-MM-YYYY`) | `regno` 6 digits = sequence in every year; ID windows <= 92 days (default 90), name/address default 3 days (max 7); 60 s gateway cut — organisation names in `person` time out; unknown cadastral → `found=false` |
+| `LienRegistryAPI.search` / `.applications` | naprlmr `/api/searchlien`, `/api/searchapp` | `flType` 1 seizure / 3 prohibition / 7 registration prohibition / 2 tax lien; `flObject` = cadastral PREFIX; `flName` = AND of word substrings (any order); `flPerson` = ordered phrase or ID code; `flSubjectType` required |
+| `MovablePledgeAPI.search` / `.get_pledge` / `.new_registrations` | mmr `/_dea/main.php`, `show_lien_details`, `m=search_app` | owner/debtor + item serial only (NO creditor search); all rows at once → paged locally; feed 5/page; `see_details` is empty anonymously |
+| `LawyerRegistryAPI.search` | gba.ge `ajax/employers/ka-<hash>.json` | hash read from the members page (fallback snapshot flagged `data_source`); suspension not shown |
+| `LawBureauRegistryAPI` | gba.ge inline `var data` | ~430 bureaus |
+| `NotaryAPI.search` | api.my.gov.ge `NotaryBureaus/*` (`Content-Language: ka-ge`, `DeviceTypeId: 1`) | regions თბილისი / აჭარა / რაიონები; no addresses / phones any more |
+| `ProcurementListsAPI` | procurement.gov.ge `/ka/News/List?category=4\|3\|5` | black / white / warned; pager gives total_pages, pages past the end repeat the last page |
+| `MediatorRegistryAPI`, `ArbitratorRosterAPI` | mediators.ge HTML; giac.ge/arbitrators | not state registers (~330 mediators, ~94 GIAC arbitrators) |
+| `InsolvencyPractitionerAPI` | `api.nbe.gov.ge/api/public-info/insolvent` and `/private-executor` (header `locale: ka`) | ~16 practitioners, ~21 private enforcers |
+| `AuditorRegistryAPI` | saras.gov.ge `/ka/Auditors`, `/ka/Companies`, `/Info/{id}`, `/Sanctions/{id}` | firms by id code, auditors by last name; sanctions list |
+| `RevenueServiceListsAPI` | rs.ge jsGrid `RsGe.Module/<Controller>/<Action>` + the page's `__RequestVerificationToken` | special-status lists only (NOT the VAT/taxpayer check); individuals' rows have no name / number |
+| `CompanyInfoAPI.search_companies` / `.company` / `.search_people` / `.person` | api.companyinfo.ge `corporations/search`, `getcorporation/{idCode}` → `corporations/{id}` + `company-info/{id}` + `corporation-person-info/{id}`, `people/search?name=\|idNumber=`, `people/{id}` | TI Georgia monthly NAPR mirror; ~1 req/s; individual entrepreneurs excluded and `/uploads/` links scrubbed (robots); unknown ids: empty body / null shell / HTTP 500; full personal numbers returned; `status` is an exact-text filter |
+| `GeostatRegisterAPI.search` / `.company` / `.activity_codes` / `.regions` / `.legal_forms` | br-api.geostat.ge `/api/documents`, `/representatives`, `/full-name-web`, `/address-web`, `/activities`, `/locations/regions` | `X-RateLimit-Limit` 300 per 60 s on entity endpoints, 600 on lookups — 0.4 s spacing; filters `identificationNumber`, `organizationName`, `activityCode` (no section letter), `legalAddressRegion`, `legalForm`, `size`, `isActive`, head / partner name; `size=4` and `isActive=false` are no-ops; `/representatives` has no paging; cite საქსტატი |
+
+**Deliberately NOT wrapped (CAPTCHA / login / Cloudflare / robots):** enreg `show_legal_person` / `show_app` / extracts; naprweb and naprlmr `/api/app/{id}`; the NBE debtors registry and execution search (reCAPTCHA v3);
+rs.ge `TaxPayersRegistry` (reCAPTCHA); reportal.ge (login); my.gov.ge personal services and eservices.rs.ge (login); FARA `GetFaraByID` etc. (401); cesko.ge, labour.gov.ge, moh.gov.ge (Cloudflare challenge);
+companyinfo individual-entrepreneur pages and `/uploads/`.
+
+MCP tools: 23 `registry_*` (company_search, company_participations, company_applications, company_applicants, property_parcel, property_applications, liens, lien_applications, movable_pledges,
+movable_pledge_feed, movable_pledge_get, lawyer_search, notary_search, procurement_list, procurement_search, procurement_get, law_bureau_search, mediator_search, mediator_get,
+enforcement_professionals, auditor_search, audit_firm, arbitrator_search), `rs_status_lists`, `companyinfo_company_search`, `companyinfo_company`, `companyinfo_people_search`, `companyinfo_person`,
+`geostat_search`, `geostat_company`, `geostat_activity_codes`, `geostat_regions`, `geostat_legal_forms`.
+
+---
+
+# Person search (`person_search.py`, tool `person_find`)
+
+`PersonSearch(...).find(first_name, last_name, number, sources, timeout)`: **name mode** = first AND last name (letters only; no wildcards/digits/single words); **number mode** = 11-digit personal number or 9-digit ID code;
+exactly one mode per call. Default sources = every non-opt-in source valid for the mode (`PERSON_SOURCES`: company_participations, company_applicants, liens, lien_applications, movable_pledges (number only),
+property_applications (name, last 3 days), companyinfo_people, geostat_directors, geostat_partners, political_donations, court_notices, insolvency, court_hearings, lawyers, notaries, auditors, mediators);
+**opt-in** (only when listed in `sources`): `asset_declarations` (paced 5 s) and `sakpatenti` (robots-restricted). One request at a time per host (sources grouped by host, groups in parallel), 45 s per source;
+a failed/late source is in `missing_sources` with `partial: true`. Hits are tagged `match` = `id_confirmed` (queried by number) | `name_only`; name_only hits are never merged; personal numbers in name hits become
+`candidate_identities` (+ `namesakes`) — re-run in number mode with the chosen number. The queried number is echoed masked. `results[source]` = `{host, label, url, total, items, match}`; `skipped_sources` for invalid
+names.
+
+---
+
+# PDF text (`pdf_text.py`)
+
+`extract_pdf_text(url_or_bytes, max_pages=None, include_pages=False, offset_chars=0, max_chars=0)` → `text, pages, method (pdfium | pdfium+legacy-font-map), legacy_font_fixed, legacy_fonts, scanned, scanned_pages, unreadable,
+pages_truncated, text_truncated, note`. Legacy fonts (AcadNusx, LitNusx, *Mtavr…) are converted per font run; scanned pages are flagged (no OCR); **glyph-index fonts (some Supreme Court "ABA" publications) →
+`unreadable: true`, text withheld, never quote junk**. `search_pdf(url_or_bytes, query, max_results=20, context=200, fuzzy=True)` → matches with page numbers (+ `fuzzy_match` via `research.verify_quote`); for an unreadable
+PDF `total: null` + error (NOT 0 hits). `download_pdf()`: 40 MB cap, retries, `%PDF-` check, SSRF guard (public http(s) only; redirects into non-public hosts refused), 32-PDF in-process cache.
+pypdfium2 gave the best Georgian layout on 66 real PDFs (pypdf joins lines, pdfminer misorders justified text, pymupdf drops spaces and is AGPL). matsne PDF downloads need a real publication number
+(`/download/{id}/0/...` → Access Denied).
+
+MCP tools: `pdf_get_text`, `pdf_search`.
+
+---
+
+# MCP server (`mcp_server.py`)
+
+**143 tools** (17 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 23 registry, 4 companyinfo,
+5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find),
+**3 prompts** (`legal_memo`, `case_analysis`, `law_change_review`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
+`supreme://case/{case_id}/{palata}`, `constitutional://act/{legal_id}`, `echr://case/{itemid}`). Server instructions and `_RULES` tell agents: sources with URLs; apply the law as of the facts; check status; weigh by
+`authority_level`; verify every quote (`mismatch` / `partial` / `not_found` = do not use); an error is never "no results"; deadlines and fees never from memory; registry data is reference only and a name match is not an
+identity match; declarations sparingly; check the Constitutional Court and ECHR; dates `DD/MM/YYYY`.
+
+Run: `uv run mcp_server.py` (stdio). Files: `SKILL.md` (this file), `AGENTS.md` (instructions for agents working on the repo), `README.md`.

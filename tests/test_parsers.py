@@ -23,8 +23,8 @@ def test_search_page_is_zero_based_for_callers():
     api = MatsneAPI()
     assert api._search_params(page=0)["page"] == 1
     assert api._search_params(page=1)["page"] == 2
-    # negative pages clamp to the first page instead of requesting page 0/-1
-    assert api._search_params(page=-3)["page"] == 1
+    # negative pages are an error (they used to be clamped silently to the first page)
+    assert "error" in api._search_params(page=-3)
 
 
 def test_search_doc_type_uses_group_not_type():
@@ -130,3 +130,9 @@ def test_package_bills_paginates_with_page_max(monkeypatch):
     assert len(calls) == 2
     assert result["total"] == 51
     assert len(result["bills"]) == 51
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from _harness import run
+    run(globals())

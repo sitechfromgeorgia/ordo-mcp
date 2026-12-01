@@ -25,6 +25,7 @@ Usage:
     recent = api.search(page=0)
 """
 
+import bisect
 import difflib
 import html as html_lib
 import json
@@ -33,13 +34,108 @@ import time
 import urllib.request
 import urllib.parse
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime, timedelta, timezone
 from typing import ClassVar, Optional
 
 _SUPERSCRIPT = str.maketrans("0123456789", "⁰¹²³⁴⁵⁶⁷⁸⁹")
 _UNSUPERSCRIPT = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹", "0123456789")
 # Article heading: "მუხლი 361. …", "მუხლი 1507¹. …", English "Article 361 – …"
 _ARTICLE_HEAD = r'(?:მუხლი|Article)\s+(\d+)([⁰¹²³⁴⁵⁶⁷⁸⁹]*)\s*(?=[.–—-]|$)'
+
+_SUPDIGITS = "⁰¹²³⁴⁵⁶⁷⁸⁹"
+# Superscript markup seen on matsne pages (all of them wrap digits only):
+#   <sup>1</sup>   <sup style="..">1</sup>   <sup><span style="position:relative;top:-3pt">1</span>\n</sup>
+#   <span style="vertical-align:super">1</span>
+_SUP_TAG = re.compile(r'<sup\b[^>]*>((?:(?!</sup\s*>).)*?)</sup\s*>', re.S | re.I)
+_SUP_SPAN = re.compile(r'<span\b[^>]*vertical-align\s*:\s*super[^>]*>((?:(?!</span\s*>).)*?)</span\s*>',
+                       re.S | re.I)
+_SUP_MARK = "\x00"  # private sentinel in front of a converted superscript (see _fragment_to_text)
+
+# Structural heading blocks (<p class="karixml"> …): they END the article before them.
+# წიგნი/ნაწილი/კარი/თავი and their titles; article headings are `muxlixml`, body `abzacixml`.
+_STRUCT_HEAD = re.compile(
+    r'<(?:p|div|h\d)\b[^>]*\bclass=["\']?(?:cigni|cignisatauri|zogadinacili|gansakutrebulinacili|'
+    r'nacili|nacilisatauri|kari|karisatauri|tavi|taviixml|tavisatauri|ganyofileba|ganyofilebasatauri|'
+    r'qveganyofileba|qveganyofilebasatauri)(?:xml)?(?=["\'\s>])', re.I)
+# `<p class=muxlixml>` = an article heading paragraph (quoted or not; used when a page has no part_N anchors)
+_ART_BLOCK = re.compile(r'<p\b[^>]*\bclass=["\']?muxlixml(?=["\'\s>])', re.I)
+# a plain <p>/<div>/<td> whose text starts with "მუხლი N" (the Labour Code marks some headings with no class
+# and no anchor; amending acts carry "მუხლი 1." inline in a body paragraph)
+_HEAD_P = re.compile(r'<(?:p|div|td)\b[^>]*>(?:\s|&nbsp;|<(?!/?(?:p|div|td)\b)[^>]*>)*მუხლი\s+\d')
+_ARTICLE_HEAD_STRICT = r'მუხლი\s+(\d+)([⁰¹²³⁴⁵⁶⁷⁸⁹]*)\s*[.]'
+# heading of a block/anchor that is already known to be an article heading (class muxlixml / part anchor):
+# tolerates "[მუხლი 82⁷." (bracketed = inserted by an amendment), "მ უხლი", "მუხლი153⁵", a missing period
+# and the "მუხლის" typo seen on matsne
+_ARTICLE_HEAD_LOOSE = r'[\[(\s]*მ\s?უხლ(?:ი|ის)\s*(\d+)([⁰¹²³⁴⁵⁶⁷⁸⁹]*)'
+# Where the document body ends inside the view page (first marker wins)
+_BODY_END = ('<div class="document-changes-bottom', '<!--dialogs-->', '<div class="modal',
+             '<div id="footer-wrapper"', '<script')
+# English translations have no heading classes; a heading is a line that is ONLY "Chapter One" etc.
+_EN_HEAD_LINE = re.compile(
+    r'^(?:Book|Part|Chapter|Section|Title|Subsection)\s+(?:[IVXLC]+|\d+|(?:One|Two|Three|Tree|Four|Five|Six|Seven|'
+    r'Eight|Nine|Ten|Eleven|Twelve|Thirteen|Fourteen|Fifteen|Sixteen|Seventeen|Eighteen|Nineteen|Twenty|Thirty|'
+    r'Forty|Fifty|First|Second|Third|Fourth|Fifth|Sixth|Seventh|Eighth|Ninth|Tenth)(?:[- ](?:One|Two|Three|Four|'
+    r'Five|Six|Seven|Eight|Nine))?)\s*$')
+# Numbered part line: "2. …", "2¹. …"
+_PART_RE = re.compile(r'^(\d+)([⁰¹²³⁴⁵⁶⁷⁸⁹]*)\.\s')
+# Amending-act footnote line under an article: "საქართველოს 2011 წლის 1 ივლისის კანონი №4975 - სსმ …"
+_NOTE_RE = re.compile(r'^საქართველოს\b[^\n№]{0,140}?\d{4}\s*წლის\s+\d{1,2}\s+[ა-ჰ]+[^\n№]{0,80}№')
+# the same, numbered ("3. საქართველოს 2009 …"): only when it also cites a gazette, so a real
+# numbered part that merely starts with "საქართველოს <date> კანონი №…" is never swallowed
+_NOTE_NUM_RE = re.compile(r'^\d+\.\s*საქართველოს\b[^\n№]{0,140}?\d{4}\s*წლის\s+\d{1,2}\s+[ა-ჰ]+[^\n№]{0,80}№'
+                          r'.*(?:ვებგვერდი|სსმ|უწყებანი|საკანონმდებლო მაცნე)')
+_LANGS = ("ka", "en")
+MAX_ARTICLES_PER_CALL = 30
+
+# ── search / discovery constants (see MatsneAPI.search) ─────────────────────
+# The site firewall (WAF) rejects `<` and `'` in query text with the "Access Denied" page.
+_WAF_CHARS = "<'"
+_FIELD_MAXLEN = 128  # maxlength of the site's text inputs (a longer query returns 0 results)
+SEARCH_LIMIT_MAX = 200  # the site silently clamps larger values to 200 (and 0 to 20)
+SEARCH_SORTS = ("signingDate_desc", "signingDate_asc", "publishDate_desc", "publishDate_asc",
+                "typeName_asc", "typeName_desc", "issuerName_asc", "issuerName_desc")
+SEARCH_STATUSES = ("active", "expired", "toBeActivated")  # the site's `status` select
+_STATUS_ALIASES = {
+    "active": "active", "in_force": "active", "inforce": "active", "მოქმედი": "active",
+    "expired": "expired", "repealed": "expired", "ძალადაკარგული": "expired",
+    "tobeactivated": "toBeActivated", "to_be_activated": "toBeActivated",
+    "pending": "toBeActivated", "not_yet_in_force": "toBeActivated", "ასამოქმედებელი": "toBeActivated",
+}
+SEARCH_QUERY_TARGETS = ("title", "text", "all")
+# Search-result panel colour -> document status.  VERIFIED LIVE 2026-11-20 by running the same
+# query with status=active / expired / toBeActivated: active -> only panel-success, expired ->
+# only panel-danger, toBeActivated -> only panel-info.  (matsne once showed active documents as
+# panel-info too — see search(): when a `status` filter is given it is authoritative and a
+# disagreeing class is reported in `warnings` instead of being trusted.)
+_PANEL_STATUS = {"success": "active", "danger": "expired", "info": "toBeActivated"}
+# The site's 18 subject classifiers (`label` select, Georgian text exactly as the form posts it).
+SEARCH_LABELS = (
+    "კონსტიტუციური კანონმდებლობა, სახალხო დამცველი, მოქალაქეობა, ლტოლვილები, არჩევნები, რეფერენდუმი, პროფესიული კავშირები, პრესა, პოლიტიკური გაერთიანებები",
+    "თავდაცვის, უშიშროების, საზოგადოებრივი წესრიგის შესახებ",
+    "სოფლის მეურნეობა",
+    "ბიუჯეტი, საბანკო, საფინანსო საკითხები და გადასახადები, ლიცენზიები და ნებართვები, სახელმწიფო შესყიდვები, აუდიტორული საქმიანობა",
+    "ეკონომიკა, მრეწველობა, ვაჭრობა, ტრანსპორტი, კავშირგაბმულობა, მშენებლობა, საგზაო, რეგიონალური განვითარება, ტექნიკური რეგლამენტები",
+    "საკუთრება, საჯარო რეესტრი და მიწით სარგებლობა",
+    "სისხლის სამართალი, სასჯელაღსრულება",
+    "განათლება, მეცნიერება, საინფორმაციო ტექნოლოგიები, კულტურა, სპორტი და ტურიზმი",
+    "მართვა და სახელმწიფო ხელისუფლების ორგანოები",
+    "სამოქალაქო კანონმდებლობა, ნოტარიატი, გაკოტრება, სამეწარმეო, პრივატიზაცია, სააღსრულებო, საარქივო საქმიანობა, საზოგადოებრივი გაერთიანებები",
+    "ადმინისტრაციული საკითხები",
+    "სასამართლო სისტემა, ადვოკატურა",
+    "ჯანმრთელობის დაცვა, დაზღვევა, შრომა, სოციალური საკითხები",
+    "ადგილობრივი თვითმმართველობა",
+    "კოდექსები",
+    "გარემო, ბუნებრივი რესურსები, ენერგეტიკა, ნავთობი, გაზი, წყალმომარაგება",
+    "საგარეო და საერთაშორისო ურთიერთობები",
+    "ადგილობრივი თვითმმართველობის ბიუჯეტი, ფინანსური, სოციალური საკითხები",
+)
+_DATE_DMY = re.compile(r'^(\d{1,2})([/.\-])(\d{1,2})\2(\d{4})$')
+_DATE_YMD = re.compile(r'^(\d{4})([/.\-])(\d{1,2})\2(\d{1,2})$')
+_PUB_TREE_RE = r'tree[\\/]+{doc_id}[\\/]+(\d+)'  # in the view page JS: "tree":"\/ka\/document\/tree\/16426\/296"
+SUGGEST_CAP = 50  # the suggest endpoint returns at most this many rows
+PUBLISHED_ON_CAP = 2000
+_COMMENT_NOTE = ("matsne user comment — unmoderated personal opinion by a site visitor, often informal "
+                 "or transliterated; NOT an official interpretation and not authoritative")
 
 
 @dataclass
@@ -53,7 +149,7 @@ class DocumentMeta:
     date_published: str = ""
     doc_type: str = ""
     registration_code: str = ""
-    status: str = ""  # active/expired
+    status: str = ""  # active / active_until (expiry date in the future) / expired / unknown
     expiry_date: str = ""  # ძალის დაკარგვის თარიღი (DD/MM/YYYY), empty if in force
     url: str = ""
     text: str = ""
@@ -79,6 +175,7 @@ class MatsneAPI:
         self.rate_limit = rate_limit
         self._cookies = {}
         self._last_request_time = 0
+        self._pub_cache: dict = {}  # doc_id -> (time, current publication) read from view pages
 
     def _wait_rate_limit(self):
         """Enforce rate limiting between requests."""
@@ -180,273 +277,838 @@ class MatsneAPI:
             return cls.DOC_TYPES[value[len(prefix):]]
         return None
 
-    def _search_params(self, page: int = 0, query: str = "", limit: int = 20,
-                       sort: str = "", issuer: str = "", doc_type: str = "",
-                       number: str = "", registration_code: str = "",
-                       date_from: str = "", date_to: str = "") -> dict:
-        """Build /document/search query params (pure — no HTTP).
+    # ── Shared JSON / input handling ───────────────────────────
 
-        The site's pagination is 1-based (`?page=2` is the second page); the
-        public API is 0-based, so `page=1` must request site page 2.
+    ACCESS_DENIED_NOTE = ("matsne returned its 'Access Denied' page (HTTP 200): this may be the site firewall "
+                          "(WAF / bot detection), OR the document id / part / publication does not exist or is "
+                          "restricted (PRO) - matsne gives the same page for all of these, so they cannot be "
+                          "told apart")
+
+    def _json(self, raw, what: str):
+        """Parse the body of a JSON endpoint -> (data, None) or (None, error_dict).
+
+        Never raises and never returns a bare parse failure:
+          * transport failure ("ERROR: ..." from _request)          -> {"error": "<what>: ERROR: ..."}
+          * matsne's ~840-byte "Access Denied" HTML page (HTTP 200)  -> {"error": ..., "blocked": True}
+            (wording: possibly the firewall, or a missing / restricted id - indistinguishable)
+          * anything else that is not JSON                           -> {"error": "<what>: invalid JSON ...",
+                                                                         "raw": <first 200 chars>}
         """
+        if not isinstance(raw, str):
+            return None, {"error": f"{what}: no response"}
+        if raw.startswith("ERROR"):
+            return None, {"error": f"{what}: {raw}"}
+        head = raw.lstrip()
+        if not head:
+            return None, {"error": f"{what}: invalid JSON (empty response)"}
+        if head[0] not in "{[":
+            if "Access Denied" in head[:2000]:
+                return None, {"error": f"{what}: {self.ACCESS_DENIED_NOTE}", "blocked": True}
+            return None, {"error": f"{what}: invalid JSON (not JSON; matsne sent something else)",
+                          "raw": head[:200]}
         try:
-            page = max(0, int(page))
-        except (TypeError, ValueError):
-            return {"error": f"page must be an integer, got {page!r}"}
-        params: dict = {"page": page + 1, "is-ajax": 1}
-        if query:
-            params["query"] = query
-        if limit != 20:
-            params["limit"] = limit
+            return json.loads(raw), None
+        except json.JSONDecodeError as e:
+            return None, {"error": f"{what}: invalid JSON ({e.msg} at char {e.pos})", "raw": head[:200]}
+
+    def _json_or_error(self, raw, what: str):
+        """_json() for endpoints that return an object: the parsed data, or the error dict."""
+        data, err = self._json(raw, what)
+        return err if err else data
+
+    @staticmethod
+    def _norm_ws(value) -> str:
+        """Collapse every run of whitespace (incl. newlines, nbsp) to one space."""
+        return " ".join(str(value or "").replace("\xa0", " ").split())
+
+    @staticmethod
+    def _as_int(value) -> Optional[int]:
+        """int(value) for ints / integral floats / digit strings; None for anything else (bool included)."""
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value
+        if isinstance(value, float):
+            return int(value) if value.is_integer() else None
+        if isinstance(value, str) and re.fullmatch(r'\s*[+-]?\d+\s*', value):
+            return int(value)
+        return None
+
+    @classmethod
+    def _clean_text(cls, value, name: str):
+        """Prepare a free-text search field -> (cleaned, note|None, error|None).
+
+        `<` and `'` make matsne's firewall answer "Access Denied", so they are removed (and the
+        note says so); more than 128 characters (the form's maxlength) returns 0 results, so it is
+        an error instead.  Whitespace is normalised.
+        """
+        text = cls._norm_ws(value)
+        note = None
+        found = [c for c in _WAF_CHARS if c in text]
+        if found:
+            for c in found:
+                text = text.replace(c, "")
+            text = cls._norm_ws(text)
+            note = (f"{name}: the character(s) {' '.join(found)} were removed because matsne's firewall "
+                    f"rejects them (results are for the cleaned text)")
+        if len(text) > _FIELD_MAXLEN:
+            return text, note, (f"{name} is {len(text)} characters long; matsne accepts at most "
+                                f"{_FIELD_MAXLEN} (a longer text silently returns no results)")
+        return text, note, None
+
+    @staticmethod
+    def _norm_search_date(value, name: str):
+        """Normalise a date to the only format the search form honours, DD-MM-YYYY.
+
+        Accepts DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, YYYY-MM-DD (also YYYY/MM/DD, YYYY.MM.DD), also a
+        `date`/`datetime`.  -> (DD-MM-YYYY, date, None) or (None, None, error).  matsne ignores every
+        other format WITHOUT any error (unfiltered results), so junk is rejected here, never passed on.
+        """
+        if isinstance(value, datetime):
+            value = value.date()
+        if isinstance(value, date):
+            d = value
+        else:
+            s = str(value).strip()
+            m = _DATE_DMY.match(s)
+            if m:
+                day, month, year = int(m.group(1)), int(m.group(3)), int(m.group(4))
+            else:
+                m = _DATE_YMD.match(s)
+                if not m:
+                    return None, None, (f"{name}: unrecognised date {s!r} - use DD/MM/YYYY, DD-MM-YYYY, "
+                                        f"DD.MM.YYYY or YYYY-MM-DD (matsne silently ignores any other format)")
+                year, month, day = int(m.group(1)), int(m.group(3)), int(m.group(4))
+            try:
+                d = date(year, month, day)
+            except ValueError:
+                return None, None, f"{name}: {s!r} is not a real calendar date"
+        return d.strftime("%d-%m-%Y"), d, None
+
+    def _build_search(self, page=0, query="", limit=20, sort="", issuer="", doc_type="",
+                      number="", registration_code="", date_from="", date_to="",
+                      published_from="", published_to="", status="", query_target="title",
+                      label=""):
+        """Validate + build /document/search params (pure - no HTTP).
+
+        -> (params, notes, applied_filters, None) or (None, [], {}, error_dict).  Every argument
+        that is given is either applied (and echoed in `applied_filters`) or rejected with an
+        error - nothing is dropped or clamped silently.  Pagination is 1-based on the site and
+        0-based for callers (`page=1` requests site page 2).
+        """
+        notes: list = []
+        applied: dict = {}
+
+        def bad(msg, **extra):
+            return None, [], {}, {"error": msg, **extra}
+
+        pg = self._as_int(page)
+        if pg is None or pg < 0:
+            return bad(f"page must be an integer >= 0 (0 = first page), got {page!r}")
+        lim = self._as_int(limit)
+        if lim is None or not 1 <= lim <= SEARCH_LIMIT_MAX:
+            return bad(f"limit must be an integer from 1 to {SEARCH_LIMIT_MAX}, got {limit!r} "
+                       f"(matsne's own menu offers 10, 20, 30, 50, 100; it clamps larger values silently)")
+        params: dict = {"page": pg + 1, "is-ajax": 1, "limit": lim}
+
+        q, note, err = self._clean_text(query, "query")
+        if err:
+            return bad(err)
+        if note:
+            notes.append(note)
+        qt = str(query_target or "title").strip().lower()
+        if qt not in SEARCH_QUERY_TARGETS:
+            return bad(f"query_target must be one of {list(SEARCH_QUERY_TARGETS)} (title = titles only, "
+                       f"text = inside the document text, all = extended), got {query_target!r}")
+        if q:
+            params["query"] = q
+            params["query_target"] = qt
+            applied["query"] = q
+            applied["query_target"] = qt
+        elif qt != "title":
+            notes.append("query_target ignored: no query text was given")
+
         if sort:
+            if sort not in SEARCH_SORTS:
+                return bad(f"sort must be one of {list(SEARCH_SORTS)}, got {sort!r}")
             params["sort"] = sort
-        if issuer:
-            params["issuer"] = issuer
+            applied["sort"] = sort
+
+        for name, value in (("issuer", issuer), ("number", number), ("registration_code", registration_code)):
+            if value:
+                text, note, err = self._clean_text(value, name)
+                if err:
+                    return bad(err)
+                if note:
+                    notes.append(note)
+                if text:
+                    params[name] = text
+                    applied[name] = text
+
         if doc_type:
-            scope = doc_type.strip().lower()
+            scope = str(doc_type).strip().lower()
             if scope in ("main", "all"):
                 # legacy scope switch: main = consolidated documents only
                 params["type"] = scope
+                applied["type"] = scope
             else:
                 group = self._doc_type_id(doc_type)
                 if group is None:
-                    return {"error": f"Unknown doc_type '{doc_type}'",
-                            "available": sorted(self.DOC_TYPES)}
+                    return bad(f"Unknown doc_type '{doc_type}'", available=sorted(self.DOC_TYPES))
                 params["group"] = group
-        if number:
-            params["number"] = number
-        if registration_code:
-            params["registration_code"] = registration_code
-        if date_from:
-            params["signing_date_fr[date]"] = date_from
-        if date_to:
-            params["signing_date_to[date]"] = date_to
-        return params
+                applied["doc_type"] = doc_type
+
+        if status:
+            key = str(status).strip().lower()
+            canon = _STATUS_ALIASES.get(key) or _STATUS_ALIASES.get(key.replace(" ", "_"))
+            if not canon:
+                return bad(f"status must be one of {list(SEARCH_STATUSES)} (active = in force, expired = "
+                           f"repealed, toBeActivated = adopted but not yet in force), got {status!r}")
+            params["status"] = canon
+            applied["status"] = canon
+
+        if label:
+            wanted = self._norm_ws(label)
+            hit = [l for l in SEARCH_LABELS if l == wanted] or \
+                  [l for l in SEARCH_LABELS if wanted.lower() in l.lower()]
+            if len(hit) != 1:
+                return bad(f"label {label!r} matches {len(hit)} of matsne's subject classifiers - give the "
+                           f"exact text or a fragment that is unique", available=list(SEARCH_LABELS))
+            params["label"] = hit[0]
+            applied["label"] = hit[0]
+
+        pairs = (("signing_date", date_from, date_to, "date_from", "date_to"),
+                 ("publishing_date", published_from, published_to, "published_from", "published_to"))
+        for field_name, lo, hi, lo_name, hi_name in pairs:
+            parsed = {}
+            for tag, val, arg in (("fr", lo, lo_name), ("to", hi, hi_name)):
+                if val in ("", None):
+                    continue
+                norm, d, err = self._norm_search_date(val, arg)
+                if err:
+                    return bad(err)
+                params[f"{field_name}_{tag}[date]"] = norm
+                applied[arg] = norm
+                parsed[tag] = d
+            if len(parsed) == 2 and parsed["fr"] > parsed["to"]:
+                return bad(f"{lo_name} ({applied[lo_name]}) is after {hi_name} ({applied[hi_name]})")
+        return params, notes, applied, None
+
+    def _search_params(self, page: int = 0, query: str = "", limit: int = 20,
+                       sort: str = "", issuer: str = "", doc_type: str = "",
+                       number: str = "", registration_code: str = "",
+                       date_from: str = "", date_to: str = "", published_from: str = "",
+                       published_to: str = "", status: str = "", query_target: str = "title",
+                       label: str = "") -> dict:
+        """The /document/search query params (pure - no HTTP), or {"error": ...} for invalid input."""
+        params, _notes, _applied, err = self._build_search(
+            page=page, query=query, limit=limit, sort=sort, issuer=issuer, doc_type=doc_type,
+            number=number, registration_code=registration_code, date_from=date_from, date_to=date_to,
+            published_from=published_from, published_to=published_to, status=status,
+            query_target=query_target, label=label)
+        return err if err else params
+
+    # ── suggest ────────────────────────────────────────────────
+
+    def _suggest(self, text: str) -> dict:
+        """suggest() with the details: {"results", "count", "truncated", "query_used", "note"?} or {"error"}."""
+        q, note, err = self._clean_text(text, "text")
+        if err:
+            return {"error": err}
+        if not q:
+            return {"error": "text is empty" + (f" after cleaning ({note})" if note else "")}
+        raw = self._request(f"{self.BASE}/document/suggest", method="POST", data={"text": q})
+        data, jerr = self._json(raw, "suggest")
+        if jerr:
+            return jerr
+        if not isinstance(data, list):
+            return {"error": "suggest: unexpected response shape", "raw": str(data)[:200]}
+        results = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            row = dict(item)
+            doc_id = self._as_int(row.get("id"))
+            if doc_id is not None:
+                row["id"] = doc_id
+            if "title" in row:
+                row["title"] = self._norm_ws(row["title"])
+            results.append(row)
+        out = {"results": results, "count": len(results), "truncated": len(results) >= SUGGEST_CAP,
+               "query_used": q}
+        notes = [note] if note else []
+        if out["truncated"]:
+            notes.append(f"matsne returns at most {SUGGEST_CAP} rows and this reached the cap: more documents "
+                         f"may match - narrow the text, or use search() (paged, with a total)")
+        if notes:
+            out["note"] = "; ".join(notes)
+        return out
 
     def suggest(self, text: str) -> list[dict]:
         """
-        POST /document/suggest — autocomplete search.
+        POST /document/suggest - autocomplete search over document TITLES.
 
-        Returns list of matching documents with {id, state, title}.
-        Fast (~0.58s), returns up to 50 results.
-
-        Args:
-            text: Search query (Georgian text)
+        Fast (~0.6 s). Returns at most 50 rows (SUGGEST_CAP) - use suggest_search() to learn whether
+        the cap was hit.  `<` and `'` are removed from the text first (they trigger matsne's firewall).
 
         Returns:
-            [{"id": int, "state": "active"|"expired", "title": str}, ...]
+            [{"id": int, "state": "active"|"expired", "title": str (single line)}, ...]
+            or [{"error": str, ("blocked": True)}] on failure.
         """
-        url = f"{self.BASE}/document/suggest"
-        raw = self._request(url, method="POST", data={"text": text})
-        if raw.startswith("ERROR"):
-            return [{"error": raw}]
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return [{"error": "Invalid JSON", "raw": raw[:200]}]
+        res = self._suggest(text)
+        if "error" in res:
+            return [res]
+        return res["results"]
 
-    def search(self, page: int = 0, query: str = "",
-               limit: int = 20, sort: str = "",
-               issuer: str = "", doc_type: str = "",
-               number: str = "", registration_code: str = "",
-               date_from: str = "", date_to: str = "") -> dict:
+    def suggest_search(self, text: str) -> dict:
+        """suggest() with a truncation flag.
+
+        Returns {"results": [{id:int, state, title}], "count": int, "truncated": bool (count >= 50, the
+        server cap: more documents may match than were returned), "query_used": str (the text actually
+        sent: `<` and `'` are stripped), "note"?: str} or {"error": str, "blocked"?: True}.
         """
-        GET /ka/document/search — search with JSON response.
+        return self._suggest(text)
 
-        Uses is-ajax=1 parameter to get JSON instead of full HTML page.
+    # ── search ─────────────────────────────────────────────────
 
-        Args:
-            page: Page number (0-indexed; page=0 is the first page)
-            query: Full-text search query
-            limit: Results per page (5, 10, 20, 30, 50, 100)
-            sort: Sort order (e.g., 'publishDate_desc')
-            issuer: Document issuer/organ filter
-            doc_type: Document type filter — a label from DOC_TYPES (e.g.
-                'კანონი', 'დადგენილება') or its numeric group id. The legacy
-                scope values 'main' (consolidated only) and 'all' are also accepted.
-            number: Document number filter
-            registration_code: Registration code filter
-            date_from: Date from (DD/MM/YYYY format)
-            date_to: Date to (DD/MM/YYYY format)
+    @staticmethod
+    def _parse_pagination(html: str) -> dict:
+        """The site's pagination block -> {"has_more": bool, "total_pages": int|None}.
 
-        Returns:
-            {"documents": [...], "count": int, "raw_pagination": str}
+        has_more = the "next" link exists and is not disabled; total_pages = page number of the "last"
+        link (else the highest numbered link).  An empty block (single page or no results) ->
+        has_more False, total_pages None (the caller decides).
         """
-        params = self._search_params(
-            page=page, query=query, limit=limit, sort=sort, issuer=issuer,
-            doc_type=doc_type, number=number, registration_code=registration_code,
-            date_from=date_from, date_to=date_to,
-        )
-        if "error" in params:
-            return params
+        if not html or not html.strip():
+            return {"has_more": False, "total_pages": None}
+        nxt = re.search(r'<li class="copy next([^"]*)"', html)
+        has_more = bool(nxt) and "disabled" not in nxt.group(1)
+        total = None
+        last = re.search(r'<li class="copy last[^"]*">\s*<a href="[^"]*[?&]page=(\d+)', html)
+        if last:
+            total = int(last.group(1))
+        else:
+            nums = [int(n) for n in re.findall(r'data-pagenumber="(\d+)"', html)]
+            if nums:
+                total = max(nums)
+        return {"has_more": has_more, "total_pages": total}
 
-        url = f"{self.BASE}/{self.lang}/document/search?{urllib.parse.urlencode(params)}"
-        raw = self._request(url, accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            data = json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
-
-        # Parse documents_list HTML into structured data
-        docs = []
-        html = data.get("documents_list", "")
-
-        # Try panel-based structure (used with query search).
-        # The item class suffix is not stable — matsne switched "panel-success" to
-        # "panel-info" (2026-10), which made the old exact-class split return a silent
-        # zero. Match the item class only, never the colour suffix.
+    def _parse_results(self, html: str, lang: str) -> list:
+        """The `documents_list` HTML -> [doc dicts]; each has a private `_class` (panel class string)."""
+        docs: list = []
         if 'document-search-result-item' in html and '<div class="panel' in html:
-            panels = re.split(r'<div class="panel[^"]*document-search-result-item">', html)
-            for panel in panels[1:]:
-                doc = self._parse_panel(panel)
+            # The item class suffix is not stable ("panel-success" / "-info" / "-danger"): match the item
+            # class only, and keep the colour for the status.
+            parts = re.split(r'<div class="(panel[^"]*document-search-result-item)">', html)
+            for cls, body in zip(parts[1::2], parts[2::2]):
+                doc = self._parse_panel(body, cls, lang)
                 if doc:
                     docs.append(doc)
         else:
-            # Fallback: simple link-based structure
-            blocks = re.split(r'<p><a href="/ka/document/view/', html)
+            # Fallback: simple link-based structure (no status information)
+            blocks = re.split(r'<p><a href="/(?:ka|en)/document/view/', html)
             for block in blocks[1:]:
                 doc_id_m = re.match(r'([0-9]+)', block)
                 if not doc_id_m:
                     continue
                 doc_id = int(doc_id_m.group(1))
                 title_m = re.search(r'">([^<]+)</a>', block)
-                title = title_m.group(1).strip() if title_m else "N/A"
                 date_m = re.search(r'<small>(\d{2}/\d{2}/\d{4})', block)
-                date = date_m.group(1) if date_m else "N/A"
                 docs.append({
                     "id": doc_id,
-                    "title": title,
-                    "date": date,
-                    "url": f"{self.BASE}/ka/document/view/{doc_id}"
+                    "title": self._norm_ws(html_lib.unescape(title_m.group(1))) if title_m else "N/A",
+                    "date": date_m.group(1) if date_m else "N/A",
+                    "status": "unknown",
+                    "url": f"{self.BASE}/{lang}/document/view/{doc_id}",
+                    "_class": "",
                 })
+        return docs
 
-        return {
+    def _search_total(self, params: dict, lang: str) -> tuple:
+        """The exact result total ("სულ მოიძებნა: N") - only present in the non-ajax page. -> (int|None, note|None)."""
+        p = {k: v for k, v in params.items() if k != "is-ajax"}
+        p["page"] = 1
+        p["limit"] = 10
+        html = self._request(f"{self.BASE}/{lang}/document/search?{urllib.parse.urlencode(p)}")
+        err = self._html_error(html)
+        if err:
+            return None, f"total unavailable: {err}"
+        m = re.search(r'(?:სულ მოიძებნა|Search count)\s*:?\s*(\d+)', html)
+        if not m:
+            return None, "total unavailable: the result-count line was not found on the page"
+        return int(m.group(1)), None
+
+    def search(self, page: int = 0, query: str = "",
+               limit: int = 20, sort: str = "",
+               issuer: str = "", doc_type: str = "",
+               number: str = "", registration_code: str = "",
+               date_from: str = "", date_to: str = "",
+               published_from: str = "", published_to: str = "",
+               status: str = "", query_target: str = "title",
+               with_total: bool = False, label: str = "", lang: str = "") -> dict:
+        """
+        GET /{lang}/document/search?is-ajax=1 - search matsne legislation.
+
+        IMPORTANT: the default `query_target="title"` searches document TITLES ONLY. Use "text" to
+        search inside the document bodies, "all" for the site's extended search (broadest).
+        Without `status` the results mix active, expired and not-yet-in-force documents - read each
+        result's `status`.  Results are in signing-date order (newest first) unless `sort` is given,
+        so the document you want is often NOT first: use suggest()/resolve_law for a known code.
+
+        Args:
+            page: 0-based page number (page=0 is the first page); negative -> error
+            query: search text (<= 128 chars; `<` and `'` are removed - see `notes`)
+            limit: results per page, 1..200 (the site's menu offers 10/20/30/50/100); other -> error
+            sort: signingDate_desc|signingDate_asc|publishDate_desc|publishDate_asc|typeName_asc|
+                typeName_desc|issuerName_asc|issuerName_desc; anything else -> error
+            issuer: issuing body (substring)
+            doc_type: a label from DOC_TYPES (e.g. 'კანონი') or its numeric group id; the scope
+                switches 'main' (consolidated documents only) / 'all' are accepted too.  Omitted =
+                every document type
+            number / registration_code: document number / registration code filters
+            date_from, date_to: SIGNING (adoption) date range. Accepts DD/MM/YYYY, DD-MM-YYYY,
+                DD.MM.YYYY, YYYY-MM-DD; sent to the site as DD-MM-YYYY (the only format it honours -
+                any other is silently ignored by matsne, so junk dates are rejected here). A
+                from-date after the to-date is an error
+            published_from, published_to: PUBLICATION date range on matsne (same formats) - use it
+                for "what was published/changed on day X"; independent of the signing date
+            status: 'active' (in force) | 'expired' (repealed) | 'toBeActivated' (adopted, not yet
+                in force); empty = all
+            query_target: 'title' (default) | 'text' | 'all'
+            with_total: also fetch the exact result total (one extra request) -> `total`
+            label: subject classifier, one of SEARCH_LABELS (exact text or a unique fragment)
+            lang: 'ka' (default, the instance language) or 'en' (English translations)
+
+        Returns:
+            {"documents": [{id:int, title, date (SIGNING date DD/MM/YYYY), number, doc_type, organ,
+                            status: "active"|"expired"|"toBeActivated"|"unknown", url}],
+             "count": rows on this page, "page", "limit", "has_more": bool, "total_pages": int|None,
+             "applied_filters": {...every filter that was sent, normalised},
+             "notes"?: [...], "warnings"?: [...], "total"?: int|None (with_total)}
+            or {"error": str, ("blocked": True)}.
+            A page beyond the last returns no documents, has_more False and a note.
+        """
+        lang = lang or self.lang
+        if lang not in _LANGS:
+            return {"error": f"lang must be one of {list(_LANGS)}, got {lang!r}"}
+        params, notes, applied, err = self._build_search(
+            page=page, query=query, limit=limit, sort=sort, issuer=issuer, doc_type=doc_type,
+            number=number, registration_code=registration_code, date_from=date_from, date_to=date_to,
+            published_from=published_from, published_to=published_to, status=status,
+            query_target=query_target, label=label)
+        if err:
+            return err
+        pg = params["page"] - 1
+
+        url = f"{self.BASE}/{lang}/document/search?{urllib.parse.urlencode(params)}"
+        data, jerr = self._json(self._request(url, accept_json=True), "search")
+        if jerr:
+            return jerr
+        if not isinstance(data, dict) or "documents_list" not in data:
+            return {"error": "search: unexpected response shape (no documents_list)", "raw": str(data)[:200]}
+        html = data.get("documents_list") or ""
+        docs = self._parse_results(html, lang)
+        if not docs and "/document/view/" in html:
+            return {"error": "search: the result list contains documents but none could be parsed "
+                             "(matsne changed its result markup)", "raw": html[:200]}
+
+        warnings: list = []
+        want = params.get("status")
+        mismatch = 0
+        for doc in docs:
+            cls = doc.pop("_class", "")
+            if doc["status"] == "unknown" and cls and "status_class" not in doc:
+                doc["status_class"] = cls
+            if want and doc["status"] != want:
+                # the server applied the status filter, so the filter is authoritative
+                mismatch += 1
+                doc["status"] = want
+                doc.pop("status_class", None)
+        if mismatch:
+            warnings.append(f"{mismatch} result(s) had a panel colour that disagrees with the status filter "
+                            f"'{want}': status was taken from the filter (the site's panel-colour mapping may "
+                            f"have changed)")
+        if any(d["status"] == "unknown" for d in docs):
+            warnings.append("some results have status 'unknown' (unrecognised panel class, see status_class): "
+                            "check them with check_status() before relying on them")
+
+        raw_pag = data.get("pagination") or ""
+        pag = self._parse_pagination(raw_pag)
+        total_pages = pag["total_pages"]
+        if not raw_pag.strip() and docs and pg == 0:
+            total_pages = 1  # no pagination block = everything fits on one page
+        if not docs:
+            if pg > 0:
+                notes.append(f"no results on page {pg}: it is beyond the last page, or there are no matches")
+            else:
+                notes.append("no documents matched")
+                total_pages = 0
+
+        out = {
             "documents": docs,
             "count": len(docs),
-            "raw_pagination": data.get("pagination", "")
+            "page": pg,
+            "limit": params["limit"],
+            "has_more": pag["has_more"],
+            "total_pages": total_pages,
+            "applied_filters": applied,
         }
+        if with_total:
+            out["total"], tnote = self._search_total(params, lang)
+            if tnote:
+                notes.append(tnote)
+        if notes:
+            out["notes"] = notes
+        if warnings:
+            out["warnings"] = warnings
+        return out
 
-    def _parse_panel(self, panel_html: str) -> Optional[dict]:
-        """Parse a single panel block from search results."""
-        # Document link and title
-        link_m = re.search(r'href="/ka/document/view/(\d+)"[^>]*>(.*?)</a>', panel_html, re.DOTALL)
+    def _parse_panel(self, panel_html: str, panel_class: str = "", lang: str = "") -> Optional[dict]:
+        """Parse a single panel block from search results (panel_class = the item's class attribute)."""
+        lang = lang or self.lang
+        link_m = re.search(r'href="/(?:ka|en)/document/view/(\d+)"[^>]*>(.*?)</a>', panel_html, re.DOTALL)
         if not link_m:
             return None
         doc_id = int(link_m.group(1))
-        title = re.sub(r'<[^>]+>', '', link_m.group(2)).strip()
+        title = self._norm_ws(html_lib.unescape(re.sub(r'<[^>]+>', '', link_m.group(2))))
 
-        # Date
-        date_m = re.search(r'<small>(\d{2}/\d{2}/\d{4})', panel_html)
-        date = date_m.group(1) if date_m else ""
+        # "active" list items: the document number and the signing date
+        actives = [self._norm_ws(html_lib.unescape(a)) for a in
+                   re.findall(r'<li class="active">\s*<small>([^<]*)</small>', panel_html)]
+        date = next((a for a in actives if re.fullmatch(r'\d{2}/\d{2}/\d{4}', a)), "")
+        if not date:
+            date_m = re.search(r'<small>(\d{2}/\d{2}/\d{4})', panel_html)
+            date = date_m.group(1) if date_m else ""
+        number = next((a for a in actives if a and a != date), "")
 
-        # Document type
         type_m = re.search(r'<li>\s*<small>([^<●]+)</small>', panel_html)
-        doc_type = type_m.group(1).strip() if type_m else ""
-
-        # Organ
+        doc_type = self._norm_ws(html_lib.unescape(type_m.group(1))) if type_m else ""
         organ_m = re.search(r'<small>●</small>\s*</li>\s*<li>\s*<small>([^<]+)</small>', panel_html)
-        organ = organ_m.group(1).strip() if organ_m else ""
+        organ = self._norm_ws(html_lib.unescape(organ_m.group(1))) if organ_m else ""
 
-        return {
+        status = "unknown"
+        token = re.search(r'\bpanel-([a-z]+)\b', panel_class or "")
+        if token and token.group(1) in _PANEL_STATUS:
+            status = _PANEL_STATUS[token.group(1)]
+        doc = {
             "id": doc_id,
             "title": title,
             "date": date,
+            "number": number,
             "doc_type": doc_type,
             "organ": organ,
-            "url": f"{self.BASE}/ka/document/view/{doc_id}"
+            "status": status,
+            "url": f"{self.BASE}/{lang}/document/view/{doc_id}",
+            "_class": panel_class,
         }
+        if status == "unknown" and panel_class:
+            doc["status_class"] = panel_class  # never guess: report the raw class
+        return doc
 
     def search_quick(self) -> list[str]:
         """
-        Quick check: what dates are on the first search page?
-        Returns list of unique dates (DD/MM/YYYY format), newest first.
+        Quick check: which SIGNING dates are on the first search page (unfiltered, newest first)?
+        Returns the unique dates (DD/MM/YYYY), newest first.  NOTE: these are signing/adoption
+        dates, NOT publication dates - use published_on()/has_today() for "published today".
+        Raises RuntimeError if the page cannot be fetched (never returns [] for a failure).
         """
         url = f"{self.BASE}/{self.lang}/document/search?page=0"
         html = self._request(url)
-        if html.startswith("ERROR"):
-            return []
+        err = self._html_error(html)
+        if err:
+            raise RuntimeError(f"search_quick failed: {err}")
         dates = re.findall(r'<small>(\d{2}/\d{2}/\d{4})', html)
-        return sorted(set(dates), reverse=True)
+        return sorted(set(dates), key=lambda s: (s[6:10], s[3:5], s[:2]), reverse=True)
 
-    def get_tree(self, doc_id: int, part_id: int = 0) -> dict:
+    # ── publication feed ───────────────────────────────────────
+
+    def published_on(self, date_from: str, date_to: str = "") -> dict:
         """
-        GET /ka/document/tree/{id}/{part} — document structure tree.
+        Every document PUBLISHED on matsne between two dates (inclusive) - the "what is new" feed.
 
-        Returns hierarchical structure with Title, Anchor, DocumentPart.
-        Complex documents (codes) return deep nested trees.
+        Uses the site's publication-date filter (not the signing date, which can be much earlier:
+        a document signed on the 13th may be published on the 18th) and pages through ALL pages
+        (limit 100) until the last. Dates: DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY or YYYY-MM-DD;
+        date_to defaults to date_from.  At most 2000 documents are collected (`complete` False then).
+
+        Returns {"date_from", "date_to" (DD/MM/YYYY), "count", "documents": [search() rows, status incl.],
+                 "complete": bool, "note"?} or {"error", "documents": partial, "complete": False}.
+        """
+        norm, d_lo, err = self._norm_search_date(date_from, "date_from")
+        if err:
+            return {"error": err}
+        norm_to, d_hi, err = self._norm_search_date(date_to or date_from, "date_to")
+        if err:
+            return {"error": err}
+        if d_lo > d_hi:
+            return {"error": f"date_from ({norm}) is after date_to ({norm_to})"}
+        docs: list = []
+        seen: set = set()
+        page = 0
+        complete = True
+        note = ""
+        while True:
+            r = self.search(page=page, limit=100, published_from=norm, published_to=norm_to,
+                            sort="publishDate_desc")
+            if "error" in r:
+                out = {"error": r["error"], "documents": docs, "complete": False}
+                if r.get("blocked"):
+                    out["blocked"] = True
+                return out
+            for doc in r["documents"]:
+                if doc["id"] not in seen:
+                    seen.add(doc["id"])
+                    docs.append(doc)
+            if not r["documents"] or not r["has_more"]:
+                break
+            if len(docs) >= PUBLISHED_ON_CAP:
+                complete = False
+                note = (f"stopped at {PUBLISHED_ON_CAP} documents: the range holds more - narrow the "
+                        f"dates and call again")
+                break
+            page += 1
+        out = {"date_from": d_lo.strftime("%d/%m/%Y"), "date_to": d_hi.strftime("%d/%m/%Y"),
+               "count": len(docs), "documents": docs, "complete": complete}
+        if note:
+            out["note"] = note
+        return out
+
+    def has_today(self) -> bool:
+        """True if matsne published at least one document TODAY (publication date, Georgia time UTC+4).
+
+        Raises RuntimeError if matsne cannot be queried (never answers False for a failure)."""
+        today = self._georgia_today()
+        r = self.search(limit=1, published_from=today, published_to=today)
+        if "error" in r:
+            raise RuntimeError(f"has_today failed: {r['error']}")
+        return bool(r["documents"])
+
+    def today_documents(self) -> list[dict]:
+        """All documents published on matsne TODAY (Georgia date, UTC+4), every page.
+
+        Returns [search() rows] ([] = nothing published yet today) or [{"error": ...}] on failure."""
+        today = self._georgia_today()
+        r = self.published_on(today, today)
+        if "error" in r:
+            return [{"error": r["error"]}]
+        return r["documents"]
+
+    # ── tree / back references / comments / linked ─────────────
+
+    def _remember_publication(self, doc_id: int, html: str) -> Optional[int]:
+        """Read the CURRENT publication number from a view page (its JS names the tree URL) and cache it."""
+        m = re.search(_PUB_TREE_RE.format(doc_id=int(doc_id)), html or "")
+        if not m:
+            return None
+        pub = int(m.group(1))
+        self._pub_cache[int(doc_id)] = (time.time(), pub)
+        return pub
+
+    def _current_publication(self, doc_id: int) -> tuple:
+        """-> (publication, None) or (None, error string). Cached for 10 minutes."""
+        hit = self._pub_cache.get(int(doc_id))
+        if hit and time.time() - hit[0] < 600:
+            return hit[1], None
+        html = self.get_document_html(doc_id)
+        err = self._html_error(html)
+        if err:
+            return None, err
+        pub = self._remember_publication(doc_id, html)
+        if pub is None:
+            return None, "the view page does not name the current publication (no tree URL in its script)"
+        return pub, None
+
+    def get_tree(self, doc_id: int, part_id: Optional[int] = None,
+                 publication: Optional[int] = None) -> dict:
+        """
+        GET /ka/document/tree/{id}/{publication} - the document structure tree (articles + anchors).
+
+        The second URL segment is the PUBLICATION number (consolidated version), not a part id.
+        Default (publication=None) = the CURRENT publication, discovered from the document's view page.
+        publication=0 is the original text (does not exist for every document: matsne answers
+        "Access Denied"). `part_id` is a deprecated alias for `publication` (None or 0 = current).
+        Documents of every size now work (the Criminal Code 16426, Constitution 30346, Administrative
+        Offences Code 28216 failed before because publication 0 does not exist for them).
+
+        Returns {"publication": int, "Title": str, "Anchor": str, "DocumentPart": {...}|[...]}
+        or {"error": str, ("blocked": True)}.  `DocumentPart` can be an object OR an array.
+        """
+        pub = publication
+        if pub is None and part_id not in (None, 0, "0", ""):
+            pub = part_id
+        if pub is not None:
+            ipub = self._as_int(pub)
+            if ipub is None or ipub < 0:
+                return {"error": f"get_tree: publication must be a non-negative integer, got {pub!r}"}
+            pub = ipub
+        else:
+            pub, err = self._current_publication(doc_id)
+            if err:
+                out = {"error": f"get_tree: could not determine the current publication ({err}); "
+                                f"pass publication=N explicitly (see list_versions)"}
+                if "Access Denied" in err:
+                    out["blocked"] = True
+                return out
+        url = f"{self.BASE}/ka/document/tree/{doc_id}/{pub}"
+        data, jerr = self._json(self._request(url, accept_json=True), f"get_tree({doc_id}, publication={pub})")
+        if jerr:
+            return jerr
+        if not isinstance(data, dict):
+            return {"error": f"get_tree({doc_id}): unexpected response shape", "raw": str(data)[:200]}
+        return {"publication": pub, **data}
+
+    @staticmethod
+    def _part_param(part_id, zero: str, default: str, zero_aliases=()) -> tuple:
+        """Normalise a part selector -> (value for ?part_id=, None) or (None, error).
+
+        None / "" -> default; 0 / "0" -> `zero`; "DOCUMENT" (any case); N or "N" -> "part_N";
+        "part_N" as is.  `zero_aliases` are extra words meaning 0."""
+        if part_id is None or (isinstance(part_id, str) and not part_id.strip()):
+            return default, None
+        n = None
+        if isinstance(part_id, str):
+            s = part_id.strip()
+            if s.lower() == "document":
+                return "DOCUMENT", None
+            if s.lower() in zero_aliases:
+                return zero, None
+            if re.fullmatch(r'part_\d+', s, re.I):
+                return "part_" + s.split("_", 1)[1], None
+            n = MatsneAPI._as_int(s)
+        else:
+            n = MatsneAPI._as_int(part_id)
+        if n is None or n < 0:
+            return None, f"part_id must be an int, 'DOCUMENT' or 'part_N', got {part_id!r}"
+        return (zero, None) if n == 0 else (f"part_{n}", None)
+
+    def get_back_references(self, doc_id: int, part_id=0) -> list:
+        """
+        GET /ka/document/backReferences/{id}?part_id=X - documents that cite this document.
+
+        part_id: 0 (default) = documents citing ANY part (distinct documents, a superset of every
+        per-part list); "DOCUMENT" = documents citing the act as a whole; N or "part_N" = citing
+        one part (the part numbers are the tree/page anchors `part_N`).
+
+        Returns [{"id": int, "title": str, "group", "groupOriginal", "isExplanation", "links": [...]}]
+        ([] = nobody cites it, or the id does not exist - matsne does not distinguish) or
+        [{"error": str, ("blocked": True)}] on failure.
+        """
+        pid, perr = self._part_param(part_id, zero="0", default="0")
+        if perr:
+            return [{"error": f"get_back_references: {perr}"}]
+        url = f"{self.BASE}/ka/document/backReferences/{doc_id}?part_id={pid}"
+        data, jerr = self._json(self._request(url, accept_json=True), f"get_back_references({doc_id}, {pid})")
+        if jerr:
+            return [jerr]
+        if not isinstance(data, list):
+            return [{"error": f"get_back_references({doc_id}): unexpected response shape", "raw": str(data)[:200]}]
+        out = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            row = dict(item)
+            rid = self._as_int(row.get("id"))
+            if rid is not None:
+                row["id"] = rid
+            for key in ("title", "group", "groupOriginal"):
+                if key in row:
+                    row[key] = self._norm_ws(row[key])
+            out.append(row)
+        return out
+
+    def get_comments(self, doc_id: int, part_id="DOCUMENT") -> list:
+        """
+        GET /ka/document/comment/{id}/read?part_id=X - user comments on a document.
+
+        part_id: "DOCUMENT" (default) = comments on the act as a whole; N or "part_N" = comments on
+        one part; 0 or "index" = NOT comments but the per-part INDEX (which parts have comments:
+        partId, partTitle, count, rating, lastUpdateDate, timestamp, url).
+
+        Every comment is an UNMODERATED visitor opinion, never an official interpretation
+        (`authoritative: False`).  Commenter e-mail, login and uid are NOT returned (privacy); only the
+        display name (`author.fullName`) and stated interest.  `rating_votes` = number of votes.
+
+        Returns [{"cid", "text", "html", "anchor", "created", "formattedCreate", "changed",
+                  "formattedChange", "author": {"fullName", "interest"}, "rating_votes", "authoritative": False,
+                  "kind": str}] or [{"error": str, ("blocked": True)}].
+        """
+        pid, perr = self._part_param(part_id, zero="0", default="DOCUMENT", zero_aliases=("index",))
+        if perr:
+            return [{"error": f"get_comments: {perr}"}]
+        url = f"{self.BASE}/ka/document/comment/{doc_id}/read?part_id={pid}"
+        data, jerr = self._json(self._request(url, accept_json=True), f"get_comments({doc_id}, {pid})")
+        if jerr:
+            return [jerr]
+        if not isinstance(data, list):
+            return [{"error": f"get_comments({doc_id}): unexpected response shape", "raw": str(data)[:200]}]
+        out = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            if pid == "0":  # index mode: not comments
+                row = dict(item)
+                if isinstance(row.get("url"), str):
+                    row["url"] = re.sub(r'/read(?=part_id=)', '/read?', row["url"])
+                out.append(row)
+                continue
+            author = item.get("author") if isinstance(item.get("author"), dict) else {}
+            votes = item.get("rating")
+            row = {k: v for k, v in item.items() if k not in ("author", "rating")}
+            row["author"] = {"fullName": self._norm_ws(author.get("fullName", "")),
+                             "interest": self._norm_ws(author.get("interest", ""))}
+            # matsne's `rating` is the list of the voters' user ids: only the count is passed on
+            row["rating_votes"] = len([v for v in str(votes).split(",") if v.strip()]) if votes else 0
+            row["authoritative"] = False
+            row["kind"] = _COMMENT_NOTE
+            out.append(row)
+        return out
+
+    def get_linked(self, doc_id: int, anchor: str = "document",
+                   as_text: bool = False, max_chars: int = 0) -> dict:
+        """
+        GET /ka/document/linked/{id}/{anchor} - inline HTML fragment of the CURRENT text.
+
+        CAUTION: matsne's linked numbering matches neither the tree nor the live page anchors. The
+        default anchor ("document") and some part anchors return the WHOLE document (1-2 MB for a
+        code); other anchors return "" or a different part than expected. For a specific article use
+        get_article()/get_articles().
 
         Args:
-            doc_id: Document ID
-            part_id: Part ID (usually 0)
+            anchor: "document" (whole current text), "DOCUMENT:1;HEADER:1;" or "part_N"
+            as_text: return plain text (`text`) instead of the raw HTML (`html`)
+            max_chars: 0 = no limit; N > 0 = return at most N characters (`truncated`, `total_chars`)
 
-        Returns:
-            {"Title": str, "Anchor": str, "DocumentPart": {...}|[...]}
+        Returns {"html" | "text": str, "total_chars": int, "truncated": bool, "warning"?: str}
+        or {"error": str, ("blocked": True)}.
         """
-        url = f"{self.BASE}/ka/document/tree/{doc_id}/{part_id}"
-        raw = self._request(url, accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
-
-    def get_back_references(self, doc_id: int, part_id: int = 0) -> list:
-        """
-        GET /ka/document/backReferences/{id}?part_id=X
-
-        Returns documents that reference this document.
-        """
-        url = f"{self.BASE}/ka/document/backReferences/{doc_id}?part_id={part_id}"
-        raw = self._request(url, accept_json=True)
-        if raw.startswith("ERROR"):
-            return []
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return []
-
-    def get_comments(self, doc_id: int, part_id: int = 0) -> list:
-        """
-        GET /ka/document/comment/{id}/read?part_id=X
-
-        Returns comments on a document. Each comment has:
-        {cid, text, html, anchor, rating, author: {name, fullName, uid},
-         created, formattedCreate, changed, formattedChange}
-        """
-        url = f"{self.BASE}/ka/document/comment/{doc_id}/read?part_id={part_id}"
-        raw = self._request(url, accept_json=True)
-        if raw.startswith("ERROR"):
-            return []
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return []
-
-    def get_linked(self, doc_id: int, anchor: str = "document") -> dict:
-        """
-        GET /ka/document/linked/{id}/{anchor} — inline HTML fragment.
-
-        Returns HTML content for a specific document part.
-        Used for inline viewing of linked documents.
-
-        Args:
-            doc_id: Document ID
-            anchor: Document anchor (e.g., "DOCUMENT:1;HEADER:1;")
-
-        Returns:
-            {"html": str}
-        """
-        url = f"{self.BASE}/ka/document/linked/{doc_id}/{anchor}"
-        raw = self._request(url, accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
+        mc = self._as_int(max_chars)
+        if mc is None or mc < 0:
+            return {"error": f"max_chars must be an integer >= 0, got {max_chars!r}"}
+        anchor_s = str(anchor)
+        url = f"{self.BASE}/ka/document/linked/{doc_id}/{urllib.parse.quote(anchor_s, safe=':;_-')}"
+        data, jerr = self._json(self._request(url, accept_json=True), f"get_linked({doc_id}, {anchor_s!r})")
+        if jerr:
+            if "empty response" in jerr["error"]:
+                jerr["error"] += (" - matsne answers an anchor it does not know with an empty body; its linked "
+                                  "numbering does not always match the tree/page anchors: use get_article")
+            return jerr
+        if not isinstance(data, dict) or data.get("html") not in (None, False) and not isinstance(data.get("html"), str):
+            return {"error": f"get_linked({doc_id}): unexpected response shape", "raw": str(data)[:200]}
+        html = data.get("html") or ""  # matsne sends {"html": false} for some anchors
+        content = self._fragment_to_text(html) if as_text else html
+        total = len(content)
+        out: dict = {("text" if as_text else "html"): content[:mc] if mc and total > mc else content,
+                     "total_chars": total, "truncated": bool(mc and total > mc)}
+        whole_by_design = anchor_s.lower().startswith("document")
+        if not html.strip():
+            out["warning"] = ("empty result: matsne's linked numbering does not match the live page or "
+                              "tree anchors, so this anchor returned nothing - use get_article / get_articles")
+        elif whole_by_design or len(html) > 300_000:
+            out["warning"] = (("this anchor selects the WHOLE current document" if whole_by_design else
+                               "this result is very large: matsne returned (almost) the whole document for "
+                               "this anchor") +
+                              f" ({len(html)} characters of HTML) - for one article use get_article / get_articles")
+        return out
 
     def get_annotations(self, uri: str) -> dict:
         """
@@ -462,12 +1124,7 @@ class MatsneAPI:
         """
         url = f"{self.BASE}/annotation/api/search?uri={urllib.parse.quote(uri)}"
         raw = self._request(url, accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
+        return self._json_or_error(raw, "get_annotations")
 
     # ── Authenticated Endpoints (require login) ────────────────
 
@@ -489,12 +1146,7 @@ class MatsneAPI:
         if title:
             data["title"] = title
         raw = self._request(url, method="POST", data=data, accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
+        return self._json_or_error(raw, "add_comment")
 
     def update_comment(self, comment_id: int, text: str) -> dict:
         """
@@ -502,12 +1154,7 @@ class MatsneAPI:
         """
         url = f"{self.BASE}/ka/document/comment/{comment_id}/update"
         raw = self._request(url, method="POST", data={"text": text}, accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
+        return self._json_or_error(raw, "update_comment")
 
     def remove_comment(self, comment_id: int) -> dict:
         """
@@ -515,12 +1162,7 @@ class MatsneAPI:
         """
         url = f"{self.BASE}/ka/document/comment/{comment_id}/remove"
         raw = self._request(url, accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
+        return self._json_or_error(raw, "remove_comment")
 
     def add_favorite(self, doc_id: int) -> dict:
         """
@@ -530,12 +1172,7 @@ class MatsneAPI:
         raw = self._request(url, method="POST",
                            data={"documentId": doc_id, "method": "add"},
                            accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
+        return self._json_or_error(raw, "add_favorite")
 
     def remove_favorite(self, doc_id: int) -> dict:
         """
@@ -545,12 +1182,7 @@ class MatsneAPI:
         raw = self._request(url, method="POST",
                            data={"documentId": doc_id, "method": "remove"},
                            accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
+        return self._json_or_error(raw, "remove_favorite")
 
     def get_favorites_list(self) -> dict:
         """
@@ -558,12 +1190,7 @@ class MatsneAPI:
         """
         url = f"{self.BASE}/favorites?method=getFavoritesList"
         raw = self._request(url, accept_json=True)
-        if raw.startswith("ERROR"):
-            return {"error": raw}
-        try:
-            return json.loads(raw)
-        except json.JSONDecodeError:
-            return {"error": "Invalid JSON", "raw": raw[:200]}
+        return self._json_or_error(raw, "get_favorites_list")
 
     # ── Voice Server ───────────────────────────────────────────
 
@@ -600,7 +1227,37 @@ class MatsneAPI:
         url = f"{self.BASE}/{lang or self.lang}/document/view/{doc_id}"
         if publication is not None:
             url += f"?publication={publication}"
-        return self._request(url)
+        html = self._request(url)
+        if publication is None and not html.startswith("ERROR"):
+            self._remember_publication(doc_id, html)  # the page's script names the current publication
+        return html
+
+    @staticmethod
+    def _georgia_today() -> date:
+        """Today's date in Georgia (UTC+4, no DST) — independent of the machine's time zone and
+        of zoneinfo/tzdata (which Windows may lack)."""
+        return datetime.now(timezone(timedelta(hours=4))).date()
+
+    @classmethod
+    def _expiry_status(cls, expiry_date: str, today: Optional[date] = None) -> dict:
+        """Status from matsne's "ძალის დაკარგვის თარიღი" (expiry_date, DD/MM/YYYY; empty = no expiry).
+
+        An act whose expiry date is still in the FUTURE is in force today:
+          ""              → {"status": "active", "in_force": True}
+          future date     → {"status": "active_until", "in_force": True, "expires_on": "YYYY-MM-DD"}
+          today or past   → {"status": "expired", "in_force": False, "expires_on": "YYYY-MM-DD"}
+          unparseable     → {"status": "unknown", "in_force": None}  (never guessed)
+        """
+        if not (expiry_date or "").strip():
+            return {"status": "active", "in_force": True}
+        parsed = cls._parse_date(expiry_date)
+        if not parsed:
+            return {"status": "unknown", "in_force": None}
+        today = today or cls._georgia_today()
+        iso = parsed.date().isoformat()
+        if parsed.date() > today:
+            return {"status": "active_until", "in_force": True, "expires_on": iso}
+        return {"status": "expired", "in_force": False, "expires_on": iso}
 
     def parse_document_meta(self, html: str, doc_id: int) -> DocumentMeta:
         """Parse document metadata from HTML table."""
@@ -609,7 +1266,12 @@ class MatsneAPI:
         # Title from <title> tag
         m = re.search(r'<title>([^<|]+)', html)
         if m:
-            meta.title = m.group(1).strip().strip('"').strip('\u201e').strip('\u201c')
+            # keep the document's own quotation marks (\u201e\u2026\u201c in "\u201eX\u201c \u10e1\u10d0\u10e5\u10d0\u10e0\u10d7\u10d5\u10d4\u10da\u10dd\u10e1 \u10d9\u10d0\u10dc\u10dd\u10dc\u10e8\u10d8 ..."):
+            # only a pair of ASCII quotes wrapping the whole title is removed
+            title = html_lib.unescape(m.group(1)).strip()
+            if len(title) > 1 and title[0] == '"' and title[-1] == '"':
+                title = title[1:-1].strip()
+            meta.title = title
 
         # Find metadata table
         tables = re.findall(r'<table[^>]*>(.*?)</table>', html, re.DOTALL)
@@ -638,7 +1300,7 @@ class MatsneAPI:
                 elif "რეგისტრაციო" in label:
                     meta.registration_code = value
             break
-        meta.status = "expired" if meta.expiry_date else "active"
+        meta.status = self._expiry_status(meta.expiry_date)["status"]
 
         # Main document text
         main = re.search(r'id="maindoc"[^>]*>(.*?)$', html, re.DOTALL)
@@ -685,22 +1347,65 @@ class MatsneAPI:
                 texts.extend(lines)
         return '\n'.join(texts)
 
-    def get_document(self, doc_id: int, publication: Optional[int] = None) -> dict:
+    @staticmethod
+    def _slice_text(text: str, offset: int, max_chars: int) -> dict:
+        """Page through a long text: [offset, offset+max_chars) cut at whitespace, never mid-word.
+
+        Returns text, text_offset (actual start — moved back to the start of the word if
+        `offset` fell inside one), text_total_chars, text_truncated, next_offset (None at end).
+        Caller has validated offset/max_chars (>= 0) and offset < len(text) (or text empty).
         """
-        Get full document: metadata + text + tree + back-references + comments.
+        total = len(text)
+        start = offset
+        while 0 < start < total and not text[start - 1].isspace() and not text[start].isspace():
+            start -= 1
+        end = total
+        if max_chars and start + max_chars < total:
+            end = start + max_chars
+            if not text[end].isspace() and not text[end - 1].isspace():
+                cut = max(text.rfind(' ', start, end), text.rfind('\n', start, end))
+                if cut > start:
+                    end = cut
+            nxt = end
+            while nxt < total and text[nxt].isspace():
+                nxt += 1
+            return {"text": text[start:end].rstrip(), "text_offset": start,
+                    "text_total_chars": total, "text_truncated": True, "next_offset": nxt}
+        return {"text": text[start:end], "text_offset": start, "text_total_chars": total,
+                "text_truncated": False, "next_offset": None}
+
+    def get_document(self, doc_id: int, publication: Optional[int] = None,
+                     include_tree: bool = True, include_comments: bool = True,
+                     include_back_references: bool = True, max_chars: int = 0,
+                     offset: int = 0, include_amendments: bool = False) -> dict:
+        """
+        Get a document: metadata + text (+ tree, back-references, comments, amendments).
 
         publication: consolidated version index (see list_versions); None = current.
-        The tree / linked-text fallback always reflects the CURRENT version.
+        The tree / back-references / comments / linked-text fallback always reflect the CURRENT
+        version.  `comments` = visitor comments on the act as a whole (unmoderated opinions, no
+        e-mail/uid); `back_references` = every document citing the act or any of its parts.
 
-        Uses multiple endpoints:
-        1. HTML page (may be blocked) → metadata + text
-        2. get_text_via_linked() → reliable text via API (fallback)
-        3. Tree endpoint → document structure
-        4. Back-references → citing documents
-        5. Comments → user comments
+        Args:
+            include_tree / include_comments / include_back_references: skip the (large) extras;
+                a skipped extra is returned empty and its request is not made
+            max_chars: 0 = whole text; N > 0 = return at most N characters starting at `offset`,
+                cut at a whitespace boundary (never mid-word)
+            offset: start of the returned window in the full text (>= 0; an offset beyond the
+                end is an error stating the total length).  Page with the returned next_offset.
+            include_amendments: also return the structured amendment list (`amendments`)
+                from the view page; the text itself never contains the amendment-history list
 
-        Returns dict with all available data.
+        Uses: view page (metadata + text); the linked API as text fallback when the page is
+        blocked; tree endpoint; back-references; comments.
+
+        Returns dict with meta, text, text_offset, text_total_chars, text_truncated,
+        next_offset, tree, back_references, comments, errors (every failed sub-request is
+        recorded there).
         """
+        for name, val in (("max_chars", max_chars), ("offset", offset)):
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                return {"id": doc_id, "error": f"{name} must be an integer >= 0"}
         url = f"{self.BASE}/ka/document/view/{doc_id}"
         if publication is not None:
             url += f"?publication={publication}"
@@ -717,19 +1422,26 @@ class MatsneAPI:
             "errors": []
         }
 
-        # 1. Get tree structure — needed early for text fallback
-        tree = self.get_tree(doc_id)
-        if "error" not in tree:
+        # 1. text — view page first (it also names the CURRENT publication the tree needs),
+        #    linked API as the fallback
+        html = self.get_document_html(doc_id, publication)
+        full_text = ""
+        amendments = None
+        err = self._html_error(html)
+        if not err and publication is None:
+            self._remember_publication(doc_id, html)
+
+        # 2. tree structure of the CURRENT publication (also the anchor list for the linked-text fallback)
+        tree = {}
+        if include_tree:
+            tree = self._fetch_tree(doc_id, result["errors"])
             result["tree"] = tree
 
-        # 2. Get text — try HTML first, fall back to linked fragments
-        html = self.get_document_html(doc_id, publication)
-        if html.startswith("ERROR"):
-            result["errors"].append(f"HTML fetch failed: {html}")
-        elif "Access Denied" in html:
-            result["errors"].append("HTML fetch blocked (Access Denied)")
+        if err:
+            result["errors"].append(f"HTML fetch failed: {err}")
         else:
             meta = self.parse_document_meta(html, doc_id)
+            exp = self._expiry_status(meta.expiry_date)
             result["meta"] = {
                 "title": meta.title,
                 "number": meta.number,
@@ -739,60 +1451,101 @@ class MatsneAPI:
                 "doc_type": meta.doc_type,
                 "registration_code": meta.registration_code,
                 "status": meta.status,
+                "in_force": exp["in_force"],
                 "expiry_date": meta.expiry_date,
             }
+            if exp.get("expires_on"):
+                result["meta"]["expires_on"] = exp["expires_on"]
             # Full body text, not parse_document_meta()'s 500-line preview:
             # a code like the Civil Code is ~6,500 lines and was silently cut.
-            result["text"] = self._maindoc_text(html)
+            full_text = self._maindoc_text(html)
+            if include_amendments:
+                amendments = self._parse_amendments(html)
 
-        # If HTML text is empty/missing, use tree-based fallback (current version only)
-        if result["tree"] and not result["text"] and publication is None:
-            result["text"] = self.get_text_via_linked(doc_id, result["tree"])
-            if result["text"]:
-                result["meta"]["title"] = result["tree"].get("Title", "")
+        if not full_text and publication is None:
+            if err:
+                # linked/{id}/document needs no tree; the anchors are only a secondary fallback
+                if not include_tree:
+                    tree = self._fetch_tree(doc_id, [])
+                full_text = self.get_text_via_linked(doc_id, tree)
+                if full_text:
+                    result["errors"].append(
+                        "text taken from the linked API (current version): title, number, status and "
+                        "expiry date are NOT available in this fallback")
+        if include_amendments:
+            if amendments is None:
+                result["errors"].append("amendments unavailable: the view page could not be fetched")
+                amendments = []
+            result["amendments"] = amendments
 
-        # 3. Get back-references
-        refs = self.get_back_references(doc_id)
-        result["back_references"] = refs
+        # 3. back-references
+        if include_back_references:
+            refs = self.get_back_references(doc_id)
+            if refs and isinstance(refs[0], dict) and "error" in refs[0]:
+                result["errors"].append(f"back_references: {refs[0]['error']}")
+                refs = []
+            result["back_references"] = refs
+        # 4. comments (real comments on the whole act, `part_id="DOCUMENT"`; unmoderated opinions)
+        if include_comments:
+            comments = self.get_comments(doc_id)
+            if comments and isinstance(comments[0], dict) and "error" in comments[0]:
+                result["errors"].append(f"comments: {comments[0]['error']}")
+                comments = []
+            result["comments"] = comments
 
-        # 4. Get comments
-        comments = self.get_comments(doc_id)
-        result["comments"] = comments
-
+        # 5. text window
+        total = len(full_text)
+        if offset and offset >= total:
+            result["error"] = f"offset {offset} is beyond the end of the text (total {total} characters)"
+            result.update(text_offset=offset, text_total_chars=total, text_truncated=False,
+                          next_offset=None)
+            return result
+        result.update(self._slice_text(full_text, offset, max_chars))
         return result
 
-    def has_today(self) -> bool:
-        """Check if today's documents are published."""
-        from datetime import datetime
-        today = datetime.now().strftime("%d/%m/%Y")
-        dates = self.search_quick()
-        return today in dates
+    def _fetch_tree(self, doc_id: int, errors: list) -> dict:
+        """get_tree() with a failure recorded in `errors` instead of silently dropped."""
+        tree = self.get_tree(doc_id)
+        if not isinstance(tree, dict) or "error" in tree:
+            detail = tree.get("error", "unexpected response") if isinstance(tree, dict) else "unexpected response"
+            raw = tree.get("raw", "") if isinstance(tree, dict) else ""
+            if "Access Denied" in str(raw):
+                detail += " (Access Denied page: bot detection, or the tree is not served for this id)"
+            errors.append(f"tree: {detail}")
+            return {}
+        return tree
 
-    def today_documents(self) -> list[dict]:
-        """Get today's documents (if any)."""
-        from datetime import datetime
-        today = datetime.now().strftime("%d/%m/%Y")
-        result = self.search(page=0)
-        if "error" in result:
-            return []
-        return [d for d in result.get("documents", []) if d.get("date") == today]
+    def search_by_keyword(self, keyword: str, max_results: int = 10, only_active: bool = True) -> list[dict]:
+        """
+        Title keyword lookup through the suggest endpoint (fast, <= 50 candidates).
 
-    def search_by_keyword(self, keyword: str, max_results: int = 10) -> list[dict]:
+        With only_active=True (default) only documents in force (state == "active") are returned -
+        repealed ones are filtered OUT before max_results is applied; only_active=False returns every
+        match with its status.  Matches titles only, and the endpoint caps at 50 rows (use
+        suggest_search() to see the cap / search() for paging).
+
+        Returns [{"id": int, "title": str, "status": "active"|"expired", "url": str}] ([] = no match)
+        or [{"error": str, ("blocked": True)}] on failure.
         """
-        Search using suggest endpoint for quick keyword matching.
-        Returns active documents matching the keyword.
-        """
-        suggestions = self.suggest(keyword)
+        n = self._as_int(max_results)
+        if n is None or n < 1:
+            return [{"error": f"max_results must be an integer >= 1, got {max_results!r}"}]
+        res = self._suggest(keyword)
+        if "error" in res:
+            return [res]
         results = []
-        for s in suggestions[:max_results]:
-            if "error" in s:
+        for s in res["results"]:
+            state = s.get("state")
+            if only_active and state != "active":
                 continue
             results.append({
                 "id": s.get("id"),
                 "title": s.get("title"),
-                "status": s.get("state"),
-                "url": f"{self.BASE}/ka/document/view/{s.get('id')}"
+                "status": state,
+                "url": f"{self.BASE}/ka/document/view/{s.get('id')}",
             })
+            if len(results) >= n:
+                break
         return results
 
     def get_document_by_type(self, doc_id: int) -> dict:
@@ -850,7 +1603,21 @@ class MatsneAPI:
         "labour code": 1155567,
         "labor code": 1155567,
         "constitution": 30346,
+        # English abbreviations (whole-token, case-insensitive) — only the unambiguous ones, and
+        # AFTER the full names so "criminal procedure code (CPC)" still resolves by its full name.
+        # Not added: "TC" and "LC" (ambiguous) and Georgian abbreviations (სსკ is ambiguous).
+        "crpc": 90034,
+        "cpc": 29962,
+        "apc": 16492,
+        "gac": 16270,
     }
+
+    BACK_REFERENCES_BASIS = (
+        "number of DISTINCT documents that cite this act or any of its parts (matsne's part_id=0 listing, "
+        "a superset of the whole-act list). It is not a count of citations: the same listing holds several "
+        "times as many (document, part) links, and matsne's page shows a third figure (the number of "
+        "references to the act as a whole). A lower bound for 'who relies on this act', not a complete "
+        "list of every amending or citing act")
 
     @staticmethod
     def _html_error(html: str) -> str:
@@ -858,37 +1625,78 @@ class MatsneAPI:
         if html.startswith("ERROR"):
             return f"HTML fetch failed: {html}"
         if "Access Denied" in html[:5000]:
-            return "HTML fetch blocked (Access Denied)"
+            # matsne answers HTTP 200 + this page for bot detection AND for ids/publications
+            # that do not exist or are PRO-restricted: the cases cannot be told apart.
+            return ("matsne returned an 'Access Denied' page: this may be bot detection, OR the "
+                    "document id / publication does not exist, OR the document is PRO-restricted "
+                    "(matsne gives the same page for all three, so they cannot be told apart)")
         return ""
 
     @staticmethod
+    def _sup_repl(m) -> str:
+        """<sup>-like element whose text is only digits → sentinel + superscript digits."""
+        inner = html_lib.unescape(re.sub(r'<[^>]*>', '', m.group(1))).replace('\xa0', ' ')
+        inner = re.sub(r'[\s\u200b-\u200d\ufeff]+', '', inner)  # incl. zero-width spaces
+        if re.fullmatch(r'[0-9]+', inner):
+            return _SUP_MARK + inner.translate(_SUPERSCRIPT)
+        return m.group(0)
+
+    @staticmethod
     def _fragment_to_text(fragment: str) -> str:
-        """HTML fragment → plain text; <sup>1</sup> becomes ¹ (151¹ style)."""
+        """HTML fragment → plain text; digit-only superscripts become ¹²³ (151¹ style).
+
+        Any <sup …> (or vertical-align:super span) whose text (inner tags and
+        whitespace ignored) is only digits is converted BEFORE tags are stripped
+        and whitespace collapsed, so "67" + <sup><span>1</span>\n</sup> gives
+        "67¹", never "67 1" / "671".  Leading U+FFFD (indent bytes mangled by
+        old publications) is stripped from every line.
+        """
         # DOCX-derived matsne bodies embed <style> blocks (p.MsoNormal …);
         # stripping only tags left CSS at the top of full-document text.
         s = re.sub(r'<(script|style)\b[^>]*>.*?</\1>', ' ', fragment, flags=re.S | re.I)
+        # Word "<!--[if gte mso 9]><xml>…</xml><![endif]-->" blocks are comments: their text
+        # ("Normal 0 false false EN-US X-NONE …") used to leak into the article text
+        s = re.sub(r'<!--.*?-->', ' ', s, flags=re.S)
+        s = _SUP_TAG.sub(MatsneAPI._sup_repl, s)
+        s = _SUP_SPAN.sub(MatsneAPI._sup_repl, s)
         s = re.sub(r'\s+', ' ', s)
-        s = re.sub(r'<sup>\s*(\d+)\s*</sup>',
-                   lambda m: m.group(1).translate(_SUPERSCRIPT), s)
         s = re.sub(r'<br\s*/?>|</p>|</div>|</li>|</tr>|</h\d>', '\n', s, flags=re.I)
         s = re.sub(r'<[^>]+>', '', s)
         s = html_lib.unescape(s).replace('\xa0', ' ')
-        lines = [re.sub(r'[ \t\r]+', ' ', l).strip() for l in s.split('\n')]
+        # invisible zero-width characters sit inside many article numbers ("21<ZWSP>⁴⁶") and
+        # would break heading detection; they never separate two words
+        s = re.sub('[​-‍⁠﻿]', '', s)
+        # glue a superscript to the digit before it ("67 ¹" → "67¹"), then drop the sentinel
+        s = re.sub(r'(?<=[0-9' + _SUPDIGITS + r'])[ \t]*' + _SUP_MARK, '', s)
+        s = s.replace(_SUP_MARK, '')
+        lines = [re.sub(r'[ \t\r]+', ' ', l).strip().lstrip('� ') for l in s.split('\n')]
+        # list-item markers: "<span>ა</span>\n) text" in the DOCX-derived source → "ა ) text"
+        lines = [re.sub(r'^([ა-ჰ]|\d{1,2}) \)', r'\1)', l) for l in lines]
+        # …and an indexed item "ვ<sup>1</sup>) text" → "ვ ¹) text" → "ვ¹) text"
+        lines = [re.sub(r'^([ა-ჰ]) ([⁰¹²³⁴⁵⁶⁷⁸⁹]+\))', r'\1\2', l) for l in lines]
         return '\n'.join(l for l in lines if l)
 
-    def _maindoc_text(self, html: str) -> str:
-        """Full text of the document body (no 500-line cap, no footer/scripts)."""
+    @staticmethod
+    def _body_html(html: str) -> str:
+        """The document body of a view page: from #maindoc to the first end marker.
+
+        The inline amendment-history list ("document-changes-bottom"), the
+        attachments modals and the footer all follow the body and must never
+        end up in article / document text.  A fragment without #maindoc (the
+        linked/{id}/document API) is used whole.
+        """
         start = html.find('id="maindoc"')
         if start >= 0:
             tag_end = html.find('>', start)
             body = html[tag_end + 1:] if tag_end >= 0 else html[start:]
         else:
             body = html
-        for marker in ('<script', '<div class="modal', '<div id="footer-wrapper"'):
-            cut = body.find(marker)
-            if cut > 0:
-                body = body[:cut]
-        return self._fragment_to_text(body)
+        cuts = [i for i in (body.find(m) for m in _BODY_END) if i > 0]
+        return body[:min(cuts)] if cuts else body
+
+    def _maindoc_text(self, html: str) -> str:
+        """Full text of the document body (no 500-line cap, no amendment list/footer/scripts)."""
+        return self._fragment_to_text(self._body_html(html))
 
     @staticmethod
     def _article_key(article) -> str:
@@ -943,7 +1751,11 @@ class MatsneAPI:
         low = law.lower()
         for stem, doc_id in self.CORE_LAWS.items():
             if self._core_law_match(stem, low):
-                return {"doc_id": doc_id, "title": stem, "resolved_by": "core_table"}
+                found = {"doc_id": doc_id, "title": stem, "resolved_by": "core_table"}
+                if stem == "cpc":  # criminal-law readers use "CPC" for the Criminal Procedure Code
+                    found["note"] = ("'CPC' resolved as the CIVIL Procedure Code; use 'CrPC' or "
+                                     "'criminal procedure code' for the Criminal Procedure Code")
+                return found
         hits = [s for s in self.suggest(law) if "error" not in s]
         if not hits:
             return {"error": f"No matsne document matches '{law}'"}
@@ -1051,72 +1863,268 @@ class MatsneAPI:
         """
         Split a view page into articles: [{key, label, anchor, text}].
 
-        Articles are <a name="part_N"> anchors whose label starts with "მუხლი";
-        an article runs until the next anchor with a different part id.
-        Falls back to splitting plain text on "მუხლი N." / "Article N –" heading
-        lines if there are no anchors (English translations have none).
+        An article starts at a heading paragraph `<p class="muxlixml">` or at an
+        `<a name="part_N">` anchor whose label starts with "მუხლი"/"Article" (anchors
+        are not unique: a run of repealed articles can share one part id, and some
+        headings carry no anchor at all).  It ends at the next article heading, the
+        next structural heading block (წიგნი/კარი/თავი … `<p class="karixml">`), the
+        next anchor with a different part id, or the end of the document body — the
+        amendment-history list, attachments and footer that follow the body are NOT
+        part of the last article.
+        Without any such markup (English translations) the plain text is split on
+        "მუხლი N." / "Article N –" heading lines, ending an article at an English
+        "Chapter Two"-style line.
         """
-        start = html.find('id="maindoc"')
-        body = html[start:] if start >= 0 else html
-        script = body.find('<script')
-        if script > 0:
-            body = body[:script]
+        body = self._body_html(html)
+        heads = [m.start() for m in _STRUCT_HEAD.finditer(body)]
         anchors = list(re.finditer(r'<a[^>]*\bname="(part_\d+)"[^>]*>(.*?)</a>', body, re.S))
-        articles = []
-        for i, m in enumerate(anchors):
-            if articles and articles[-1]["anchor"] == m.group(1):
+
+        # 1. candidate article starts: (start, end_of_heading_element, anchor_id, label)
+        cands, blocks = [], []
+        classed = {m.start() for m in _ART_BLOCK.finditer(body)}
+        for st in sorted(classed | {m.start() for m in _HEAD_P.finditer(body)}):
+            ends = [i for i in (body.find(t, st) for t in ('</p>', '</div>', '</td>')) if i >= 0]
+            p_end = min(ends) if ends else len(body)
+            label = self._fragment_to_text(body[st:p_end]).split('\n', 1)[0]
+            if not re.match(_ARTICLE_HEAD_LOOSE if st in classed else _ARTICLE_HEAD_STRICT, label):
                 continue
+            own = re.search(r'\bname="(part_\d+)"', body[st:p_end])
+            cands.append((st, p_end, own.group(1) if own else "", label))
+            blocks.append((st, p_end))
+        prev_anchor = ""
+        for m in anchors:
+            if any(lo <= m.start() < hi for lo, hi in blocks):
+                continue  # already taken as part of a muxlixml heading
             label = self._fragment_to_text(m.group(2))
-            am = re.match(_ARTICLE_HEAD, label)
-            if not am:
+            if not re.match(_ARTICLE_HEAD_LOOSE, label):
                 continue
-            end = len(body)
-            for nxt in anchors[i + 1:]:
-                if nxt.group(1) != m.group(1):
-                    end = nxt.start()
-                    break
+            if m.group(1) == prev_anchor:
+                continue
+            prev_anchor = m.group(1)
+            cands.append((m.start(), m.end(), m.group(1), label))
+        cands.sort(key=lambda c: c[0])
+
+        def first_after(positions: list[int], lo: int, hi: int) -> int:
+            i = bisect.bisect_right(positions, lo)
+            return positions[i] if i < len(positions) and positions[i] < hi else hi
+
+        articles = []
+        for i, (start, head_end, anchor, label) in enumerate(cands):
+            end = cands[i + 1][0] if i + 1 < len(cands) else len(body)
+            end = first_after(heads, start, end)
+            other = [a.start() for a in anchors if a.group(1) != anchor and a.start() >= head_end]
+            end = first_after(other, head_end - 1, end)
+            am = re.match(_ARTICLE_HEAD_LOOSE, label)
             articles.append({
                 "key": self._article_key(am.group(1) + am.group(2)),
                 "label": label,
-                "anchor": m.group(1),
-                "text": self._fragment_to_text(body[m.start():end]),
+                "anchor": anchor,
+                "text": self._fragment_to_text(body[start:end]),
             })
-        if not articles:
-            text = self._fragment_to_text(body)
-            heads = list(re.finditer(r'(?m)^' + _ARTICLE_HEAD, text))
-            for i, am in enumerate(heads):
-                end = heads[i + 1].start() if i + 1 < len(heads) else len(text)
-                chunk = text[am.start():end].strip()
-                articles.append({
-                    "key": self._article_key(am.group(1) + am.group(2)),
-                    "label": chunk.split('\n', 1)[0],
-                    "anchor": "",
-                    "text": chunk,
-                })
+        if articles:
+            return articles
+
+        text = self._fragment_to_text(body)
+        found = list(re.finditer(r'(?m)^' + _ARTICLE_HEAD, text))
+        for i, am in enumerate(found):
+            end = found[i + 1].start() if i + 1 < len(found) else len(text)
+            lines = text[am.start():end].strip().split('\n')
+            for j, line in enumerate(lines[1:], 1):  # English: "Chapter Two" ends the article
+                if _EN_HEAD_LINE.match(line):
+                    lines = lines[:j]
+                    break
+            articles.append({
+                "key": self._article_key(am.group(1) + am.group(2)),
+                "label": lines[0],
+                "anchor": "",
+                "text": '\n'.join(lines),
+            })
         return articles
 
     @staticmethod
-    def _extract_part(text: str, part: int) -> str:
-        """Pull numbered part ("2. ...") out of an article text, with its sub-points."""
-        lines = text.split('\n')
+    def _key_label(key: str) -> str:
+        """"67^1" → "67¹" (display form of an article key)."""
+        num, _, sup = key.partition("^")
+        return num + sup.translate(_SUPERSCRIPT)
+
+    @staticmethod
+    def _part_key(part) -> Optional[tuple]:
+        """Normalise a part reference: 2, "2", "2¹", "2^1" → (2, "") / (2, "1"); None if invalid."""
+        if isinstance(part, bool):
+            return None
+        if isinstance(part, int):
+            return (part, "") if part > 0 else None
+        m = re.fullmatch(r'\s*(\d+)\s*(?:([⁰¹²³⁴⁵⁶⁷⁸⁹]+)|\^\s*(\d+))?\s*\.?\s*', str(part))
+        if not m or int(m.group(1)) <= 0:
+            return None
+        return int(m.group(1)), (m.group(2) or "").translate(_UNSUPERSCRIPT) or (m.group(3) or "")
+
+    @staticmethod
+    def _is_amendment_note(line: str) -> bool:
+        """An amending-act footnote line ("საქართველოს 2011 წლის 1 ივლისის კანონი №4975 …")."""
+        return bool(_NOTE_RE.match(line) or _NOTE_NUM_RE.match(line))
+
+    @classmethod
+    def _article_notes(cls, text: str) -> list[str]:
+        """Amending-act footnote lines of an article, in order (text itself is untouched)."""
+        return [l for l in text.split('\n')[1:] if cls._is_amendment_note(l)]
+
+    @classmethod
+    def _part_labels(cls, text: str) -> list[str]:
+        """Labels of the numbered parts of an article: ["1", "2", "2¹", "3"]."""
         out = []
-        for line in lines[1:]:  # skip the "მუხლი N." heading
-            num = re.match(r'(\d+)\.\s', line)
+        for line in text.split('\n')[1:]:
+            if cls._is_amendment_note(line):
+                continue
+            num = _PART_RE.match(line)
+            if num:
+                out.append(num.group(1) + num.group(2))
+        return out
+
+    @classmethod
+    def _extract_part(cls, text: str, part) -> str:
+        """Pull a numbered part ("2. ...", "2¹. ...") out of an article text, with its sub-points.
+
+        `part` is an int or a string ("2", "2¹", "2^1"); the match is exact, so part 2
+        never swallows part 2¹.  Amending-act footnote lines are not part of any part
+        (see _article_notes).  Returns "" when the part does not exist.
+        """
+        want = cls._part_key(part)
+        if want is None:
+            return ""
+        out = []
+        for line in text.split('\n')[1:]:  # skip the "მუხლი N." heading
+            if cls._is_amendment_note(line):
+                continue
+            num = _PART_RE.match(line)
             if num:
                 if out:
                     break
-                if int(num.group(1)) == part:
+                if (int(num.group(1)), num.group(2).translate(_UNSUPERSCRIPT)) == want:
                     out.append(line)
             elif out:
                 out.append(line)
         return '\n'.join(out)
 
+    @staticmethod
+    def _group_articles(arts: list[dict]) -> tuple[list[str], dict, dict]:
+        """(keys in document order, primary article per key, other blocks per key).
+
+        The current-version page shows an amendment that is not yet in force right after the
+        article it changes, as a SECOND block with the same number whose heading is bracketed
+        ("[მუხლი 657. … (ამოქმედდეს 2027 წლის 1 ივნისიდან)]").  The primary block is the first
+        one that is not bracketed (else the first); the rest are returned, never dropped.
+        """
+        order, groups = [], {}
+        for a in arts:
+            if a["key"] not in groups:
+                groups[a["key"]] = []
+                order.append(a["key"])
+            groups[a["key"]].append(a)
+        primary, others = {}, {}
+        for k, items in groups.items():
+            main = next((a for a in items if not a["label"].lstrip().startswith("[")), items[0])
+            primary[k] = main
+            others[k] = [a for a in items if a is not main]
+        return order, primary, others
+
+    _FFFD_WARNING = ("The text contains U+FFFD replacement characters: matsne's own page has mangled "
+                     "characters here (typically a lost dash or quotation mark in older publications). "
+                     "Verify the exact wording against the official PDF before quoting.")
+
+    @staticmethod
+    def _alternates_info(key: str, others: list[dict]) -> dict:
+        """Extra result fields describing the other same-numbered blocks ({} when none)."""
+        if not others:
+            return {}
+        return {
+            "other_matches": len(others),
+            "other_matches_detail": [{"heading": o["label"], "text": o["text"],
+                                      "amendment_notes": MatsneAPI._article_notes(o["text"])}
+                                     for o in others],
+            "warning": (f"The page holds {len(others)} more block(s) numbered {key}. A bracketed "
+                        f"heading ('[მუხლი …') is an amendment that matsne shows ahead of its entry "
+                        f"into force (its heading usually says 'ამოქმედდეს <date>'): it is not in "
+                        f"force until that date. Read other_matches_detail before relying on `text`."),
+        }
+
     def _active_version(self, html: str) -> dict:
         m = re.search(r'publication=(\d+)"\s*class="active list-group-item">\s*(\d{2}/\d{2}/\d{4})', html)
         return {"publication": int(m.group(1)), "date": m.group(2)} if m else {}
 
+    def _load_articles(self, doc_id: int, law: str, publication: Optional[int],
+                       as_of_date: str, lang: str) -> tuple[dict, list]:
+        """Fetch a view page and split it into articles (shared by get_article / list_articles /
+        get_articles).  Returns (info, articles); `info` carries "error" on failure.
+
+        info: doc_id, publication, version_date, title, status, source, page_url (+ lang /
+        as_of_date extras).  Falls back to the linked API (current Georgian text only) when the
+        view page is blocked.
+        """
+        if lang not in _LANGS:
+            return {"error": f"Unsupported lang '{lang}': use 'ka' (official) or 'en' (translation)"}, []
+        law_note = {}
+        if not doc_id:
+            resolved = self.resolve_law(law)
+            if "error" in resolved:
+                return resolved, []
+            doc_id = resolved["doc_id"]
+            law_note = {"law_resolved_as": resolved.get("title") or str(doc_id)}
+            if resolved.get("note"):
+                law_note["law_note"] = resolved["note"]
+        picked = {}
+        if as_of_date:
+            picked = self.version_for_date(doc_id, as_of_date)
+            if "error" in picked:
+                return picked, []
+            publication = picked["publication"]
+
+        info = {"doc_id": doc_id, "publication": publication, "version_date": "", "title": "",
+                "source": "view_page", **law_note}
+        if picked:
+            info.update(as_of_date=as_of_date, amendment=picked["amendment"], caveat=picked["caveat"])
+        html = self.get_document_html(doc_id, publication, lang=lang)
+        err = self._html_error(html)
+        if not err:
+            meta = self.parse_document_meta(html, doc_id)
+            active = self._active_version(html)
+            info["title"] = meta.title
+            info["status"] = meta.status
+            info["publication"] = active.get("publication", publication)
+            info["version_date"] = active.get("date", "")
+            if lang == "en":
+                info["lang"] = "en"
+                # the download needs the real publication number — /0/ returns "Access Denied"
+                if info["publication"]:
+                    info["pdf_url"] = (f"{self.BASE}/en/document/download/{doc_id}/"
+                                       f"{info['publication']}/en/pdf")
+                info["translation_caveat"] = ("Unofficial English translation — the Georgian text is the "
+                                              "only authentic one and the translation may lag behind it.")
+        elif publication is None and lang != "en":
+            # View page blocked — linked/{id}/document returns the whole current
+            # text through the API, which bot detection doesn't cover.
+            linked = self.get_linked(doc_id, "document")
+            html = linked.get("html", "")
+            if not html:
+                return {**info, "error": f"{err}; linked fallback: {linked.get('error', 'empty')}"}, []
+            info["source"] = "linked_api"
+        else:
+            return {**info, "error": err}, []
+
+        arts = self._split_articles(html)
+        if not arts:
+            if lang == "en" and not re.search(r'\bArticle\s+\d', html):
+                return {**info, "error": "No English translation of this document on matsne"}, []
+            return {**info, "error": (
+                "No articles could be parsed from this page: the document has no 'მუხლი N' article "
+                "structure, or it uses a page layout this parser does not support. Read the plain "
+                "text with matsne_get_document (doc_id, publication) instead.")}, []
+        query = f"?publication={info['publication']}" if info["publication"] is not None else ""
+        info["page_url"] = f"{self.BASE}/{lang}/document/view/{doc_id}{query}"
+        return info, arts
+
     def get_article(self, article: str, law: str = "", doc_id: int = 0,
-                    part: Optional[int] = None, publication: Optional[int] = None,
+                    part: Optional[int | str] = None, publication: Optional[int] = None,
                     as_of_date: str = "", lang: str = "ka") -> dict:
         """
         Get one article by human citation — e.g. article="361", law="სამოქალაქო კოდექსი".
@@ -1125,85 +2133,196 @@ class MatsneAPI:
             article: Article number; superscript articles as "1507¹" or "1507^1"
             law: Law name (Georgian/English, any case) — ignored if doc_id given
             doc_id: Matsne document id
-            part: Optional numbered part (ნაწილი) to extract
+            part: Optional numbered part (ნაწილი) to extract: 2, "2", "2¹" or "2^1"
+                (exact match — part 2 never contains part 2¹)
             publication: Consolidated version index (0 = original); None = current
             as_of_date: Return the version in force on this date (DD/MM/YYYY or
                 YYYY-MM-DD); overrides `publication`
             lang: 'ka' (official) or 'en' (matsne's English translation, when one
-                exists — unofficial and may lag the Georgian text)
+                exists — unofficial and may lag the Georgian text); anything else is an error
 
         Returns:
-            {"doc_id", "title", "article", "heading", "text", "part_text"?,
-             "publication", "version_date", "url", "source"}
+            {"doc_id", "title", "article", "heading", "text", "amendment_notes",
+             "part_text"?, "publication", "version_date", "url", "source"}
+            `amendment_notes` = the amending-act footnote lines found in the article
+            (they stay in `text`, but are never inside `part_text`).
         """
-        if not doc_id:
-            resolved = self.resolve_law(law)
-            if "error" in resolved:
-                return resolved
-            doc_id = resolved["doc_id"]
+        if lang not in _LANGS:
+            return {"error": f"Unsupported lang '{lang}': use 'ka' (official) or 'en' (translation)"}
         key = self._article_key(article)
         if not key:
             return {"error": f"Unrecognized article number '{article}'"}
+        want = None
+        if part is not None:
+            want = self._part_key(part)
+            if want is None:
+                return {"error": f"Invalid part '{part}': use a positive number such as 2, '2¹' or '2^1'"}
 
-        picked = {}
-        if as_of_date:
-            picked = self.version_for_date(doc_id, as_of_date)
-            if "error" in picked:
-                return picked
-            publication = picked["publication"]
-
-        result = {"doc_id": doc_id, "article": key, "publication": publication, "version_date": "",
-                  "title": "", "heading": "", "text": "", "url": "", "source": "view_page"}
-        if picked:
-            result.update(as_of_date=as_of_date, amendment=picked["amendment"],
-                          caveat=picked["caveat"])
-        html = self.get_document_html(doc_id, publication, lang=lang)
-        err = self._html_error(html)
-        if not err:
-            meta = self.parse_document_meta(html, doc_id)
-            active = self._active_version(html)
-            result["title"] = meta.title
-            result["status"] = meta.status
-            result["publication"] = active.get("publication", publication)
-            result["version_date"] = active.get("date", "")
-            if lang == "en":
-                result["lang"] = "en"
-                # the download needs the real publication number — /0/ returns "Access Denied"
-                if result["publication"]:
-                    result["pdf_url"] = (f"{self.BASE}/en/document/download/{doc_id}/"
-                                         f"{result['publication']}/en/pdf")
-                result["translation_caveat"] = ("Unofficial English translation — the Georgian text is the "
-                                    "only authentic one and the translation may lag behind it.")
-        elif publication is None and lang != "en":
-            # View page blocked — linked/{id}/document returns the whole current
-            # text through the API, which bot detection doesn't cover.
-            linked = self.get_linked(doc_id, "document")
-            html = linked.get("html", "")
-            if not html:
-                return {**result, "error": f"{err}; linked fallback: {linked.get('error', 'empty')}"}
-            result["source"] = "linked_api"
-        else:
-            return {**result, "error": err}
-
-        matches = [a for a in self._split_articles(html) if a["key"] == key]
-        if not matches:
-            if lang == "en" and not re.search(r'\bArticle\s+\d', html):
-                return {**result, "error": "No English translation of this document on matsne"}
+        info, arts = self._load_articles(doc_id, law, publication, as_of_date, lang)
+        if "error" in info:
+            return {"article": key, **info}
+        result = {"doc_id": info["doc_id"], "article": key, "publication": info["publication"],
+                  "version_date": info["version_date"], "title": info["title"], "heading": "",
+                  "text": "", "url": "", "source": info["source"]}
+        for k, v in info.items():
+            if k not in result and k != "page_url":
+                result[k] = v
+        _, primary, others = self._group_articles(arts)
+        if key not in primary:
             return {**result, "error": f"Article {key} not found in this version"}
-        art = matches[0]
-        result.update(heading=art["label"], text=art["text"])
-        if len(matches) > 1:
-            result["other_matches"] = len(matches) - 1
+        art = primary[key]
+        result.update(heading=art["label"], text=art["text"],
+                      amendment_notes=self._article_notes(art["text"]))
+        result.update(self._alternates_info(key, others[key]))
+        if "�" in art["text"]:
+            result["warning"] = (result.get("warning", "") + " " + self._FFFD_WARNING).strip()
         anchor = art["anchor"]
 
-        if part is not None:
-            result["part"] = part
+        if want is not None:
+            result["part"] = part if isinstance(part, int) and not isinstance(part, bool) \
+                else f"{want[0]}{want[1].translate(_SUPERSCRIPT)}"
             result["part_text"] = self._extract_part(result["text"], part)
             if not result["part_text"]:
-                result["part_error"] = f"Part {part} not found in article {key}"
-        query = f"?publication={result['publication']}" if result["publication"] is not None else ""
-        page = f"{self.BASE}/{lang}/document/view/{doc_id}{query}"
-        result["url"] = f"{page}#{anchor}" if anchor else page
+                labels = self._part_labels(result["text"])
+                shown = f"{want[0]}{want[1].translate(_SUPERSCRIPT)}"
+                if not labels:
+                    result["part_error"] = (f"Article {key} has no numbered parts (single unnumbered text); "
+                                            f"omit `part` to read it")
+                else:
+                    result["part_error"] = (f"Part {shown} not found in article {key}; "
+                                            f"available parts: {', '.join(labels)}")
+        result["url"] = f"{info['page_url']}#{anchor}" if anchor else info["page_url"]
+        return result
+
+    def list_articles(self, doc_id: int = 0, law: str = "", publication: Optional[int] = None,
+                      as_of_date: str = "", lang: str = "ka") -> dict:
+        """
+        Table of contents of a law: every article key + heading, parsed exactly like get_article
+        (so every listed key can be fetched with get_article / get_articles).  Use it to find a
+        superscript article ("580^1") or the range of a chapter instead of guessing keys.
+
+        Returns:
+            {"doc_id", "title", "publication", "version_date", "url", "count",
+             "articles": [{"key": "67^1", "label": "67¹", "heading", "chars"}]}
+            Repeated keys (rare: an article number used twice) are listed once and named in
+            "duplicate_keys"; get_article returns the first.
+        """
+        info, arts = self._load_articles(doc_id, law, publication, as_of_date, lang)
+        if "error" in info:
+            return info
+        order, primary, others = self._group_articles(arts)
+        listing = []
+        for k in order:
+            entry = {"key": k, "label": self._key_label(k), "heading": primary[k]["label"],
+                     "chars": len(primary[k]["text"])}
+            if others[k]:
+                entry["other_matches"] = len(others[k])
+            listing.append(entry)
+        result = {k: v for k, v in info.items() if k != "page_url"}
+        result.update(url=info["page_url"], count=len(listing), articles=listing)
+        pending = [k for k in order if others[k]]
+        if pending:
+            result["keys_with_other_matches"] = pending
+            result["note"] = ("keys_with_other_matches: the page holds a second, bracketed block for "
+                              "these numbers (an amendment shown ahead of its entry into force); "
+                              "get_article returns it as other_matches_detail")
+        return result
+
+    _KEY_TOKEN = r'\d+\s*(?:\^\s*\d+|[⁰¹²³⁴⁵⁶⁷⁸⁹]+)?'
+
+    def _parse_article_spec(self, spec) -> tuple[list, str]:
+        """["361", "1507^1", "10-12"] or "361-365, 400" → ([("key", k) | ("range", a, b)], error)."""
+        if isinstance(spec, (str, int)) and not isinstance(spec, bool):
+            items = re.split(r'[,;\n]+', str(spec))
+        elif isinstance(spec, (list, tuple)):
+            items = [str(x) for x in spec]
+        else:
+            return [], "articles must be a list of keys or a range string like '361-365'"
+        out = []
+        for raw in items:
+            raw = raw.strip()
+            if not raw:
+                continue
+            rng = re.fullmatch(rf'({self._KEY_TOKEN})\s*[-–—]\s*({self._KEY_TOKEN})', raw)
+            if rng:
+                a, b = self._article_key(rng.group(1)), self._article_key(rng.group(2))
+                out.append(("range", a, b))
+                continue
+            key = self._article_key(raw)
+            if not key:
+                return [], f"Unrecognized article number '{raw}'"
+            out.append(("key", key))
+        if not out:
+            return [], "articles is empty"
+        return out, ""
+
+    def get_articles(self, articles, law: str = "", doc_id: int = 0,
+                     publication: Optional[int] = None, as_of_date: str = "",
+                     lang: str = "ka") -> dict:
+        """
+        Several articles of one law in ONE page fetch.
+
+        Args:
+            articles: list of keys (["361", "1507^1"]) or a range string "361-365" (inclusive,
+                by document order between the two keys — superscript articles in between
+                included); items of a list may themselves be ranges.  Max 30 articles per call.
+            law / doc_id / publication / as_of_date / lang: as in get_article
+
+        Returns:
+            {"doc_id", "title", "publication", "version_date", "url", "source", "count",
+             "articles": [{"article", "label", "heading", "text", "amendment_notes", "url",
+             "publication", "version_date"}], "missing": [keys not found]}
+        """
+        if lang not in _LANGS:
+            return {"error": f"Unsupported lang '{lang}': use 'ka' (official) or 'en' (translation)"}
+        spec, err = self._parse_article_spec(articles)
+        if err:
+            return {"error": err}
+        explicit = sum(1 for s in spec if s[0] == "key")
+        if explicit > MAX_ARTICLES_PER_CALL and explicit == len(spec):
+            return {"error": f"{explicit} articles requested; at most {MAX_ARTICLES_PER_CALL} per call"}
+        info, arts = self._load_articles(doc_id, law, publication, as_of_date, lang)
+        if "error" in info:
+            return info
+        order, first, others = self._group_articles(arts)
+        wanted, missing = [], []
+
+        def add(k):
+            if k not in wanted:
+                wanted.append(k)
+
+        for s in spec:
+            if s[0] == "key":
+                add(s[1])
+                continue
+            _, a, b = s
+            bad = [k for k in (a, b) if k not in first]
+            if bad:
+                return {**info, "error": (f"Range {a}-{b}: article {' and '.join(bad)} not found in this "
+                                          f"version (see matsne_list_articles for the keys that exist)")}
+            ia, ib = order.index(a), order.index(b)
+            if ia > ib:
+                return {**info, "error": f"Range {a}-{b}: {a} comes after {b} in this document"}
+            for k in order[ia:ib + 1]:
+                add(k)
+        if len(wanted) > MAX_ARTICLES_PER_CALL:
+            return {**info, "error": (f"The selection expands to {len(wanted)} articles; at most "
+                                      f"{MAX_ARTICLES_PER_CALL} per call — split it into smaller ranges")}
+        out = []
+        for k in wanted:
+            a = first.get(k)
+            if not a:
+                missing.append(k)
+                continue
+            out.append({"article": k, "label": self._key_label(k), "heading": a["label"],
+                        "text": a["text"], "amendment_notes": self._article_notes(a["text"]),
+                        "url": f"{info['page_url']}#{a['anchor']}" if a["anchor"] else info["page_url"],
+                        "publication": info["publication"], "version_date": info["version_date"],
+                        **self._alternates_info(k, others[k])})
+            if "�" in a["text"]:
+                out[-1]["warning"] = (out[-1].get("warning", "") + " " + self._FFFD_WARNING).strip()
+        result = {k: v for k, v in info.items() if k != "page_url"}
+        result.update(url=info["page_url"], count=len(out), articles=out, missing=missing)
         return result
 
     def get_full_text(self, doc_id: int, publication: Optional[int] = None) -> dict:
@@ -1238,29 +2357,43 @@ class MatsneAPI:
         Args:
             from_publication: Older version index
             to_publication: Newer version index (None = current)
-            article: Limit the diff to one article
-            max_articles: Cap on modified articles returned with diffs
+            article: Limit the diff to one article (an unparseable value is an error)
+            max_articles: Cap on the number of articles whose unified diff is returned in
+                `diffs` (>= 0; 0 = no cap).  The key lists are always complete.
 
         Returns:
-            {"from": {...}, "to": {...}, "added": [keys], "removed": [keys],
-             "modified": [{"article", "heading", "diff"}], "modified_count"}
+            {"doc_id", "from": {...}, "to": {...},
+             "added": [all keys], "removed": [all keys], "modified": [all keys],
+             "modified_count": int,
+             "diffs": [{"article", "heading", "diff"}] (first max_articles modified articles,
+                      in article order), "diffs_shown", "diffs_omitted", "truncated": bool}
+            Keys are article keys ("1145", "580^1"); fetch any of them with get_article.
         """
+        if isinstance(max_articles, bool) or not isinstance(max_articles, int) or max_articles < 0:
+            return {"doc_id": doc_id, "error": "max_articles must be an integer >= 0 (0 = no cap)"}
+        key = ""
+        if article and str(article).strip():
+            key = self._article_key(article)
+            if not key:
+                return {"doc_id": doc_id, "error": f"Unrecognized article number '{article}'"}
         pages = {}
         for name, pub in (("from", from_publication), ("to", to_publication)):
             html = self.get_document_html(doc_id, pub)
             err = self._html_error(html)
             if err:
                 return {"doc_id": doc_id, "error": f"{name} version: {err}"}
-            arts = {}
-            for a in self._split_articles(html):
-                arts.setdefault(a["key"], a)
+            _, arts, _ = self._group_articles(self._split_articles(html))
+            if not arts:
+                return {"doc_id": doc_id, "error": (
+                    f"{name} version: no articles could be parsed from this page (unsupported "
+                    f"layout or a document without 'მუხლი' articles); cannot compare")}
             pages[name] = (self._active_version(html), arts)
         (from_v, old), (to_v, new) = pages["from"], pages["to"]
-        key = self._article_key(article) if article else ""
         keys = [key] if key else sorted(set(old) | set(new),
                                         key=lambda k: [int(x) for x in k.split("^")])
         result = {"doc_id": doc_id, "from": from_v, "to": to_v,
-                  "added": [], "removed": [], "modified": [], "modified_count": 0}
+                  "added": [], "removed": [], "modified": [], "modified_count": 0,
+                  "diffs": [], "diffs_shown": 0, "diffs_omitted": 0, "truncated": False}
         for k in keys:
             if k not in old and k not in new:
                 continue
@@ -1269,12 +2402,16 @@ class MatsneAPI:
             elif k not in new:
                 result["removed"].append(k)
             elif old[k]["text"] != new[k]["text"]:
-                if len(result["modified"]) < max_articles:
+                result["modified"].append(k)
+                if not max_articles or len(result["diffs"]) < max_articles:
                     diff = difflib.unified_diff(old[k]["text"].split('\n'), new[k]["text"].split('\n'),
                                                 lineterm="", n=1)
-                    result["modified"].append({"article": k, "heading": new[k]["label"],
-                                               "diff": '\n'.join(list(diff)[2:])})
-                result["modified_count"] += 1
+                    result["diffs"].append({"article": k, "heading": new[k]["label"],
+                                            "diff": '\n'.join(list(diff)[2:])})
+        result["modified_count"] = len(result["modified"])
+        result["diffs_shown"] = len(result["diffs"])
+        result["diffs_omitted"] = result["modified_count"] - result["diffs_shown"]
+        result["truncated"] = result["diffs_omitted"] > 0
         if key and key not in old and key not in new:
             result["error"] = f"Article {key} not found in either version"
         return result
@@ -1283,12 +2420,17 @@ class MatsneAPI:
         """
         "Is this still good law?" for a legislative act: in force or expired,
         latest consolidated version, the most recent amending acts, and how many
-        documents cite it.
+        distinct documents cite it (`back_references_count`, see `back_references_basis`; None +
+        `back_references_error` if the lookup failed).
 
         Returns:
-            {"doc_id", "title", "in_force": bool, "status", "expiry_date", "number",
-             "organ", "doc_type", "date_received", "date_published", "versions_count",
+            {"doc_id", "title", "in_force": bool|None, "status", "expiry_date", "checked_on",
+             "number", "organ", "doc_type", "date_received", "date_published", "versions_count",
              "latest_version", "recent_amendments", "back_references_count", "url"}
+            status: "active" | "active_until" (matsne lists an expiry date still in the future,
+            `expires_on` ISO; in_force true) | "expired" (expiry date reached, in_force false) |
+            "unknown" (page unavailable; in_force null).  Dates are judged against today's date
+            in Georgia (UTC+4), `checked_on`.
         """
         result = {"doc_id": doc_id, "url": f"{self.BASE}/ka/document/view/{doc_id}"}
         html = self.get_document_html(doc_id)
@@ -1296,23 +2438,33 @@ class MatsneAPI:
         if err:
             # Fall back to the suggest endpoint's active/expired flag.
             tree = self.get_tree(doc_id)
+            if isinstance(tree, dict) and "error" in tree:
+                tree = self.get_tree(doc_id, publication=0)  # the original text still names the document
             parts = tree.get("DocumentPart") if isinstance(tree, dict) else None
             first = parts[0] if isinstance(parts, list) and parts else parts if isinstance(parts, dict) else {}
             title = html_lib.unescape((first or {}).get("Title", "")).strip()
             state = next((s.get("state") for s in self.suggest(title)
                           if str(s.get("id")) == str(doc_id)), "") if title else ""
+            warning = f"{err}; status from suggest endpoint only"
+            if not state:
+                warning += (" — the status could not be determined: the fetch may be bot-blocked, "
+                            "or the document is PRO-restricted, or the id does not exist")
             return {**result, "title": title, "status": state or "unknown",
                     "in_force": state == "active" if state else None,
-                    "warning": f"{err}; status from suggest endpoint only"}
+                    "warning": warning}
         meta = self.parse_document_meta(html, doc_id)
         versions = self._parse_versions(html, doc_id)
         amendments = self._parse_amendments(html)
         refs = self.get_back_references(doc_id)
+        refs_error = refs[0]["error"] if refs and isinstance(refs[0], dict) and "error" in refs[0] else ""
+        today = self._georgia_today()  # one reading: the verdict and `checked_on` cannot disagree
+        exp = self._expiry_status(meta.expiry_date, today)
         result.update({
             "title": meta.title,
-            "in_force": not meta.expiry_date,
-            "status": meta.status,
+            "in_force": exp["in_force"],
+            "status": exp["status"],
             "expiry_date": meta.expiry_date,
+            "checked_on": today.isoformat(),
             "number": meta.number,
             "organ": meta.organ,
             "doc_type": meta.doc_type,
@@ -1322,8 +2474,18 @@ class MatsneAPI:
             "latest_version": versions[-1] if versions else None,
             "recent_amendments": amendments[:5],
             "amendments_count": len(amendments),
-            "back_references_count": len(refs) if isinstance(refs, list) else 0,
+            "back_references_count": None if refs_error else len({r.get("id") for r in refs if isinstance(r, dict)}),
+            "back_references_basis": self.BACK_REFERENCES_BASIS,
         })
+        if refs_error:
+            result["back_references_error"] = refs_error
+        if exp.get("expires_on"):
+            result["expires_on"] = exp["expires_on"]
+        if exp["status"] == "active_until":
+            result["warning"] = (f"In force today, but matsne lists an expiry date of {meta.expiry_date}: "
+                                 f"the act loses force on that date")
+        elif exp["status"] == "unknown":
+            result["warning"] = f"Unparseable expiry date '{meta.expiry_date}': status not determined"
         return result
 
 
@@ -1338,10 +2500,9 @@ if __name__ == "__main__":
 
     # 1. Quick check — today's dates
     print("\n📅 Recent dates on search page:")
-    dates = api.search_quick()
-    for d in dates[:5]:
+    for d in api.search_quick()[:5]:  # SIGNING dates of the newest documents (raises on failure)
         print(f"  {d}")
-    print(f"  Today published: {'✅ YES' if api.has_today() else '❌ NO'}")
+    print(f"  Published today (Georgia {api._georgia_today()}): {'✅ YES' if api.has_today() else '❌ NO'}")
 
     # 2. Search recent documents
     print("\n📄 Recent documents (first page):")
@@ -1418,9 +2579,11 @@ if __name__ == "__main__":
     # 10. Today's documents
     print("\n📆 Today's documents:")
     today_docs = api.today_documents()
-    if today_docs:
-        for d in today_docs:
-            print(f"  ID:{d['id']} | {d['title'][:60]}")
+    if today_docs and "error" in today_docs[0]:
+        print(f"  Error: {today_docs[0]['error']}")
+    elif today_docs:
+        for d in today_docs[:10]:
+            print(f"  ID:{d['id']} | {d['status']} | {d['title'][:60]}")
     else:
         print("  No documents published today")
 
@@ -1440,15 +2603,73 @@ if __name__ == "__main__":
     old = api.get_article("1145", law="civil code", as_of_date="01/01/2020")
     print(f"  v{old.get('publication')} ({old.get('version_date')}): {old.get('text', old.get('error', ''))[:60]}")
 
-    # 13. Diff between two versions
+    # 13. Diff between two versions (no false "1520": the page tail is not part of an article)
     print("\n🔀 Civil Code diff v138 → v140:")
     diff = api.compare_versions(31702, 138, 140)
-    print(f"  Modified: {[m['article'] for m in diff.get('modified', [])]} | "
-          f"Added: {diff.get('added')} | Removed: {diff.get('removed')}")
+    print(f"  Modified: {diff.get('modified')} | Added: {diff.get('added')} | "
+          f"Removed: {diff.get('removed')} | truncated: {diff.get('truncated')}")
+    assert "1520" not in diff.get("modified", []), "last article must not be reported as modified"
+
+    # 13b. Regression checks for the text-parsing fixes (superscripts, page tail, parts)
+    print("\n🧪 Regression checks:")
+    crim = api.get_article("67^1", doc_id=16426)
+    print(f"  Criminal Code 67^1: {crim.get('heading', crim.get('error'))}")
+    assert crim.get("heading", "").startswith("მუხლი 67¹."), crim
+    assert "error" in api.get_article("671", doc_id=16426)
+    last = api.get_article("1520", doc_id=31702)
+    print(f"  Civil Code 1520: {len(last.get('text', ''))} chars (expected ~430, no page tail)")
+    assert 300 < len(last.get("text", "")) < 600 and "AzRy" not in last["text"], last.get("error")
+    p2 = api.get_article("1145", doc_id=31702, part=2)
+    p21 = api.get_article("1145", doc_id=31702, part="2^1")
+    print(f"  Civil Code 1145 part 2 ({len(p2.get('part_text', ''))} chars) vs 2¹ ({len(p21.get('part_text', ''))} chars)")
+    assert p2["part_text"].startswith("2. ") and "2¹." not in p2["part_text"]
+    assert p21["part_text"].startswith("2¹.")
+    rng = api.get_articles("361-363", doc_id=31702)
+    print(f"  Civil Code 361-363: {[a['article'] for a in rng['articles']]}")
+    assert [a["article"] for a in rng["articles"]] == ["361", "362", "363"]
+    assert diff.get("modified") == ["1145", "1343"], diff.get("modified")  # v138 → v140 (2026)
 
     # 14. Status of an expired act (old Labour Code)
     print("\n⚖️ Status of old Labour Code (26350):")
     status = api.check_status(26350)
     print(f"  in_force={status.get('in_force')} expiry={status.get('expiry_date')}")
+
+    # 15. Search / discovery regression checks (live)
+    print("\n🔬 Search & discovery checks:")
+    jan = api.search(date_from="01/01/2020", date_to="31/01/2020", limit=5, with_total=True)
+    print(f"  signing dates 01/01/2020-31/01/2020: total={jan.get('total')} first={[d['date'] for d in jan['documents']]}")
+    assert jan["documents"] and all(d["date"].endswith("/01/2020") for d in jan["documents"]), jan  # filter honoured
+    assert jan["applied_filters"]["date_from"] == "01-01-2020"
+    assert "error" in api.search(date_from="31/02/2020")
+    labour = api.search(query="შრომის კოდექსი", limit=50, with_total=True)
+    sts = sorted({d["status"] for d in labour["documents"]})
+    print(f"  'შრომის კოდექსი' title search: total={labour['total']} statuses={sts} has_more={labour['has_more']}")
+    assert "unknown" not in sts and labour["total"] == len(labour["documents"])
+    for st in ("active", "expired", "toBeActivated"):
+        r = api.search(query="კოდექსი", status=st, limit=5)
+        assert r["documents"] and {d["status"] for d in r["documents"]} == {st} and "warnings" not in r, (st, r)
+    state = {s["id"]: s["state"] for s in api.suggest("შრომის კოდექსი")}
+    assert all(state[d["id"]] == d["status"] for d in labour["documents"] if d["id"] in state)  # panel class == suggest state
+    print("  title vs text vs all: " + " / ".join(
+        str(api.search(query="მოტყუებით დადებული გარიგება", query_target=t, limit=1, with_total=True)["total"])
+        for t in ("title", "text", "all")))
+    sug = api.suggest_search("გადასახადი")
+    print(f"  suggest 'გადასახადი': {sug['count']} rows, truncated={sug['truncated']}")
+    assert sug["truncated"] and isinstance(sug["results"][0]["id"], int)
+    act = api.search_by_keyword("სამოქალაქო კოდექსი", 100)
+    assert act and all(a["status"] == "active" for a in act), act
+    feed = api.published_on("18/11/2026")
+    print(f"  published on 18/11/2026: {feed['count']} documents, complete={feed['complete']}")
+    assert feed["count"] >= 20 and feed["complete"]
+    for doc_id in (16426, 30346, 28216, 31702):
+        t = api.get_tree(doc_id)
+        assert "error" not in t, t
+        print(f"  tree {doc_id}: publication {t['publication']}, title {t.get('Title')!r}")
+    blocked = api.get_comments(999999999)
+    assert blocked and blocked[0].get("blocked"), blocked  # unknown id -> Access Denied page -> blocked error, not []
+    cm = api.get_comments(1043717)
+    assert cm and "mail" not in json.dumps(cm) and cm[0]["authoritative"] is False
+    print(f"  comments on the Tax Code (whole act): {len(cm)}; back references (any part / whole act): "
+          f"{len(api.get_back_references(31702))} / {len(api.get_back_references(31702, 'DOCUMENT'))}")
 
     print("\n✅ Full test complete!")

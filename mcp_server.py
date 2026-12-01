@@ -4,26 +4,34 @@ Ordo — MCP server for Georgia's legal ecosystem (Ordo ab chao: order out of le
 
 Sources:
   - matsne.gov.ge    - legislation (საკანონმდებლო მაცნე)
-  - ecd.court.ge     - common courts' decisions & acts (საქმისწარმოების სისტემა)
-  - supremecourt.ge  - Supreme Court cassation + Grand Chamber decisions
+  - ecd.court.ge     - common courts' decisions & acts, court notices (CPC 78)
+  - ecourt.ge / tcc.court.ge - insolvency filings, Tbilisi City Court hearings
+  - supremecourt.ge  - Supreme Court cassation + Grand Chamber decisions, hearing schedule
   - constcourt.ge    - Constitutional Court acts
-  - HUDOC            - European Court of Human Rights
+  - HUDOC / HUDOC-EXEC - European Court of Human Rights + execution supervision
   - info.parliament.ge - bills (კანონპროექტები) and their legislative history
   - supremecourt.ge analytics - practice generalizations, recommendations,
                        explanations, decision collections, journal
   - administrative bodies - MoF tax dispute council, Revenue Service,
                        competition agency, Public Defender, procurement
-                       disputes, Bar ethics commission
+                       disputes, Bar ethics commission + Supreme Disciplinary Chamber
+  - regulators       - ComCom, National Bank, GNERC, High Council of Justice, Civil Service Bureau
+  - State Audit Office + Personal Data Protection Service (pdp.sao.ge and archives)
+  - anti-corruption  - asset declarations, political finance, FARA registry
+  - Sakpatenti       - trademarks, patents, industrial designs
 Plus procedural-deadline and court state-fee calculation from live norms
 (deadlines.py, state_fee.py) and
 PDF text extraction with legacy Georgian font repair (pdf_text.py), and the
 public registries (registries_api.py): companies, real estate, liens, movable
-pledges, lawyers, notaries, procurement supplier lists.
+pledges, lawyers, law bureaus, notaries, mediators, enforcement professionals,
+auditors, arbitrators, procurement supplier lists, Revenue Service status lists,
+companyinfo.ge, Geostat.
 Plus cross-source research (research.py): citation verification and
 article-level practice search, and MCP prompts for common legal workflows.
 
 Exposes search / full-text / classifiers / verification tools so any AI agent
-can research Georgian law and court practice end-to-end.
+can research Georgian law and court practice end-to-end. This module is a thin
+transport layer: every tool forwards its arguments to a wrapper method.
 """
 
 import json
@@ -39,11 +47,20 @@ from supreme_practice_api import SupremePracticeAPI
 from agencies_api import (TaxDisputeCouncilAPI, RevenueServiceDisputeAPI, TaxGuidanceAPI,
                           CompetitionAgencyAPI, PublicDefenderAPI, ProcurementDisputeAPI,
                           BarEthicsAPI)
+from regulators_api import (ComComAPI, NbgLegalActsAPI, NbgSanctionsAPI, NbgSupervisoryMeasuresAPI,
+                            GnercAPI, HcojAPI, CivilServiceBureauAPI)
 from deadlines import DeadlineCalculator
 from state_fee import FeeCalculator
 from registries_api import (CompanyRegistryAPI, PropertyRegistryAPI, LienRegistryAPI,
-                            MovablePledgeAPI, LawyerRegistryAPI, NotaryAPI, ProcurementListsAPI,
-                            CompanyInfoAPI, GeostatRegisterAPI)
+                            MovablePledgeAPI, LawyerRegistryAPI, LawBureauRegistryAPI, NotaryAPI,
+                            ProcurementListsAPI, CompanyInfoAPI, GeostatRegisterAPI,
+                            MediatorRegistryAPI, InsolvencyPractitionerAPI, AuditorRegistryAPI,
+                            ArbitratorRosterAPI, RevenueServiceListsAPI)
+from court_registers_api import PublicNotificationAPI, InsolvencyAPI, HearingScheduleAPI
+from ip_api import SakpatentiAPI
+from sao_api import DataProtectionAPI, StateAuditAPI, OldPdpArchiveAPI, PdpJournalAPI
+from anticorruption_api import AssetDeclarationsAPI, PoliticalFinanceAPI, FaraAPI
+from person_search import PersonSearch, PERSON_SOURCES
 from pdf_text import extract_pdf_text, search_pdf
 
 matsne = MatsneAPI()
@@ -61,6 +78,13 @@ competition = CompetitionAgencyAPI()
 ombudsman = PublicDefenderAPI()
 procurement = ProcurementDisputeAPI()
 bar_ethics = BarEthicsAPI()
+comcom = ComComAPI()
+nbg_acts = NbgLegalActsAPI()
+nbg_sanctions = NbgSanctionsAPI()
+nbg_measures = NbgSupervisoryMeasuresAPI()
+gnerc = GnercAPI()
+hcoj = HcojAPI()
+csb = CivilServiceBureauAPI()
 deadline_calc = DeadlineCalculator()
 fee_calc = FeeCalculator(deadlines=deadline_calc)
 company_registry = CompanyRegistryAPI()
@@ -68,112 +92,166 @@ property_registry = PropertyRegistryAPI()
 lien_registry = LienRegistryAPI()
 pledge_registry = MovablePledgeAPI()
 lawyer_registry = LawyerRegistryAPI()
+law_bureaus = LawBureauRegistryAPI()
 notaries = NotaryAPI()
 procurement_lists = ProcurementListsAPI()
 companyinfo = CompanyInfoAPI()
 geostat = GeostatRegisterAPI()
+mediators = MediatorRegistryAPI()
+nbe_registers = InsolvencyPractitionerAPI()
+auditors = AuditorRegistryAPI()
+arbitrators = ArbitratorRosterAPI()
+rs_lists = RevenueServiceListsAPI()
+court_notices = PublicNotificationAPI()
+insolvency = InsolvencyAPI()
+hearings = HearingScheduleAPI()
+sakpatenti = SakpatentiAPI()
+pdp = DataProtectionAPI()
+sao = StateAuditAPI()
+pdp_archive = OldPdpArchiveAPI()
+pdp_journal_api = PdpJournalAPI()
+declarations = AssetDeclarationsAPI()
+political_finance = PoliticalFinanceAPI()
+fara = FaraAPI()
+person_search = PersonSearch(
+    company_registry=company_registry, property_registry=property_registry,
+    lien_registry=lien_registry, pledge_registry=pledge_registry,
+    companyinfo=companyinfo, geostat=geostat, political_finance=political_finance,
+    court_notices=court_notices, insolvency=insolvency, hearings=hearings,
+    lawyers=lawyer_registry, notaries=notaries, auditors=auditors, mediators=mediators,
+    declarations=declarations, sakpatenti=sakpatenti)
 
 app = FastMCP(
     "ordo",
     instructions=(
-        "Ordo — Georgia's legal ecosystem: legislation (matsne.gov.ge), common-court "
-        "decisions and acts (ecd.court.ge), Supreme Court cassation + Grand "
-        "Chamber (supremecourt.ge), Constitutional Court (constcourt.ge), and "
-        "the European Court of Human Rights (HUDOC). "
-        "Every court result carries an authority_level so you weigh precedent "
-        "correctly: 7=ECHR (supranational), 6=Constitutional Court, 5=Supreme "
-        "Grand Chamber (binding on all common courts), 4=Supreme cassation, "
-        "3=appeals, 2=first instance. "
-        "IMPORTANT: HUDOC (echr_* tools) rate-limits aggressively — make echr "
-        "requests sequentially (one at a time, wait between calls) and never "
-        "fire many in parallel; if a call returns an empty/error result, pause "
-        "a few seconds and retry once. Verify every citation against the "
-        "returned stable URL before relying on it. "
-        "Legislation: cite articles via matsne_get_article (not by reading whole "
-        "codes); when the facts happened in the past, pass as_of_date so you "
-        "apply the version then in force; confirm an act is in force with "
-        "matsne_check_status. Before quoting any law or decision in an answer, "
-        "run verify_citation on the quote; research_article gathers an "
-        "article's court practice in one call; parliament_* tools show pending "
-        "bills that may change the law soon. Deadlines: NEVER state a procedural "
-        "deadline from memory — use deadline_calculate / deadline_get_rule and "
-        "always relay their warning, quoted norm and URL to the user. The same applies to court state fees (სახელმწიფო ბაჟი): use fee_calculate / fee_get_rule, never amounts from memory. PDFs "
-        "(Grand Chamber, Supreme Court analytics, parliament files, agency "
-        "decisions) are read with pdf_get_text / pdf_search. Administrative-body "
-        "decisions (tax_*, rs_*, competition_*, ombudsman_*, procurement_*, "
-        "bar_ethics_*) carry authority_level 1: below every court. Public "
-        "registries (registry_* — companies, real estate, liens, movable pledges, "
-        "lawyers, notaries, procurement black/white lists), companyinfo_* "
-        "(Transparency International's company/people graph) and geostat_* "
-        "(statistical business register) are reference data: relay their "
-        "personal-data warning, mention only what the legal question needs, "
-        "and say that only an official extract has legal force. Search a person "
-        "by name only for a concrete legal purpose (due diligence, dispute, "
-        "enforcement, conflict check); namesakes are common — confirm identity "
-        "by personal number before attributing anything, and stay within "
-        "business roles. For complex company / counterparty checks combine "
-        "companyinfo_company (people, history, sanctions, blacklists), "
-        "geostat_company, registry_liens, registry_movable_pledges and "
-        "registry_property_parcel. Lower-court decisions after April 2020 are not "
-        "published anywhere (ecd.court.ge stops at 2020-04) — say so and use the "
-        "Supreme Court search."
+        "Ordo — Georgia's legal ecosystem in one server. SOURCES: legislation (matsne_*: "
+        "matsne.gov.ge), common courts (court_*: decisions 2018-01..2020-04, court notices served "
+        "by publication, hearing schedule of the Tbilisi City Court, insolvency filings), Supreme "
+        "Court (supreme_*: cassation, Grand Chamber, hearing schedule, analytics via "
+        "supreme_practice_*), Constitutional Court (constitutional_*), European Court of Human "
+        "Rights (echr_*: HUDOC case law + HUDOC-EXEC execution supervision), Parliament "
+        "(parliament_*: bills and legislative history), administrative bodies (tax_*, rs_*, "
+        "competition_*, ombudsman_*, procurement_dispute_*, bar_ethics_*) and regulators "
+        "(comcom_*, nbg_*, gnerc_*, hcoj_*, csb_*), the Personal Data Protection Service and "
+        "State Audit Office (pdp_*, sao_*), anti-corruption sources (asset_declaration_*, "
+        "political_finance_*, fara_search), the Sakpatenti IP registers (ip_*), public "
+        "registries (registry_*, companyinfo_*, geostat_*, rs_status_lists), deadline and state-fee "
+        "calculators (deadline_*, fee_*), PDF reading (pdf_*) and cross-source research "
+        "(verify_citation, verify_citations, research_article). person_find fans out a person "
+        "search across registries, court notices and political donations in one call. "
+        "AUTHORITY: every court / body result carries authority_level — weigh precedent by it: "
+        "7=ECHR (supranational), 6=Constitutional Court, 5=Supreme Court Grand Chamber (binding on "
+        "all common courts), 4=Supreme Court cassation (also the Supreme Disciplinary Chamber rows "
+        "of bar_ethics_search), 3=appeals, 2=first instance, 1=administrative bodies, regulators "
+        "and public registers (reviewable by courts). Analytical guidance of the Supreme Court is "
+        "4 but not binding — the Grand Chamber prevails. "
+        "ERRORS: a tool 'error' (rate limit, block, layout change, unreadable PDF, unverified act, "
+        "source down) is NEVER 'no results' — say what failed, and never infer absence from an "
+        "error or from an empty result of a source that says it is incomplete. "
+        "RATE LIMITS: supremecourt.ge allows 10 requests per minute and bans bots — call supreme_* "
+        "tools sequentially, never in parallel loops; on error_code blocked_for_bot_activity tell "
+        "the user the Supreme Court search is temporarily unavailable and give "
+        "https://www.supremecourt.ge/ka/cases; never work around a block. HUDOC (echr_*) "
+        "rate-limits bursts — make echr requests one at a time, pause and retry once on an "
+        "empty/error answer (a 403 Cloudflare challenge is a bot challenge, not 'no results'). "
+        "LEGISLATION: cite articles via matsne_get_article (not by reading whole codes); when the "
+        "facts happened in the past pass as_of_date so you apply the version then in force; "
+        "confirm an act is in force with matsne_check_status; parliament_* tools show pending "
+        "bills that may change the law soon. "
+        "VERIFY EVERY QUOTE: before quoting any law or decision in an answer run verify_citation "
+        "(or verify_citations for several quotes of one source). Use matched_text when the verdict "
+        "is close; mismatch, partial or not_found means DO NOT use the quote. research_article "
+        "gathers an article's court practice in one call. "
+        "DEADLINES AND FEES: NEVER state a procedural deadline from memory — use deadline_calculate "
+        "/ deadline_get_rule and always relay their warning, quoted norm and URL; the same for "
+        "court state fees (სახელმწიფო ბაჟი): fee_calculate / fee_get_rule, never amounts from "
+        "memory. "
+        "COVERAGE: ecd.court.ge holds common-court decisions only for 2018-01..2020-04 (nothing "
+        "newer is published anywhere) — say so and use the Supreme Court search for later practice. "
+        "PDFs (Grand Chamber, Supreme Court analytics, parliament files, agency, regulator and audit "
+        "decisions) are read with pdf_get_text / pdf_search; an 'unreadable' PDF must be read by "
+        "the user, never quoted as junk. "
+        "PERSONAL DATA AND IDENTITY: registries (registry_*, companyinfo_*, geostat_*), court "
+        "notices, insolvency filings, hearing schedules, political donations and asset declarations "
+        "are reference data — relay their personal-data warning, mention only what the legal "
+        "question needs, say that only an official extract has legal force, and build no profiles "
+        "of private individuals. A NAME MATCH IS NOT AN IDENTITY MATCH: every person hit is "
+        "match=id_confirmed (found by / showing the same ID or personal number) or match=name_only "
+        "(namesake risk). Attribute only id_confirmed hits; confirm a name_only hit by personal "
+        "number, organisation, position or year, and never merge name_only hits across sources. "
+        "Search a person by name only for a concrete legal purpose (due diligence, dispute, "
+        "enforcement, conflict check). For counterparty checks combine companyinfo_company, "
+        "geostat_company, registry_liens, registry_movable_pledges and registry_property_parcel. "
+        "SLOW SINGLE LOOKUPS: asset_declaration_* (officials only, paced at one request per 5 s; "
+        "the site's robots.txt asks for slow crawling) and ip_* (Sakpatenti; robots.txt disallows "
+        "automated access to its search) are on-demand single lookups — never loop over many "
+        "queries."
     ),
 )
 
 
 # ── Matsne (legislation) ─────────────────────────────────────
 
-@app.tool(description="Quick keyword autocomplete search of legislation — fastest endpoint (~0.5s). Returns up to 50 results with id, title, and active/expired status.")
-def matsne_suggest(text: str) -> list[dict]:
-    return matsne.suggest(text)
+@app.tool(description="""Fast title lookup of Georgian legislation on matsne.gov.ge (autocomplete over document TITLES). Returns {results: [{id (int), state: 'active'|'expired', title}], count, truncated, query_used, note?}. truncated=true means matsne's cap of 50 rows was reached and more documents match: narrow the text or use matsne_search (paged, with totals). The characters < and ' are removed from the text (matsne's firewall rejects them); query_used shows what was sent. Best way to find a known code or law by name; check `state` (active = in force, expired = repealed). Errors come back as {error, blocked?}: blocked=true means matsne answered with its Access Denied page, which can be the firewall OR a missing/restricted id - they cannot be told apart.""")
+def matsne_suggest(text: str) -> dict:
+    return matsne.suggest_search(text)
 
 
-@app.tool(description="Full-text legislative search with filters. Supports pagination (page is 0-indexed), date range (DD/MM/YYYY), document type (name from matsne_api.MatsneAPI.DOC_TYPES, e.g. 'კანონი'/'დადგენილება', or its numeric id), issuer organ, and sort order.")
-def matsne_search(
-    page: int = 0,
-    query: str = "",
-    limit: int = 20,
-    sort: str = "",
-    issuer: str = "",
-    doc_type: str = "",
-    number: str = "",
-    registration_code: str = "",
-    date_from: str = "",
-    date_to: str = "",
-) -> dict:
-    return matsne.search(
-        page=page, query=query, limit=limit, sort=sort,
-        issuer=issuer, doc_type=doc_type, number=number,
-        registration_code=registration_code,
-        date_from=date_from, date_to=date_to,
-    )
+@app.tool(description="""Search Georgian legislation on matsne.gov.ge (საკანონმდებლო მაცნე). IMPORTANT: by default (query_target='title') only document TITLES are searched; use query_target='text' to search inside the documents and 'all' for the site's extended search (very broad: thousands of hits). Results mix active, expired and not-yet-in-force documents unless you set status ('active' = in force, 'expired' = repealed, 'toBeActivated' = adopted, not yet in force); every result carries its own `status`, `number`, `doc_type`, `organ` and `date` (the SIGNING date). Default order is signing date, newest first, so the document you want is often not first (use matsne_suggest for a known code). Dates: date_from/date_to filter the SIGNING date, published_from/published_to the PUBLICATION date on matsne (use these for 'what is new'); accepted formats DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, YYYY-MM-DD; invalid dates are errors (matsne itself silently ignores bad dates). page is 0-based; limit 1..200; sort one of signingDate_desc|signingDate_asc|publishDate_desc|publishDate_asc|typeName_asc|typeName_desc|issuerName_asc|issuerName_desc; query max 128 chars (< and ' are removed). doc_type is a document type such as 'კანონი' or 'დადგენილება'. label = one of matsne's 18 subject classifiers (exact text or a unique fragment, e.g. 'კოდექსები'). lang='en' searches the English translations. Returns {documents, count, page, limit, has_more, total_pages, applied_filters (every filter that was sent, normalised - check it), notes?, warnings?, total? (with_total=true adds one request for the exact total)}; or {error, blocked?}.""")
+def matsne_search(query: str = "", page: int = 0, limit: int = 20, sort: str = "", issuer: str = "",
+                  doc_type: str = "", number: str = "", registration_code: str = "",
+                  date_from: str = "", date_to: str = "", published_from: str = "",
+                  published_to: str = "", status: str = "", query_target: str = "title",
+                  with_total: bool = False, label: str = "", lang: str = "ka") -> dict:
+    return matsne.search(page=page, query=query, limit=limit, sort=sort, issuer=issuer,
+                         doc_type=doc_type, number=number, registration_code=registration_code,
+                         date_from=date_from, date_to=date_to, published_from=published_from,
+                         published_to=published_to, status=status, query_target=query_target,
+                         with_total=with_total, label=label, lang=lang)
 
 
-@app.tool(description="Get full legislative document: metadata (incl. status/expiry_date), text, structure tree, back-references, and comments in one call. Optional historical version: publication (0 = original text) or as_of_date (DD/MM/YYYY or YYYY-MM-DD). Text is cut at max_chars — for a single article use matsne_get_article instead of reading a whole code.")
-def matsne_get_document(doc_id: int, publication: int | None = None,
-                        as_of_date: str = "", max_chars: int = 20000) -> dict:
+@app.tool(description="""Get a legislative document: metadata (incl. status / expiry_date / in_force) and TEXT, paged. Text is returned in windows: max_chars (default 20000; 0 = everything) starting at offset; the window is cut at a word boundary and the result carries text_offset, text_total_chars, text_truncated and next_offset - call again with offset=next_offset to continue (next_offset null = end). The text never contains the amendment-history list or site footer; set include_amendments=true for the structured list of amending acts. The structure tree, comments and back-references are large and OFF by default (include_tree / include_comments / include_back_references); comments are whole-act visitor comments (unmoderated opinions, never authoritative) and back_references all citing documents. publication (0 = original) or as_of_date selects a historical version for the text (tree/comments/back-references are always current). Failed sub-requests are listed in `errors` (never silent). For ONE article use matsne_get_article, for a table of contents matsne_list_articles; for a whole code read it page by page.""")
+def matsne_get_document(doc_id: int, publication: int | None = None, as_of_date: str = "",
+                        include_tree: bool = False, include_comments: bool = False,
+                        include_back_references: bool = False, include_amendments: bool = False,
+                        max_chars: int = 20000, offset: int = 0) -> dict:
     if as_of_date:
         picked = matsne.version_for_date(doc_id, as_of_date)
         if "error" in picked:
             return picked
         publication = picked["publication"]
-    doc = matsne.get_document(doc_id, publication)
+    doc = matsne.get_document(doc_id, publication, include_tree=include_tree,
+                              include_comments=include_comments,
+                              include_back_references=include_back_references,
+                              max_chars=max_chars, offset=offset,
+                              include_amendments=include_amendments)
     if as_of_date:
         doc["as_of_date"] = as_of_date
         doc["version"] = picked
-    if max_chars and len(doc.get("text", "")) > max_chars:
-        doc["text_total_chars"] = len(doc["text"])
-        doc["text"] = doc["text"][:max_chars]
-        doc["text_truncated"] = True
     return doc
 
 
-@app.tool(description="Get ONE article of a law by human citation — e.g. article='361', law='სამოქალაქო კოდექსი' (or 'civil code', any grammatical case, or doc_id). Superscript articles as '1507¹' or '1507^1'. Optional part (ნაწილი number) extracts that part. as_of_date (DD/MM/YYYY or YYYY-MM-DD) returns the version in force on that date — use it whenever the facts happened in the past. lang='en' returns matsne's unofficial English translation (+ PDF link) when one exists. Returns text + stable URL to cite.")
-def matsne_get_article(article: str, law: str = "", doc_id: int = 0, part: int | None = None,
+@app.tool(description="""Get ONE article of a law by human citation, e.g. article='361', law='სამოქალაქო კოდექსი' (or 'civil code', 'CrPC', any grammatical case, or doc_id). Superscript articles as '580¹' or '580^1' (the same key is used by matsne_list_articles). Optional part (ნაწილი) as 2, '2', '2¹' or '2^1' - exact match: part 2 never contains part 2¹; an article without numbered parts gives a part_error. as_of_date (DD/MM/YYYY or YYYY-MM-DD) returns the version in force on that date - use it whenever the facts happened in the past. lang='en' (or 'ka'; nothing else) returns matsne's unofficial English translation (+ PDF link) when one exists. Returns text, amendment_notes (the amending-act footnote lines under the article), a stable URL to cite, and publication/version_date. IMPORTANT: if the result has a `warning` / `other_matches_detail`, the page also holds a second, bracketed block with the same number - an amendment shown ahead of its entry into force ('ამოქმედდეს <date>'); read it before relying on `text`. A U+FFFD warning means matsne's own text is mangled at that spot - check the official PDF before quoting.""")
+def matsne_get_article(article: str, law: str = "", doc_id: int = 0, part: int | str | None = None,
                        as_of_date: str = "", publication: int | None = None,
                        lang: str = "ka") -> dict:
     return matsne.get_article(article, law=law, doc_id=doc_id, part=part,
                               publication=publication, as_of_date=as_of_date, lang=lang)
+
+
+@app.tool(description="""Table of contents of a law: every article key, display label and heading (+ size in characters), parsed exactly like matsne_get_article, so every listed key can be fetched. Use it to find superscript articles ('580^1' = 580¹) or the first/last article of a chapter instead of guessing keys. law = name or abbreviation (civil code, CrPC, ...) or doc_id; publication / as_of_date select a historical version; lang 'ka' or 'en'. keys_with_other_matches names articles for which the page also shows a bracketed not-yet-in-force block (read them with matsne_get_article).""")
+def matsne_list_articles(doc_id: int = 0, law: str = "", publication: int | None = None,
+                         as_of_date: str = "", lang: str = "ka") -> dict:
+    return matsne.list_articles(doc_id=doc_id, law=law, publication=publication,
+                                as_of_date=as_of_date, lang=lang)
+
+
+@app.tool(description="""Read several articles of ONE law in a single request: articles = a list of keys (['361', '1507^1']) or a range string '361-365' (inclusive, in document order - superscript articles in between are included; list items may themselves be ranges, e.g. ['40', '67^1-70']). At most 30 articles per call (the error says how many were requested). Returns each article in the matsne_get_article shape (heading, text, amendment_notes, url, publication, version_date, plus warning / other_matches_detail when a bracketed pending block exists) and `missing` for keys not in this version. as_of_date / publication select the version; lang 'ka' or 'en'.""")
+def matsne_get_articles(articles: list[str] | str, law: str = "", doc_id: int = 0,
+                        publication: int | None = None, as_of_date: str = "",
+                        lang: str = "ka") -> dict:
+    return matsne.get_articles(articles, law=law, doc_id=doc_id, publication=publication,
+                               as_of_date=as_of_date, lang=lang)
 
 
 @app.tool(description="List all consolidated versions (რედაქციები) of a legislative document (publication index + date, 0 = original) and the amending acts behind each version (number, adoption/publication dates, link). Version dates are adoption dates of the amending act, not entry into force.")
@@ -181,65 +259,94 @@ def matsne_list_versions(doc_id: int) -> dict:
     return matsne.list_versions(doc_id)
 
 
-@app.tool(description="Diff two versions of a legislative document article by article: which articles were added, removed, or modified, with a unified diff of each change. to_publication omitted = current version; article limits the diff to one article.")
+@app.tool(description="""Diff two versions of a legislative document article by article. Returns the COMPLETE lists of added, removed and modified article keys ('1145', '580^1'), modified_count, and unified diffs for the first max_articles modified articles (default 30; 0 = all) in `diffs`, with diffs_shown / diffs_omitted / truncated - fetch an omitted article's diff by repeating the call with article='<key>'. to_publication omitted = current version; article limits the diff to one article (an unparseable value is an error). The page tail (amendment list, attachments) is not part of any article, so the last article is no longer reported as changed. Pending bracketed amendments ('ამოქმედდეს …') are not compared (the in-force block is).""")
 def matsne_compare_versions(doc_id: int, from_publication: int, to_publication: int | None = None,
-                            article: str = "") -> dict:
-    return matsne.compare_versions(doc_id, from_publication, to_publication, article)
+                            article: str = "", max_articles: int = 30) -> dict:
+    return matsne.compare_versions(doc_id, from_publication, to_publication, article, max_articles)
 
 
-@app.tool(description="'Is this still good law?' for a legislative act: in force or expired (with expiry date), latest version, the most recent amending acts, and how many documents cite it. Check this before relying on any act.")
+@app.tool(description="""'Is this still good law?' for a legislative act: in_force (true / false / null), status ('active', 'active_until' = matsne lists a FUTURE expiry date, see expires_on; 'expired'; 'unknown' = page unavailable, which can mean bot-block, PRO-restricted or a non-existent id), expiry_date, checked_on (today's date in Georgia, UTC+4, used for the comparison), latest version, the most recent amending acts and how many documents cite it (back_references_count = distinct citing documents, see back_references_basis; null on failure). Check this before relying on any act.""")
 def matsne_check_status(doc_id: int) -> dict:
     return matsne.check_status(doc_id)
 
 
-@app.tool(description="Get legislative document structure tree (hierarchical parts with Title and Anchor). Complex codes return deep nested trees.")
-def matsne_get_tree(doc_id: int, part_id: int = 0) -> dict:
-    return matsne.get_tree(doc_id, part_id)
+@app.tool(description="""Structure tree (chapters/articles with their page anchors `part_N`) of a legislative document. publication=None (default) = the CURRENT consolidated version; give a number from matsne_list_versions for an older one (0 = original text, not available for every document). Returns {publication, Title, Anchor, DocumentPart} - DocumentPart can be an object or an array. The anchors match the live page for the current publication and can be used with matsne_get_back_references / matsne_get_comments (part_N), but a few repealed articles share one anchor; to read an article use matsne_get_article. Errors: {error, blocked?} (blocked = Access Denied page: firewall OR missing id, indistinguishable).""")
+def matsne_get_tree(doc_id: int, publication: int | None = None) -> dict:
+    return matsne.get_tree(doc_id, publication=publication)
 
 
-@app.tool(description="List documents that cite or reference the given legislative document.")
-def matsne_get_back_references(doc_id: int, part_id: int = 0) -> list:
+@app.tool(description="""Documents that cite a legislative document (amending acts, regulations, explanations). part_id: '0' (default) = documents citing the act or ANY of its parts (distinct documents); 'DOCUMENT' = documents citing the act as a whole; a number N or 'part_N' = documents citing that part (anchors from matsne_get_tree). Returns [{id (int), title, group, groupOriginal, isExplanation, links}]; [] = nobody cites it (or the id is unknown); [{error}] on failure. Not a complete list of amending acts - use matsne_list_versions for those.""")
+def matsne_get_back_references(doc_id: int, part_id: str = "0") -> list[dict]:
     return matsne.get_back_references(doc_id, part_id)
 
 
-@app.tool(description="Get comments on a legislative document or specific part.")
-def matsne_get_comments(doc_id: int, part_id: int = 0) -> list:
+@app.tool(description="""Visitor comments on a legislative document on matsne.gov.ge. part_id: 'DOCUMENT' (default) = comments on the act as a whole; a number N or 'part_N' = comments on one article/part; '0' or 'index' = NOT comments but the list of parts that have comments (partId, partTitle, count, url). WARNING: comments are unmoderated personal opinions of site visitors, often informal or transliterated - never an official interpretation or legal authority (each has authoritative=false). Commenter e-mail/login/ids are not returned (author = display name + stated interest). Errors: [{error, blocked?}].""")
+def matsne_get_comments(doc_id: int, part_id: str = "DOCUMENT") -> list[dict]:
     return matsne.get_comments(doc_id, part_id)
 
 
-@app.tool(description="Get inline HTML fragment for a linked legislative document part.")
-def matsne_get_linked(doc_id: int, anchor: str = "DOCUMENT:1;HEADER:1;") -> dict:
-    return matsne.get_linked(doc_id, anchor)
+@app.tool(description="""Low-level: matsne's inline fragment endpoint for the CURRENT text. DANGEROUS for citation: its numbering does not always match the tree/page anchors - it can return the whole document (default anchor 'document' = 700,000+ characters), an empty result, or a neighbouring article; the result's `warning` says when. To read a specific article use matsne_get_article / matsne_get_articles instead. as_text=true (default here) returns plain text, max_chars caps it (truncated, total_chars). Errors: {error, blocked?}.""")
+def matsne_get_linked(doc_id: int, anchor: str = "document", as_text: bool = True,
+                      max_chars: int = 20000) -> dict:
+    return matsne.get_linked(doc_id, anchor, as_text=as_text, max_chars=max_chars)
 
 
-@app.tool(description="Quick keyword search of active legislation using the suggest endpoint.")
-def matsne_search_by_keyword(keyword: str, max_results: int = 10) -> list[dict]:
-    return matsne.search_by_keyword(keyword, max_results)
+@app.tool(description="""Quick keyword lookup of legislation by TITLE (via matsne's suggest endpoint, at most 50 candidates). By default returns only documents currently IN FORCE (only_active=true); only_active=false also returns repealed ones with their status. Returns [{id (int), title, status, url}] or [{error, blocked?}] on failure. For paging, date filters or full-text use matsne_search.""")
+def matsne_search_by_keyword(keyword: str, max_results: int = 10,
+                             only_active: bool = True) -> list[dict]:
+    return matsne.search_by_keyword(keyword, max_results, only_active)
 
 
-@app.tool(description="Check if any legislative documents were published today.")
-def matsne_has_today() -> str:
-    return "yes" if matsne.has_today() else "no"
+@app.tool(description="""Has matsne.gov.ge published at least one document TODAY (publication date, Georgia time UTC+4)? Returns {published_today: bool, date}; {error} if matsne could not be queried (never a false 'no'). Based on the publication date, not the signing date.""")
+def matsne_has_today() -> dict:
+    try:
+        return {"published_today": matsne.has_today(), "date": str(matsne._georgia_today())}
+    except Exception as e:  # the wrapper raises RuntimeError; never turn any failure into a 'no'
+        return {"error": str(e)}
 
 
-@app.tool(description="Get legislative documents published today (if any).")
+@app.tool(description="""All documents published on matsne.gov.ge today (Georgia date, UTC+4; publication date, not signing date; every page). Each row: id, title, date (signing date), number, doc_type, organ, status, url. [] = nothing published yet today; [{error}] on failure.""")
 def matsne_today_documents() -> list[dict]:
     return matsne.today_documents()
 
 
+@app.tool(description="""Everything matsne.gov.ge PUBLISHED between two dates (inclusive; date_to defaults to date_from) - the 'what is new / what changed' feed, e.g. matsne_published('18/11/2026') -> 26 documents. Uses the publication date (a document signed on the 13th may be published on the 18th). Formats DD/MM/YYYY, DD-MM-YYYY, DD.MM.YYYY, YYYY-MM-DD. Pages through ALL pages (max 2000 documents; complete=false + note if the cap was hit). Returns {date_from, date_to, count, documents: [{id, title, date (signing), number, doc_type, organ, status, url}], complete, note?} or {error, documents (partial), complete: false}.""")
+def matsne_published(date_from: str, date_to: str = "") -> dict:
+    return matsne.published_on(date_from, date_to)
+
+
 # ── Common courts (ecd.court.ge) ─────────────────────────────
 
-@app.tool(description="Search common-court decisions (ecd.court.ge). COVERAGE: only decisions dated 2018-01 to 2020-04 — lower-court decisions after April 2020 are not published anywhere (Organic Law on Common Courts art. 13(3¹) not implemented); use supreme_search for later practice. Filters: case number, decision date range (YYYY-MM-DD), instance (1=first, 2=appeals, 3=supreme), court code, case category, litigation type (dispute category/article), decision type, full-text terms. texts: one word = substring match (stems OK, e.g. 'ალიმენტ'); several words = exact phrase of whole adjacent words (write '361-ე მუხლის', not '361-ე მუხლ'); several list items = AND. End a word with * to OR-search all its case forms (e.g. 'სამოქალაქო კოდექსის 361-ე მუხლ*'). take ≤ 50. For one article prefer court_search_article. Results carry authority_level.")
+@app.tool(description="""Search common-court decisions (ecd.court.ge). COVERAGE: only decisions dated 2018-01 to 2020-04. Lower-court decisions after April 2020 are not published anywhere (Organic Law on Common Courts art. 13(3¹) is not implemented), so use supreme_search for later practice.
+
+Filters:
+- case_no: the FULL 18-digit number exactly as in a result's case_number. Partial numbers never match.
+- date range: YYYY-MM-DD; DD/MM/YYYY and DD.MM.YYYY are also accepted.
+- instance_id: 1=first, 2=appeals, 3=supreme.
+- court_code: the 3-digit CourtId from court_classifiers kind=courts, e.g. '033'.
+- case_category_id, decision type_id.
+- litigation_type_id: the numeric LitigationTypeId, NOT the compound 'Id'.
+An invalid filter returns an error and is never silently ignored.
+
+texts:
+- One word is a substring match, so stems work (e.g. 'ალიმენტ').
+- Several words are an exact phrase of whole adjacent words: write '361-ე მუხლის', not '361-ე მუხლ'.
+- Several list items are ANDed.
+- End a word with * to OR-search all its case forms ('სამოქალაქო კოდექსის 361-ე მუხლ*').
+
+Paging: take is at most 50. skip+take must stay at or below 10,000 (the index's result window); deeper paging returns an error - narrow by dates or court instead. has_more tells whether more pages exist.
+
+For one article prefer court_search_article. Results carry authority_level.""")
 def court_search_decisions(
     case_no: str = "",
     date_from: str = "",
     date_to: str = "",
-    instance_id: str = "",
+    instance_id: int | str = "",
     court_code: str = "",
-    case_category_id: str = "",
-    litigation_type_id: str = "",
-    type_id: str = "",
-    texts: list[str] = None,
+    case_category_id: int | str = "",
+    litigation_type_id: int | str = "",
+    type_id: int | str = "",
+    texts: list[str] | None = None,
     skip: int = 0,
     take: int = 20,
     expand: bool = True,
@@ -248,19 +355,25 @@ def court_search_decisions(
         case_no=case_no,
         date_from=date_from or None,
         date_to=date_to or None,
-        instance_id=instance_id or "",
-        court_code=court_code or "",
-        case_category_id=case_category_id or "",
-        litigation_type_id=litigation_type_id or "",
-        type_id=type_id or "",
+        instance_id=instance_id,
+        court_code=court_code,
+        case_category_id=case_category_id,
+        litigation_type_id=litigation_type_id,
+        type_id=type_id,
         texts=texts or [],
         skip=skip, take=take, expand=expand,
     )
 
 
-@app.tool(description="Common-court decisions (ecd.court.ge, 2018-01..2020-04) citing ONE article. article like '361' or '151^1'; law in the GENITIVE as decisions write it ('სამოქალაქო კოდექსის', 'სისხლის სამართლის კოდექსის'). mode: auto | phrase (law + article adjacent) | cooccur (both anywhere — higher recall) | classifier (Criminal Code / Administrative Offences Code article classifier). total is a lower bound unless total_exact.")
+@app.tool(description="""Common-court decisions (ecd.court.ge, 2018-01..2020-04) that cite ONE article.
+
+- article: '361', '151^1' or '151¹'. Anything else returns an error.
+- law: in the GENITIVE as decisions write it ('სამოქალაქო კოდექსის', 'სისხლის სამართლის კოდექსის').
+- mode: auto | phrase (law and article adjacent) | cooccur (both anywhere, higher recall) | classifier (Criminal Code / Administrative Offences Code litigation-type codes; these are recorded almost only on first-instance criminal decisions, so classifier counts are a LOWER BOUND and total_exact is always false in this mode - read the 'warning').
+
+total is a lower bound unless total_exact is true. Do not report a lower bound as a complete count.""")
 def court_search_article(article: str, law: str = "", mode: str = "auto", part: str = "",
-                         instance_id: str = "", case_category_id: str = "",
+                         instance_id: int | str = "", case_category_id: int | str = "",
                          date_from: str = "", date_to: str = "", skip: int = 0,
                          take: int = 20) -> dict:
     return ecd.search_article(article, law=law, mode=mode, part=part or None,
@@ -270,20 +383,28 @@ def court_search_article(article: str, law: str = "", mode: str = "auto", part: 
                               skip=skip, take=take)
 
 
-@app.tool(description="Get the full text of a common-court decision by its DecisionDocumentId and InstanceId (both come from court_search_decisions results).")
+@app.tool(description="Get the full text of a common-court decision by its DecisionDocumentId and InstanceId (both come from court_search_decisions results). An unknown id or wrong instance_id returns {error, not_found: true}. Ids are per instance, so use the pair from the search result.")
 def court_get_decision(decision_document_id: int, instance_id: int) -> dict:
     return ecd.get_decision(decision_document_id, instance_id)
 
 
-@app.tool(description="Look up classifier dictionaries for decision search filters. kind: instances, courts, case_categories, litigation_types, decision_types. Pass instance_id and/or case_category_id to cascade.")
+@app.tool(description="""Classifier dictionaries for the court_search_decisions filters. kind is one of: instances, courts, case_categories, litigation_types, decision_types. Pass instance_id and/or case_category_id to cascade.
+
+The usable filter codes are CourtId (3-digit string) and LitigationTypeId (numeric, not the compound 'Id').
+
+litigation_types: the server repeats each type once per instance; dedupe=true keeps one row per LitigationTypeId. The server cuts unfiltered lists at 10,000 rows ('truncated': true + warning) - filter by case_category_id and filter_text, e.g. the article number '177'. limit caps the rows returned (rows_before_limit says how many there were).
+
+An invalid instance_id returns an error.""")
 def court_classifiers(
     kind: str = "instances",
-    instance_id: str = "",
-    case_category_id: str = "",
+    instance_id: int | str = "",
+    case_category_id: int | str = "",
     filter_text: str = "",
+    dedupe: bool = True,
+    limit: int = 500,
 ) -> dict:
-    iid = instance_id or None
-    cid = case_category_id or None
+    iid = instance_id if instance_id not in ("", None) else None
+    cid = case_category_id if case_category_id not in ("", None) else None
     if kind == "instances":
         return ecd.get_instances()
     if kind == "courts":
@@ -291,24 +412,96 @@ def court_classifiers(
     if kind == "case_categories":
         return ecd.get_case_categories(iid, filter_text)
     if kind == "litigation_types":
-        return ecd.get_litigation_types(iid, cid, filter_text)
+        return ecd.get_litigation_types(iid, cid, filter_text, dedupe=dedupe, limit=limit)
     if kind == "decision_types":
         return ecd.get_decision_types(iid, filter_text)
     return {"error": f"Unknown kind: {kind}"}
 
 
-@app.tool(description="Verify a court act (სასამართლო აქტი) by its barcode (შტრიხკოდი) and case number. Returns the document name and a PDF download link.")
+@app.tool(description="""Verify a court act (სასამართლო აქტი) by its barcode (შტრიხკოდი) AND case number, both exactly as printed on the document.
+
+Returns verified: true, plus document_name and pdf_url, only when ecd.court.ge holds a matching act. verified: false (pdf_url null) means NO act matches - tell the user the document could not be verified; it may be mistyped or not genuine.
+
+An 'error' without 'verified' means the check itself failed. Never present an unverified act as verified.""")
 def court_verify_act(barcode: str, case_no: str) -> dict:
     return ecd.verify_act(barcode, case_no)
 
 
+# ── Court notices, insolvency filings, hearings (court_registers_api.py) ──
+
+@app.tool(description="""Court notices served by publication (საჯარო შეტყობინება, CPC art. 78) on ecd.court.ge. These are summonses, judgments, default judgments, rulings and claims that a court could not deliver personally.
+
+Search:
+- party: name text matched against addressee/parties. One word is a substring; several words are an exact phrase.
+- case_no.
+- dates: publication date range.
+- court_code: 3-digit, from court_classifiers.
+- notice_type: id from court_notice_types.
+- skip/take: take <= 50.
+At least a party (>= 3 chars), case_no or date range is required.
+
+COVERAGE: only notices currently published (about the last 4 months); this is not an archive.
+
+Names match as text only. There is no personal number, so namesakes are common and every item is match:'name_only'. A notice is not proof of the outcome. Relay the warning, confirm identity before attributing anything to a person, and mention only what the legal question needs.""")
+def court_notices_search(party: str = "", case_no: str = "", date_from: str = "",
+                         date_to: str = "", court_code: str = "", notice_type: str = "",
+                         skip: int = 0, take: int = 20) -> dict:
+    return court_notices.search(party=party, case_no=case_no, date_from=date_from or None,
+                                date_to=date_to or None, court_code=court_code,
+                                notice_type=notice_type, skip=skip, take=take)
+
+
+@app.tool(description="Notice types for court_notices_search(notice_type=…), e.g. 8 = default judgment (დაუსწრებელი გადაწყვეტილება), 3 = summons (უწყება).")
+def court_notice_types() -> dict:
+    return court_notices.notice_types()
+
+
+@app.tool(description="Insolvency (bankruptcy / rehabilitation) filings in Georgian courts (ecourt.ge). Search by party (participant name text, >= 3 chars), case_no, filing date range and court_code (codes from insolvency_courts: Tbilisi, Kutaisi, Rustavi, Gori, Zestafoni). 20 rows per page (page is 1-based); total covers all matches, back to at least 2017. Each item: case_no, court, judge, parties, filed_date, url. Names match as text only (items are match:'name_only', namesakes possible). A filing is not a ruling. Relay the warning and confirm identity before attributing.")
+def insolvency_search(party: str = "", case_no: str = "", date_from: str = "",
+                      date_to: str = "", court_code: str = "", page: int = 1) -> dict:
+    return insolvency.search(party=party, case_no=case_no, date_from=date_from or None,
+                             date_to=date_to or None, court_code=court_code, page=page)
+
+
+@app.tool(description="Court codes for insolvency_search(court_code=…).")
+def insolvency_courts() -> dict:
+    return insolvency.courts()
+
+
+@app.tool(description="""Hearing schedule of the Tbilisi City Court (tcc.court.ge), searched by party or judge name text (party required, >= 3 chars). Dates default to today through today+30 days; earlier dates also work. category: all | criminal | civil | administrative. Each item: hearing_date, hearing_time, sides, judge, room, case_category.
+
+Other courts (Tbilisi/Kutaisi appeals, Batumi/Kutaisi/Rustavi city) have no searchable schedule and are not covered; for the Supreme Court use supreme_hearing_schedule.
+
+A hearing is not a judgment and says nothing about the outcome. Names match as text only (match:'name_only'). Relay the warning and confirm identity before attributing.""")
+def court_hearings_search(party: str, date_from: str = "", date_to: str = "",
+                          category: str = "all", page: int = 0) -> dict:
+    return hearings.search(party=party, date_from=date_from or None, date_to=date_to or None,
+                           court="tbilisi_city", category=category, page=page)
+
+
 # ── Supreme Court (supremecourt.ge) ──────────────────────────
 
-@app.tool(description="Search Supreme Court cassation decisions. palata: 0=administrative, 1=civil, 2=criminal. Filters: case number, date range (YYYY/MM/DD), judge, result code, appeal-type code, category/kind, and up to 6 full-text terms. Result codes are in the tool description of supreme_classifiers.")
+@app.tool(description="""Search Supreme Court of Georgia cassation decisions (supremecourt.ge), 30 per page.
+
+Filters:
+- palata: 0=administrative, 1=civil, 2=criminal.
+- case number.
+- decision dates: YYYY-MM-DD, DD/MM/YYYY or DD.MM.YYYY.
+- judge: at least 3 characters.
+- result code and appeal-type code: from supreme_classifiers.
+- category / kind codes: from supreme_case_categories; palata 0/1 only.
+- texts: up to 6 full-text terms, ANDed.
+
+Results carry total, total_pages and has_more. The site does not order same-date decisions stably, so repeats across pages are removed ('duplicates_removed'); for complete lists narrow by dates.
+
+RATE LIMIT: the site allows 10 requests per minute and bans bots. Ordo spaces requests about 7 s apart and caches them, so call this tool sequentially, never in parallel loops. Errors carry an error_code:
+- 'rate_limited': wait retry_after_seconds.
+- 'blocked_for_bot_activity': the site has blocked this server's IP. Tell the user the Supreme Court search is temporarily unavailable and give https://www.supremecourt.ge/ka/cases.
+- 'empty_response' / 'layout_changed': NOT 'no results'.""")
 def supreme_search(
     palata: int = 1,
     page: int = 1,
-    texts: list[str] = None,
+    texts: list[str] | None = None,
     case_number: str = "",
     date_from: str = "",
     date_to: str = "",
@@ -326,12 +519,12 @@ def supreme_search(
     )
 
 
-@app.tool(description="Get the full text of a Supreme Court cassation decision by case id and palata (both come from supreme_search results).")
+@app.tool(description="Get the full text of a Supreme Court cassation decision by case id and palata (both come from supreme_search results). Unknown id/palata gives an error with not_found: true. The same 10 requests/minute limit and the same error codes as supreme_search apply.")
 def supreme_get_case(case_id: int, palata: int) -> dict:
     return supreme.get_case(case_id, palata)
 
 
-@app.tool(description="Supreme Court result (shedegi) and appeal-type (sSaxe) codes for the supreme_search filters.")
+@app.tool(description="Supreme Court result (shedegi) and appeal-type (sSaxe) codes for the supreme_search filters. Category/kind codes: use supreme_case_categories.")
 def supreme_classifiers() -> dict:
     return {
         "result_codes": supreme.RESULT_CODES,
@@ -340,14 +533,45 @@ def supreme_classifiers() -> dict:
     }
 
 
-@app.tool(description="Supreme Court GRAND CHAMBER decisions — the binding norm interpretations (authority_level 5, mandatory for all common courts). category: civil, criminal, admin, or norms (compiled norm interpretations). Returns PDF links; the title includes date + case number + summary. Read or search a PDF with pdf_get_text / pdf_search (old legacy-font PDFs are converted to Unicode).")
+@app.tool(description="Category codes for supreme_search(category=…), or, given category, the kind codes for supreme_search(kind=…). palata 0 (administrative) or 1 (civil); the criminal chamber has no categories. Read live from the court's search form (counts toward supremecourt.ge's 10 requests/minute limit; same error codes as supreme_search).")
+def supreme_case_categories(palata: int = 1, category: str = "") -> dict:
+    return supreme.case_categories(palata, category)
+
+
+@app.tool(description="""Supreme Court GRAND CHAMBER decisions: the binding norm interpretations (authority_level 5, mandatory for all common courts). category: civil, criminal, admin, or norms (the compiled norm interpretations).
+
+Each item is a PDF with title, year, date (ISO, when the title gives day and month) and case_number.
+
+The court's static archive has nothing after 2017 (civil), 2014 (criminal) and 2009 (admin). Look for later Grand Chamber rulings with supreme_search (texts=['დიდი პალატა']).
+
+Read a PDF with pdf_get_text / pdf_search.""")
 def supreme_grand_chamber(category: str = "civil") -> dict:
     return supreme.grand_chamber(category)
 
 
+@app.tool(description="Supreme Court of Georgia published hearing schedule (supremecourt.ge/ka/schedule): upcoming ORAL hearings only (a handful; most cassation cases are decided without one). Each item: chamber, start/end (ISO), case_number, category, judge, parties. Optional filters: party (text, >= 3 chars) and case_number. A hearing is not a decision; party names match as text only (namesakes possible), so items are match:'name_only'. Relay the warning; confirm identity before attributing.")
+def supreme_hearing_schedule(party: str = "", case_number: str = "") -> dict:
+    return supreme.hearing_schedule(party=party, case_number=case_number)
+
+
 # ── Constitutional Court (constcourt.ge) ─────────────────────
 
-@app.tool(description="Search Constitutional Court of Georgia judicial acts. Filters: fullsearch (name/number/result), intext (full-text inside act texts), number (e.g. 'N1/21/1727'), name, date range, quantity (10-100), sort. Results carry authority_level 6.")
+@app.tool(description="""Search Constitutional Court of Georgia acts (authority_level 6).
+
+Search fields:
+- fullsearch: title / number / result, partial. Claimants appear in titles ('X v. Parliament of Georgia').
+- intext: full text; phrase=true for an exact phrase.
+- number: e.g. 'N1/21/1727'.
+- name.
+- date range: YYYY-MM-DD or DD/MM/YYYY.
+
+Filters: judge, collegium, defendant, result and act_type each take ids or names from constitutional_filters, e.g. collegium='პლენუმი', defendant='საქართველოს პარლამენტი', act_type='გადაწყვეტილება'. An ambiguous name returns an error listing the candidates.
+
+Paging: quantity is 10/20/50/100. Use page; total_pages and has_more come back.
+
+Items carry act_type, number, date (ISO), collegium, judges, defendants and result.
+
+WARNING: the site's intext search is not deterministic. Repeated runs return different acts, so intext results are flagged results_unstable. Treat them as a sample and confirm with fullsearch, number or filters.""")
 def constitutional_search_acts(
     fullsearch: str = "",
     intext: str = "",
@@ -357,21 +581,54 @@ def constitutional_search_acts(
     date_to: str = "",
     quantity: int = 20,
     sort: str = "",
+    page: int = 1,
+    judge: list[str] | None = None,
+    collegium: list[str] | None = None,
+    defendant: list[str] | None = None,
+    result: list[str] | None = None,
+    act_type: list[str] | None = None,
+    phrase: bool = False,
 ) -> dict:
     return constcourt.search_acts(
         fullsearch=fullsearch, intext=intext, number=number, name=name,
-        date_from=date_from, date_to=date_to, quantity=quantity, sort=sort,
+        date_from=date_from, date_to=date_to, quantity=quantity, sort=sort, page=page,
+        judge=judge, collegium=collegium, defendant=defendant, result=result,
+        act_type=act_type, phrase=phrase,
     )
 
 
-@app.tool(description="Get the full text of a Constitutional Court act by its legal id (from constitutional_search_acts results).")
+@app.tool(description="""Full text of a Constitutional Court act by its legal id (from constitutional_search_acts). Also returns:
+- source_file_url: the court's .doc/.docx original.
+- citation: the court's own citation string; use it when citing.
+- related_acts.
+
+An unknown id returns {error, not_found: true}.""")
 def constitutional_get_act(legal_id: int) -> dict:
     return constcourt.get_act(legal_id)
 
 
+@app.tool(description="Option lists for constitutional_search_acts filters: judge, collegium (პლენუმი / I კოლეგია / II კოლეგია), defendant (state bodies), result, act_type. Each [{id, name}].")
+def constitutional_filters() -> dict:
+    return constcourt.filter_options()
+
+
 # ── European Court of Human Rights (HUDOC) ───────────────────
 
-@app.tool(description="Search European Court of Human Rights case law (HUDOC). Filters: respondent state code (e.g. 'GEO' for Georgia), Convention article (e.g. '6', '8'), application number, free-text keyword, language. Results carry authority_level 7. NOTE: HUDOC rate-limits aggressively — call sequentially (not in parallel), and if a call returns empty/error, pause a few seconds and retry once.")
+@app.tool(description="""Search European Court of Human Rights case law (HUDOC, authority_level 7).
+
+Filters:
+- respondent: state code, e.g. 'GEO'.
+- article: Convention article, e.g. '6', '6-1', '8', 'P1-1'.
+- appno: application number.
+- text: free-text word or phrase, searched in the full text.
+- doc_type: judgment | decision | communicated | legal_summary.
+- importance: 1=key case ... 4=low; key_cases_only=true is the same as importance 1.
+- date_from/date_to: document date.
+- language: 'ENG' / 'FRE' = originals; 'GEO' = Georgian translations and summaries, mostly by the Supreme Court of Georgia's Human Rights Centre (unofficial; cite the original); '' = any language.
+
+Each item carries doc_type, formation, date (the judgment/decision date; publication_date separately), importance_label, articles and conclusion.
+
+HUDOC rate-limits bursts (it answers HTTP 404): call it sequentially and retry once after a pause. A 403 with Cloudflare challenge is a bot challenge, not 'no results'.""")
 def echr_search(
     respondent: str = "",
     article: str = "",
@@ -380,38 +637,70 @@ def echr_search(
     language: str = "ENG",
     start: int = 0,
     length: int = 20,
+    doc_type: str = "",
+    importance: str = "",
+    date_from: str = "",
+    date_to: str = "",
+    key_cases_only: bool = False,
 ) -> dict:
     return echr.search(
         respondent=respondent, article=article, appno=appno, text=text,
-        language=language, start=start, length=length,
+        language=language, start=start, length=length, doc_type=doc_type,
+        importance=importance, date_from=date_from, date_to=date_to,
+        key_cases_only=key_cases_only,
     )
 
 
-@app.tool(description="Get the full text of an ECHR decision by its HUDOC itemid (from echr_search results). NOTE: HUDOC rate-limits — call sequentially and retry once if empty/error.")
+@app.tool(description="Get the full text of an ECHR decision by its HUDOC itemid (from echr_search results). itemid must look like '001-57574'. An unknown or empty document returns {error, not_found: true}. NOTE: HUDOC rate-limits - call sequentially and retry once if empty/error.")
 def echr_get_case(itemid: str) -> dict:
     return echr.get_case(itemid)
 
 
+@app.tool(description="""Execution of an ECHR judgment under Committee of Ministers supervision (HUDOC-EXEC). Best key: appno (application number, e.g. '4100/24'); or text (case name). respondent defaults to 'GEO'. Returns:
+- cases: status 'pending' (still supervised) or 'closed' (final resolution); supervision 'standard' or 'enhanced'; case_type 'leading' or 'repetitive'; judgment_date. English and French rows are both listed.
+- documents: action plans and reports, decisions, resolutions.
+Authority: the Committee of Ministers' supervision record; cite it as such. Call sequentially like echr_search.""")
+def echr_execution_status(appno: str = "", text: str = "", respondent: str = "GEO",
+                          start: int = 0, length: int = 20) -> dict:
+    return echr.execution_status(appno=appno, respondent=respondent, text=text,
+                                 start=start, length=length)
+
+
 # ── Parliament (info.parliament.ge) ──────────────────────────
 
-@app.tool(description="Search bills in the Parliament of Georgia (კანონპროექტები), newest first — laws being drafted that may soon change the legislation. query matches bill/package names (Georgian, e.g. 'საგადასახადო კოდექს'); bill_type_id: 1=law draft, 11=organic law (codes that are organic laws, e.g. the Labour Code, are amended by type 11), 12=constitutional law, 2=parliament resolution. name_match=false means the hit came from another bill in the same package. Each result shows its current stage (I/II/III hearing, კანონი = adopted). With query + bill_type_id, bills whose own name matches are filtered server-side (fast); related bills (query only in the package / a sibling bill) need a slow scan — scan_related: default only when the page runs past the name matches; true = always (exact total); false = never. limit ≤ 50.")
-def parliament_search_bills(query: str = "", bill_type_id: int | None = None,
-                            page: int = 1, limit: int = 20,
-                            scan_related: bool | None = None) -> dict:
+@app.tool(description="""Search bills in the Parliament of Georgia (კანონპროექტები), newest first - laws being drafted that may soon change the legislation. query matches bill/package names; the LAST word is reduced to its stem automatically ('საგადასახადო კოდექსი' is searched as 'საგადასახადო კოდექს', because amendments are titled '...კოდექსში ცვლილების...'); exact_query=true disables this; the result shows query_original / query_used. bill_type_id: 1=law draft, 11=ORGANIC law (codes that are organic laws, e.g. Labour Code and Election Code, are amended by type 11 - search both 1 and 11), 12=constitutional law, 2=parliament resolution (bill types: parliament_bill_types). Filters: registered_from / registered_to (DD/MM/YYYY, DD-MM-YYYY or YYYY-MM-DD, inclusive), initiator (substring, e.g. 'მთავრობა'), registration_number (EXACT, e.g. '388/2-XIმპ-1'), pending_only=true (bills whose last stage is not final; client-side over the newest 600 matches - see total / total_at_least / has_more; old never-decided bills also count as pending, check registration_date). With any filter or pending_only only bills whose OWN name matches are listed (the site ignores filters together with its text field; scan_related=true is then refused). name_match=false means the hit came from another bill of the same package. Each bill shows current_stage (I/II/III hearing, კანონი = adopted), finished, review_procedure (expedited procedure request) and bill_note. With query + bill_type_id: own-name matches server-side (fast); related bills need a slow scan (scan_related: default only when the page runs past the name matches; true = always, exact total; false = never). Totals: total is exact or null; total_at_least is always a lower bound; has_more says whether further pages exist. limit 1..50, page >= 1 (otherwise an error).""")
+def parliament_search_bills(query: str = "", bill_type_id: int | None = None, page: int = 1,
+                            limit: int = 20, scan_related: bool | None = None,
+                            exact_query: bool = False, registered_from: str = "",
+                            registered_to: str = "", initiator: str = "",
+                            registration_number: str = "", pending_only: bool = False) -> dict:
     return parliament.search_bills(query, bill_type_id=bill_type_id, page=page, limit=limit,
-                                   scan_related=scan_related)
+                                   scan_related=scan_related, exact_query=exact_query,
+                                   registered_from=registered_from, registered_to=registered_to,
+                                   initiator=initiator, registration_number=registration_number,
+                                   pending_only=pending_only)
 
 
-@app.tool(description="Full legislative history of one bill (id from parliament_search_bills): every stage (initiated version, I/II/III hearing, resolutions, adopted law) with dates, vote counts, committees, and downloadable files (draft text, explanatory note, current wording of the amended articles, committee conclusions) — read them with pdf_get_text; older adopted-law files are scans without a text layer.")
-def parliament_get_bill(bill_id: int) -> dict:
-    return parliament.get_bill(bill_id)
+@app.tool(description="""Full legislative history of one bill (id from parliament_search_bills; unknown id -> error 'Bill N not found'): every stage (initiated version, I/II/III hearing, resolutions, adopted law) with dates, session/bureau numbers, vote counts for/against (abstentions are not published), resolution, committees, and downloadable files (draft text, explanatory note, current wording of the articles being amended, committee conclusions) - read them with pdf_get_text; older adopted-law files are scans without a text layer. Also review_procedure (expedited procedure), bill_note, package_id (siblings: parliament_package_bills). File `listed_size` is the size the site lists before stamping; PDFs download ~10% larger. with_files=false skips the file/committee requests (faster).""")
+def parliament_get_bill(bill_id: int, with_files: bool = True) -> dict:
+    return parliament.get_bill(bill_id, with_files=with_files)
+
+
+@app.tool(description="All bills of one legislative package (package_id from parliament_search_bills / parliament_get_bill): the main law plus the accompanying amendment bills, each with type, stage and finished flag - the usual way to see what ELSE changes together with a law.")
+def parliament_package_bills(package_id: int) -> dict:
+    return parliament.get_package_bills(package_id)
+
+
+@app.tool(description="All parliamentary bill types with their ids (51: law draft 1, resolution 2, organic law 11, constitutional law 12, code 17, committee conclusion, report ...) for the bill_type_id filter of parliament_search_bills.")
+def parliament_bill_types() -> dict:
+    return parliament.bill_types()
 
 
 # ── Cross-source research ────────────────────────────────────
 
-@app.tool(description="Anti-hallucination check: does the quoted text really appear in the cited source? source='matsne' (+ law or doc_id, optional article/part/as_of_date), 'ecd' (+ decision_document_id, instance_id), 'supreme' (+ case_id, palata), 'constitutional' (+ legal_id), 'echr' (+ itemid), 'pdf' (+ url — Grand Chamber, analytics, parliament files; the page is returned). Verdict: exact / close (same passage, wording differs — use matched_text) / partial / not_found (do not attribute). Run it on every quote before putting it in an answer.")
+@app.tool(description="""Anti-hallucination check: does the quoted text really appear in the cited source? Run it on EVERY quote before it goes into an answer. source='matsne' (+ law or doc_id; optional article, part, as_of_date), 'ecd' (+ decision_document_id AND instance_id), 'supreme' (+ case_id, palata 0/1/2), 'constitutional' (+ legal_id), 'echr' (+ itemid like '001-57574'), 'pdf' (+ url; the page is returned). Required ids are checked before any request. Pass article (and part) for matsne so the quote is compared with that article only. Matching ignores case, quote marks („ “ " « »), dashes, spacing and trailing punctuation, and works on whole words. VERDICTS: 'exact' = the quote is verbatim. 'close' = same passage, small wording differences and NO critical token changed - cite matched_text (the source's own wording), not your quote. 'mismatch' = the quote matches a passage but MISSTATES it: a number, date, article/part reference, negation (არ, ვერ, not...), modal/obligation word (უნდა, შეუძლია, ვალდებულია, უფლება, may, must...), time unit (დღე vs თვე) or month differs. DO NOT USE a mismatching quote; `differences` (word-level diff) and `critical_differences` show exactly what changed (e.g. quote '44' vs source '14'); quote matched_text instead. 'partial' = related passage, quote not accurate - do not cite. 'not_found' = nothing matches - do not attribute the quote to this source. Other results: 'source_unavailable' (error says why: missing id, source down), 'invalid_quote' (under 10 characters). `advice` says what to do. For several quotes against one source use verify_citations.""")
 def verify_citation(quote: str, source: str, law: str = "", doc_id: int = 0,
-                    article: str = "", part: int | None = None, as_of_date: str = "",
+                    article: str = "", part: int | str | None = None, as_of_date: str = "",
                     decision_document_id: int = 0, instance_id: int = 0,
                     case_id: int = 0, palata: int = 1, legal_id: int = 0,
                     itemid: str = "", url: str = "") -> dict:
@@ -423,59 +712,73 @@ def verify_citation(quote: str, source: str, law: str = "", doc_id: int = 0,
     )
 
 
-@app.tool(description="One-call research of a law article: its text (optionally as_of_date) plus the court practice citing it — Constitutional Court, Supreme Court (chamber chosen by the law) and common courts — ordered by authority_level, with hit counts. Search uses the Georgian citation form (e.g. 'სამოქალაქო კოდექსის 361-ე მუხლ'). Read the decisions before relying on them.")
-def research_article(article: str, law: str = "", doc_id: int = 0,
-                     as_of_date: str = "", max_results: int = 5) -> dict:
-    return research.research_article(article, law=law, doc_id=doc_id,
-                                     as_of_date=as_of_date, max_results=max_results)
+@app.tool(description="""Verify up to 20 quotes against ONE source with a single fetch (same source/id arguments and verdicts as verify_citation: exact / close / mismatch / partial / not_found; 'mismatch' = a number, negation, modal word, unit or reference differs - do not use the quote, see critical_differences). Returns results in the order of `quotes` (each with the quote, verdict, similarity, matched_text, differences, critical_differences, advice), `summary` (verdict counts) and `all_exact`. Use it to check a whole memo's quotes from one article or decision.""")
+def verify_citations(quotes: list[str], source: str, law: str = "", doc_id: int = 0,
+                     article: str = "", part: int | str | None = None, as_of_date: str = "",
+                     decision_document_id: int = 0, instance_id: int = 0,
+                     case_id: int = 0, palata: int = 1, legal_id: int = 0,
+                     itemid: str = "", url: str = "") -> dict:
+    return research.verify_citations(
+        quotes, source, law=law, doc_id=doc_id, article=article, part=part,
+        as_of_date=as_of_date, decision_document_id=decision_document_id,
+        instance_id=instance_id, case_id=case_id, palata=palata,
+        legal_id=legal_id, itemid=itemid, url=url,
+    )
+
+
+@app.tool(description="""One-call research of a law article: its text (optionally as_of_date) plus the court practice citing it - Constitutional Court (authority 6), Supreme Court (4, chamber chosen by the law) and common courts (ecd, 2-3) - strongest first. Search uses the Georgian citation form: core codes 'სამოქალაქო კოდექსის 361-ე მუხლ'; other laws '„<title>“ საქართველოს [ორგანული ]კანონის <N>-ე მუხლ' (precision 'low': matched on the title only). Constitutional Court and ecd hits are VERIFIED: the top max_results hits are fetched and kept only if the article is cited next to the law name (verified_mentions / checked / unverified_dropped / unverified_ids; each kept item has `mention`; verify_hits=false skips this and is faster). Totals: Constitutional `total_is_page_cap` = one result page, not a count; Supreme `total_approximate` (two ANDed substrings, no abbreviations); ecd total is a lower bound and only covers 2018-01..2020-04. A source that failed (rate limit HTTP 429 after two back-offs, outage, block) is NEVER dropped silently: see `missing_sources` and `partial: true` and tell the user the picture is incomplete. ECHR is not searched here (use echr_search); Grand Chamber norm interpretations: supreme_grand_chamber. Takes 20-40 s. Read the decisions before relying on them.""")
+def research_article(article: str, law: str = "", doc_id: int = 0, as_of_date: str = "",
+                     max_results: int = 5, verify_hits: bool = True) -> dict:
+    return research.research_article(article, law=law, doc_id=doc_id, as_of_date=as_of_date,
+                                     max_results=max_results, verify_hits=verify_hits)
 
 
 # ── Procedural deadlines (deadlines.py) ──────────────────────
 
-@app.tool(description="List procedural-deadline types (civil appeal, cassation, private complaint, default-judgment objection, administrative lawsuit/complaint, criminal appeal/cassation, labour disputes, limitation periods) with the law article each period is read from. No periods are stored — they are read live from matsne.")
+@app.tool(description="""List the 30 procedural-deadline types with the law article each period is read from: civil appeal, cassation, private complaint, default-judgment objection; application to annul a judgment / reopen proceedings (CPC 426: general one-month term, ECtHR judgment, UN committee decision); administrative-court appeal, cassation, private complaint and lawsuits; GAC administrative complaints; criminal appeal, cassation, restoration motion; labour disputes; civil limitation periods incl. tort (Civil Code 1008); setting aside an arbitral award (Law on Arbitration 42); tax disputes (Tax Code 299, 305). No periods are stored - they are read live from matsne. `special_regime_warning: true` marks administrative-court procedures whose general term can be displaced by a SHORTER special APC chapter (e.g. 5-day private complaint, art. 21^107). Not covered (use deadline_calculate_custom and cite the norm): statement of defence (court-set), the CPC 259^1 appearance window, enforcement-proceedings terms, Constitutional Court claim terms, terms counted in hours.""")
 def deadline_list_procedures() -> list[dict]:
     return deadline_calc.list_procedures()
 
 
-@app.tool(description="Live text of the norm that sets a procedural deadline: the period with its quoted sentence, start-rule norms and the counting rules (start day, months, non-working days). Use it before stating any deadline. as_of_date = date of the triggering event (version then in force).")
+@app.tool(description="""Live text of the norm that sets a procedural deadline: the period with its quoted sentence, start-rule norms and the counting rules (start day, months, non-working days), each verified against the live wording. Use it before stating any deadline. as_of_date = date of the triggering event (version then in force), YYYY-MM-DD, DD/MM/YYYY, DD.MM.YYYY or DD-MM-YYYY (day first; an unparseable or impossible date is an error, never ignored). Administrative-court (admin_*) results carry special_regime_warning - read it. Errors are {error, warning}; relay the warning.""")
 def deadline_get_rule(procedure: str, as_of_date: str = "") -> dict:
     return deadline_calc.get_deadline_rule(procedure, as_of_date)
 
 
-@app.tool(description="Compute the last day of a procedural term from the live norm and live counting/holiday rules. start_date (YYYY-MM-DD or DD/MM/YYYY) is the triggering event (delivery/announcement of the reasoned decision, acquaintance with the act). status: computed | conservative | not_computed (ambiguous norm — no date guessed). extra_holidays: ad-hoc non-working days declared by government (YYYY-MM-DD). ALWAYS relay the warning, the quoted sentence and the URL to the user; the start date and special rules must be verified by a lawyer.")
+@app.tool(description="""Compute the last day of a procedural term from the live norm and live counting/holiday rules. start_date (YYYY-MM-DD, DD/MM/YYYY, DD.MM.YYYY or DD-MM-YYYY, day first) is the triggering event (delivery/announcement of the reasoned decision, acquaintance with the act). status: computed | conservative | not_computed (ambiguous or changed norm - no date guessed). Holidays: the Labour Code version in force on the start date, re-read at the computed end date (the end-date version wins if it differs; see holidays_basis and interpretation_notes); as_of_date pins the law version (and its holiday list) instead. extra_holidays: ad-hoc non-working days declared by government, same date formats; EVERY item must parse - a bad item is an error (nothing is dropped). Criminal-procedure results whose last day is a non-working day carry an interpretation note (CrPC 86 does not shift the deadline - check court intake). admin_* results carry special_regime_warning (shorter special APC terms). ALWAYS relay the warning, the quoted sentence and the URL; the start date and special rules must be verified by a lawyer.""")
 def deadline_calculate(procedure: str, start_date: str, as_of_date: str = "",
                        extra_holidays: list[str] | None = None) -> dict:
     return deadline_calc.calculate_deadline(procedure, start_date, as_of_date, extra_holidays)
 
 
-@app.tool(description="Compute a period the agent found in another norm (e.g. a special 5-day term) using the live counting rules of a regime: civil_procedure, administrative_procedure, criminal_procedure, general_administrative, civil_code. unit: days, weeks, months, years, working_days. Cite law + article: the norm is fetched and a mismatch with the stated period is flagged. Relay the warning.")
+@app.tool(description="""Compute a period the agent found in another norm (e.g. a special 5-day term) using the live counting rules of a regime: civil_procedure, administrative_procedure, criminal_procedure, general_administrative, civil_code, tax_code (days only), arbitration_law (days only). unit: days, weeks, months, years, working_days; value: a whole number >= 1 with per-unit maximums (days 36500, weeks 5200, months 1200, years 100, working_days 10000 - larger is an error). Cite law + article (+ part, superscripts as "2^1"): the norm is fetched and a mismatch with the stated period is flagged. start_date/as_of_date: day-first formats; an invalid as_of_date is an error. extra_holidays: every item must parse. Relay the warning.""")
 def deadline_calculate_custom(start_date: str, value: int, unit: str = "days",
                               regime: str = "civil_procedure", law: str = "", article: str = "",
-                              part: int | None = None, as_of_date: str = "",
+                              part: int | str | None = None, as_of_date: str = "",
                               extra_holidays: list[str] | None = None) -> dict:
     return deadline_calc.calculate_custom(start_date, value, unit=unit, regime=regime, law=law,
                                           article=article, part=part, as_of_date=as_of_date,
                                           extra_holidays=extra_holidays)
 
 
-@app.tool(description="Public holidays (non-working days) of a year, parsed live from the Labour Code + Orthodox Easter dates, with the source article.")
+@app.tool(description="""Public holidays (non-working days) of a year (1900-2099), parsed live from the Labour Code holiday article + Orthodox Easter dates, with the source article. Which law: as_of_date = that version; otherwise a past year uses the version in force DURING that year (read at 1 January and 31 December - if the list changed during the year the result says so: `changed_during_year` with both lists and the change date, `dates` = days that are holidays in both, `uncertain_dates` = the rest); the current or a future year uses the current version. A matsne version date is the amending act's ADOPTION date, not its entry into force. If no version exists for the year the result is an error (today's law is not applied to the past). Government-decreed extra holidays are not included. Relay the warning.""")
 def deadline_holidays(year: int, as_of_date: str = "") -> dict:
     return deadline_calc.holidays(year, as_of_date)
 
 
 # ── Court state fee (state_fee.py) ───────────────────────────
 
-@app.tool(description="List court state-fee (სახელმწიფო ბაჟი) types — property/non-property claim, appeal, cassation, private complaint, claim security, reopening, uncontested proceedings, bill of exchange, arbitration and mediation applications — with the Civil Procedure Code art. 39 sub-point each amount is read from. No amounts are stored — they are read live from matsne. Administrative-court claims use the same types (CPC 38(ე)).")
+@app.tool(description="""List court state-fee (სახელმწიფო ბაჟი) types - property/non-property claim, appeal, cassation, private complaint, claim security, reopening, uncontested proceedings, bill of exchange, arbitration and mediation applications - with the Civil Procedure Code art. 39 sub-point each amount is read from. No amounts are stored - they are read live from matsne. Administrative-court claims use the same types (CPC 38(ე)): a claim to annul an administrative act or to compel issuing one is a NON-property claim -> `claim_non_property` (fixed amount); use `claim_property` (percentage) only for a monetary claim.""")
 def fee_list_types() -> list[dict]:
     return fee_calc.list_fee_types()
 
 
-@app.tool(description="Live text of the norm that sets a court state fee: the quoted CPC art. 39(1) sub-point, extracted percentage + minimum or fixed amount, the per-instance ceilings for individuals / legal entities (art. 39(3)) and the magistrate rule (art. 39(2)). as_of_date = filing date (version then in force).")
+@app.tool(description="""Live text of the norm that sets a court state fee: the quoted CPC art. 39(1) sub-point, extracted percentage + minimum or fixed amount, the per-instance ceilings for individuals / legal entities (art. 39(3)), the magistrate rule (art. 39(2)) and, for court_mediation_claim, the additional fee payable if mediation fails. as_of_date = filing date (day-first formats; invalid -> error).""")
 def fee_get_rule(fee_type: str, as_of_date: str = "") -> dict:
     return fee_calc.get_fee_rule(fee_type, as_of_date)
 
 
-@app.tool(description="Compute a court state fee in GEL from the live norm. claim_value (GEL) is required for percentage types (property claim/appeal/cassation, court-mediation claim) — determine it per CPC art. 40–41. party_type 'individual' | 'legal_entity' selects the art. 39(3) ceiling (status needs_input with both amounts if it matters and is missing). magistrate=true halves the fee (art. 39(2)). settlement: 'at_main_hearing' (halved) | 'before_main_hearing' (waived) for withdrawal, admission or settlement (art. 49). administrative=true adds the APC art. 9 exemptions. status: computed | conservative | needs_input | not_computed. Exemptions (CPC 46–48, special laws) are NOT applied automatically — check related_norms. ALWAYS relay the warning, the quoted sub-point and the URL.")
+@app.tool(description="""Compute a court state fee in GEL from the live norm. claim_value (GEL, a finite number >= 0; NaN/inf/non-numeric is an error) is required for percentage types (property claim/appeal/cassation, court-mediation claim) - determine it per CPC art. 40-41. party_type 'individual' | 'legal_entity' selects the art. 39(3) ceiling (status needs_input with both amounts if it matters and is missing). magistrate=true halves the fee (art. 39(2)). settlement: 'at_main_hearing' (halved) | 'before_main_hearing' (waived) for withdrawal, admission or settlement (art. 49). court_mediation_claim also returns additional_fee_if_mediation_fails (the extra fee due if mediation ends without settlement; ceilings/halving not applied to it). administrative=true only appends APC art. 9 (exemptions, halving on termination) to related_norms - NOTHING from APC 9 is applied to the amount. status: computed | conservative | needs_input | not_computed. Exemptions (CPC 46-48, APC 9, special laws) are NOT applied automatically - check related_norms. ALWAYS relay the warning, the quoted sub-point and the URL.""")
 def fee_calculate(fee_type: str, claim_value: float | None = None, party_type: str = "",
                   magistrate: bool = False, filing_date: str = "", settlement: str = "",
                   administrative: bool = False) -> dict:
@@ -484,73 +787,105 @@ def fee_calculate(fee_type: str, claim_value: float | None = None, party_type: s
 
 
 # ── Public registries (registries_api.py) ────────────────────
-# Anonymous endpoints only; CAPTCHA-protected pages (company extract, debtors registry)
-# are not wrapped. Every result carries a personal-data warning.
+# Anonymous endpoints only; CAPTCHA-protected pages (company extract, debtors registry,
+# taxpayer / VAT check) are not wrapped. Every result carries a personal-data warning.
 
-_REG = (" Input: identification code (9-digit company / 11-digit personal number), cadastral "
-        "code or company name. Reference data only: relay the personal-data `warning`; an official "
-        "extract prevails.")
-
-
-@app.tool(description="Company registry (NAPR entrepreneurs & non-commercial legal entities): find a legal entity or individual entrepreneur by identification code or name → id code, name, legal form, status (active / liquidated / code cancelled). Directors, partners and the extract are CAPTCHA-protected on the site and NOT available — tell the user to order an extract." + _REG)
-def registry_company_search(id_code: str = "", name: str = "", page: int = 1) -> dict:
-    return company_registry.search_companies(id_code=id_code, name=name, page=page)
+_REG = (" Reference data only: relay the personal-data `warning`; an official extract prevails, and an "
+        "empty result is not proof that nothing is registered. Person hits carry match='id_confirmed' "
+        "(found by / showing the same ID code or personal number) or match='name_only' (namesake risk — "
+        "never attribute a name_only hit to a person without confirming the personal number).")
 
 
-@app.tool(description="Company registry: entities in which an organization (by name) or a person/entity (by identification code) is registered as founder or partner — for corporate links and asset tracing." + _REG)
-def registry_company_participations(org_name: str = "", id_code: str = "", page: int = 1) -> dict:
-    return company_registry.find_participations(org_name=org_name, id_code=id_code, page=page)
+@app.tool(description="Company registry (NAPR entrepreneurs & non-commercial legal entities): find a legal entity or individual entrepreneur by identification code, name (substring, >= 4 characters), legal_form (individual_entrepreneur, general_partnership, cooperative, llc, jsc, limited_partnership, non_commercial, public_law_entity, foreign_company_branch, foreign_non_commercial_branch, free_industrial_zone_branch) and/or registered e-mail (must contain @). Filters are ANDed. Returns id code, name, legal form, status (active / liquidated / code cancelled), total, last_page; exact-name matches come first on each page. Large results: the site serves only the first 14 pages (210 rows) — deeper pages return an error asking you to narrow the search. Directors, partners and the extract are CAPTCHA-protected and NOT available — use companyinfo_company or order an extract." + _REG)
+def registry_company_search(id_code: str = "", name: str = "", page: int = 1, legal_form: str = "",
+                            email: str = "") -> dict:
+    return company_registry.search_companies(id_code=id_code, name=name, page=page,
+                                             legal_form=legal_form, email=email)
 
 
-@app.tool(description="Company registry applications filed in a period (default last 7 days) or one by registration number (e.g. B26439530). app_type: new_registration, change_of_data, reorganization, deregistration, extract, liquidation_start, liquidation_end, forced_liquidation_start, insolvency_start, insolvency_end, reorganization_start, reorganization_end, share_pledge, share_pledge_change, share_pledge_end, dissolution, redomiciliation_start. Useful to monitor insolvency / liquidation filings." + _REG)
+@app.tool(description="Company registry: entities in which someone is registered as founder or partner — by the participant's identification code (9-digit company code or 11-digit personal number; match id_confirmed), an organisation's name (org_name, substring), or a PERSON's first_name + last_name (both required, exact whole names, no prefixes; match name_only — namesakes are common). citizenship (Georgian country name, e.g. 'საქართველო') narrows a name search. Duplicate site rows are removed. An empty result is not proof of no participation; confirm a person by personal number in the entity's extract." + _REG)
+def registry_company_participations(org_name: str = "", id_code: str = "", page: int = 1,
+                                    first_name: str = "", last_name: str = "",
+                                    citizenship: str = "") -> dict:
+    return company_registry.find_participations(org_name=org_name, id_code=id_code, page=page,
+                                                first_name=first_name, last_name=last_name,
+                                                citizenship=citizenship)
+
+
+@app.tool(description="Company registry applications filed in a period (dates inclusive, YYYY-MM-DD; default the last 7 days including today) or one by registration number (e.g. B26439530, any case). app_type (or its numeric id): new_registration, change_of_data, conformity_with_new_law, reorganization, deregistration, state_forced_deregistration (deregistration by the registry under Law on Entrepreneurs art. 254), dissolution, dissolution_reversed, insolvency_start, insolvency_end, share_pledge, share_pledge_change, share_pledge_end, redomiciliation_start, redomiciliation_from_georgia, redomiciliation_to_georgia, defect_established, registration_decision_annulled, technical_correction, identification_details_change, extract, e_address_activation, email_phone_registration, contact_address_registration, special_plaintiff_status(_end), public_info_classification, information, document_copies, redomiciliation, defect_wrongly_registered, and the OLD-LAW types liquidation_start, liquidation_end, forced_liquidation_start, reorganization_start, reorganization_end — these have had NO filings since 2022-01-01, so to monitor companies that are ending use dissolution, deregistration, state_forced_deregistration and insolvency_start. The subject company is only on a CAPTCHA page; parties list the applicant/representative." + _REG)
 def registry_company_applications(date_from: str = "", date_to: str = "", app_type: str = "",
                                   reg_number: str = "", page: int = 1) -> dict:
     return company_registry.search_applications(date_from, date_to, app_type, reg_number, page)
 
 
-@app.tool(description="Real-estate registry parcel card by cadastral code (e.g. 01.18.04.009.016): area, parcel type, address, ownership type, registered owners and every registry document (extracts, cadastral plans) with a direct PDF link — read the newest extract with pdf_get_text for rights and encumbrances." + _REG)
+@app.tool(description="Company registry applications by APPLICANT ('განმცხადებლით ძებნა'): every filing a company or a person made (as applicant or representative), newest first — by id_code (9-digit company code / 11-digit personal number; match id_confirmed) or by a person's exact first_name + last_name (both required, first name in first_name; match name_only). Organisation NAMES do not work on the site: find the company's code with registry_company_search, then search by id_code. Items: reg_number, registered, app_id, service, status, parties." + _REG)
+def registry_company_applicants(id_code: str = "", first_name: str = "", last_name: str = "",
+                                page: int = 1) -> dict:
+    return company_registry.search_applicants(id_code=id_code, first_name=first_name,
+                                              last_name=last_name, page=page)
+
+
+@app.tool(description="Real-estate registry parcel card by cadastral code (e.g. 01.18.04.009.016; a unit code with more segments is resolved to its parcel): area, parcel type, address, ownership type, registered owners and every registry document (extracts, cadastral plans) with a direct PDF link — read the newest extract with pdf_get_text for rights and encumbrances. The extract can predate later seizures or transfers: check registry_liens and registry_property_applications for filings after its date. found=false explains why (only 5-segment parcel codes have a card)." + _REG)
 def registry_property_parcel(cadastral_code: str) -> dict:
     return property_registry.parcel(cadastral_code)
 
 
-@app.tool(description="Real-estate registry application book: transactions filed (sale, mortgage, lease, seizure...) with status and dates, by cadastral code, application number or applicant identification code (ID-code searches need a period; default last 90 days)." + _REG)
+@app.tool(description="Real-estate registry application book: transactions filed (sale, mortgage, lease, seizure...) with status and dates — by cadastral code, application number (12 digits exact; 6 digits = that sequence number in every year), applicant identification code, applicant NAME (person) or address (substring). Dates inclusive (YYYY-MM-DD), each bound optional. ID-code searches: default last 90 days, max 92 days per call. person-name and address searches: default last 3 days, max 7 days. The registry cuts requests at 60 s: organisation names in `person` time out — search organisations by id_code. Unknown cadastral codes return found=false. Name hits are match name_only." + _REG)
 def registry_property_applications(cadastral_code: str = "", reg_number: str = "", id_code: str = "",
-                                   date_from: str = "", date_to: str = "", page: int = 1) -> dict:
-    return property_registry.applications(cadastral_code, reg_number, id_code, date_from, date_to, page)
+                                   date_from: str = "", date_to: str = "", page: int = 1,
+                                   person: str = "", address: str = "") -> dict:
+    return property_registry.applications(cadastral_code, reg_number, id_code, date_from, date_to, page,
+                                          person=person, address=address)
 
 
-@app.tool(description="Seizure / prohibition / tax-lien registry (NAPR): liens on a person or entity (identification code) or on a property (cadastral code) → kind, object, active flag, basis (court ruling, enforcement or tax order with number and date), registration number and status." + _REG)
-def registry_liens(id_code: str = "", cadastral_code: str = "", page: int = 1) -> dict:
-    return lien_registry.search(id_code=id_code, cadastral_code=cadastral_code, page=page)
+@app.tool(description="Seizure / prohibition / tax-lien registry (NAPR): CURRENT liens on a person or entity (identification code → match id_confirmed, or NAME → match name_only: words in any order, each must start a word of the holder's name; holder_registry_id distinguishes different people with the same name, `namesakes` flags them) or on a property (cadastral code — a PREFIX match: exact_object=false rows are liens on units/other parcels under that code). lien_type: seizure | prohibition | registration_prohibition | tax_lien. object_type: whole_property, movable, real_estate, unspecified, intangible, incomplete_whole_property, registration_prohibition, legal_entity. Returns kind, object, basis (court ruling, enforcement or tax order with number and date), registration number, status. Annulled liens are not published." + _REG)
+def registry_liens(id_code: str = "", cadastral_code: str = "", page: int = 1, name: str = "",
+                   lien_type: str = "", object_type: str = "") -> dict:
+    return lien_registry.search(id_code=id_code, cadastral_code=cadastral_code, page=page, name=name,
+                                lien_type=lien_type, object_type=object_type)
 
 
-@app.tool(description="Movable-property / intangible-asset pledge and leasing registry (NAPR): records where the identification code is owner or creditor → subject, creditor, owner, status, app_id for details." + _REG)
-def registry_movable_pledges(id_code: str, page: int = 1) -> dict:
-    return pledge_registry.search(id_code, page)
+@app.tool(description="Lien-registry application book (who applied to register, change or lift a seizure, prohibition or tax lien, and when): by applicant (`person` = 9/11-digit ID code → match id_confirmed, or a name → match name_only; names are matched as a phrase, both word orders are tried), 12-digit reg_number and/or an inclusive date range (dates alone allowed). lien_type as in registry_liens. Details are CAPTCHA-protected." + _REG)
+def registry_lien_applications(person: str = "", reg_number: str = "", date_from: str = "",
+                               date_to: str = "", lien_type: str = "", page: int = 1) -> dict:
+    return lien_registry.applications(person=person, reg_number=reg_number, date_from=date_from,
+                                      date_to=date_to, lien_type=lien_type, page=page)
 
 
-@app.tool(description="One movable pledge/leasing record by app_id (from registry_movable_pledges): registration date and term, creditor, owner, pledged items, documents and scan links." + _REG)
+@app.tool(description="Movable-property / intangible-asset pledge and leasing registry (NAPR). The site searches the OWNER / DEBTOR side only: id_code = owner/debtor identification code (foreign persons: their ID with `country` = the site's country id, Georgia 995) and/or item_serial = the item's serial number / VIN (exact, case-sensitive). There is NO creditor/pledgee search: a bank or lessor will show few or no records, and 0 is NOT proof that a person's assets or an item are unencumbered. Returns kind, reg number, date, status, parties with roles (owner, debtor, creditor, lessor, lessee) and searched_roles; pages of 50." + _REG)
+def registry_movable_pledges(id_code: str = "", page: int = 1, item_serial: str = "",
+                             country: str = "995") -> dict:
+    return pledge_registry.search(id_code, page, item_serial=item_serial, country=country)
+
+
+@app.tool(description="Feed of filings in the movable pledge / leasing registry for an inclusive period (default last 7 days): new pledges and leasing, changes, terminations. kind: all | pledge | leasing. 5 rows per page. Use registry_movable_pledge_get(app_id) for registered rights." + _REG)
+def registry_movable_pledge_feed(date_from: str = "", date_to: str = "", kind: str = "all",
+                                 page: int = 1) -> dict:
+    return pledge_registry.new_registrations(date_from, date_to, kind, page)
+
+
+@app.tool(description="One movable pledge/leasing record by app_id (from registry_movable_pledges): registration date and term, creditor, owner, pledged items, documents and scan links. A non-existent app_id returns an error. item_text_truncated_by_site=true means the site shortened the item description (the full text is not available anonymously — read the scans)." + _REG)
 def registry_movable_pledge_get(app_id: int, max_chars: int = 6000) -> dict:
     return pledge_registry.get_pledge(app_id, max_chars)
 
 
-@app.tool(description="Georgian Bar Association unified members list: is a person a registered lawyer? Search by name or list number → list number and specializations. Suspension/disbarment is not shown — check bar_ethics_search.")
+@app.tool(description="Georgian Bar Association unified members list: is a person a registered lawyer? Search by name (any order, partial; match name_only) or list number (match id_confirmed) → list number and specializations. data_source='fallback_snapshot' means the live list could not be located and a stored snapshot was used (possibly stale). Suspension/disbarment is not shown — check bar_ethics_search.")
 def registry_lawyer_search(query: str, limit: int = 20) -> dict:
     return lawyer_registry.search(query, limit)
 
 
-@app.tool(description="Notary bureaus directory (my.gov.ge): notaries in a region — the API has three: თბილისი (default), აჭარა, რაიონები (rest of Georgia) — with optional city/district and name filter → name, district, phone, email.")
+@app.tool(description="Notary bureaus directory (my.gov.ge): every notary of a region — თბილისი (default), აჭარა, რაიონები, or '' for all three — optionally one city district (exact name; an ambiguous fragment such as 'ჩუღურეთი' returns the candidates) and a name filter (all words, any order). Paged locally, 20 per page, with total. Fields: name, region, district, mobile number, e-mail (the directory no longer publishes office addresses).")
 def registry_notary_search(region: str = "თბილისი", district: str = "", name: str = "", page: int = 1) -> dict:
     return notaries.search(region, district, name, page)
 
 
-@app.tool(description="Public procurement supplier lists (procurement.gov.ge), newest first: list_type black (banned from tenders), white (reliable), warned. One page → title, identification code, date, entry URL.")
+@app.tool(description="Public procurement supplier lists (procurement.gov.ge), newest first: list_type black (banned from tenders), white (reliable), warned. One page (5 entries) → title, identification code, date, entry URL, total_pages. A page past the end is an error.")
 def registry_procurement_list(list_type: str = "black", page: int = 1) -> dict:
     return procurement_lists.list_entries(list_type, page)
 
 
-@app.tool(description="Search a procurement supplier list (black / white / warned) for an identification code or company name, scanning up to max_pages pages (≤60). Not found within the scanned pages ≠ not listed.")
-def registry_procurement_search(query: str, list_type: str = "black", max_pages: int = 15) -> dict:
+@app.tool(description="Search a whole procurement supplier list (black / white / warned) for an identification code or company name. Every page is scanned (~80 pages for the black list, cached for an hour); complete=true means the entire list was checked, so 'not found' really means not listed. max_pages > 0 limits the scan (then complete=false).")
+def registry_procurement_search(query: str, list_type: str = "black", max_pages: int = 0) -> dict:
     return procurement_lists.search(query, list_type, max_pages)
 
 
@@ -559,41 +894,94 @@ def registry_procurement_get(url: str) -> dict:
     return procurement_lists.get_entry(url)
 
 
+@app.tool(description="Georgian Bar Association register of law BUREAUS (~430 law firms / law offices): name (all words, any order), published office address, phone, website. A bureau listing is not lawyer status and suspension is not shown — use registry_lawyer_search / bar_ethics_search for individual lawyers. list_all=true lists the register." + _REG)
+def registry_law_bureau_search(query: str = "", limit: int = 20, list_all: bool = False) -> dict:
+    return law_bureaus.search(query, limit, list_all)
+
+
+@app.tool(description="Mediators list of the Georgian Mediators Association (mediators.ge, ~330; not a state register): search by name (all words, any order; match name_only), paged locally → name, role, profile_url. Use registry_mediator_get(profile_url) for the list number, mediator type ('სასამართლო მედიატორი' = court mediator) and working languages." + _REG)
+def registry_mediator_search(name: str = "", page: int = 1, limit: int = 12) -> dict:
+    return mediators.search(name, page, limit)
+
+
+@app.tool(description="One mediator's profile (profile_url from registry_mediator_search): name, list number, mediator type (court mediator or not), working languages, short bio. Contacts are not returned." + _REG)
+def registry_mediator_get(profile_url: str) -> dict:
+    return mediators.get(profile_url)
+
+
+@app.tool(description="National Bureau of Enforcement public registers: kind='insolvency_practitioners' (გადახდისუუნარობის პრაქტიკოსები, ~16: authorization number/date/type, registration number, professional e-mail) or kind='private_enforcers' (კერძო აღმასრულებლები, ~21: licence number/date, registration number/date, office address). Optional name filter (match name_only). 'status' is the Bureau's raw flag — verify current standing with the Bureau." + _REG)
+def registry_enforcement_professionals(kind: str = "insolvency_practitioners", name: str = "",
+                                       limit: int = 100) -> dict:
+    if kind == "private_enforcers":
+        return nbe_registers.private_enforcers(name, limit)
+    if kind != "insolvency_practitioners":
+        return {"error": "kind must be 'insolvency_practitioners' or 'private_enforcers'"}
+    return nbe_registers.search(name, limit)
+
+
+@app.tool(description="SARAS (audit supervision service) registers: kind='firms' — audit firms by 9-digit id_code and/or name (authority statutory/non-statutory, quality monitoring done, restriction; detail_id for registry_audit_firm); kind='auditors' — statutory auditors by last name (Georgian; workplace, authority, restriction; match name_only). 10 per page with total and last_page." + _REG)
+def registry_auditor_search(kind: str = "firms", id_code: str = "", name: str = "", page: int = 1) -> dict:
+    if kind == "auditors":
+        return auditors.auditors(name, page)
+    if kind != "firms":
+        return {"error": "kind must be 'firms' or 'auditors'"}
+    return auditors.firms(id_code, name, page)
+
+
+@app.tool(description="One audit firm's SARAS profile (detail_id from registry_auditor_search): registration data, office contacts and the SANCTIONS list (date, sanction, decision file, appeal)." + _REG)
+def registry_audit_firm(detail_id: int) -> dict:
+    return auditors.firm(detail_id)
+
+
+@app.tool(description="Roster of arbitrators of the Georgian International Arbitration Centre (GIAC, ~94): name search (Latin script, any order, diacritic-insensitive; match name_only) → name and CV PDF link (read with pdf_get_text). This is one institution's roster — Georgia has no central register of arbitrators." + _REG)
+def registry_arbitrator_search(name: str = "", limit: int = 200) -> dict:
+    return arbitrators.search(name, limit)
+
+
+@app.tool(description="Revenue Service (rs.ge) special-status lists: list_key = company_status (international company status), charity, gambling_permits, mountain_region, authorized_exporters, aeo (authorized economic operators), pharma, tax_privileges. Filter by 9-digit id_code and/or name words. NOT the VAT-payer / taxpayer / tax-debt check — that service is reCAPTCHA-protected and is not available; absence from a list only means the company holds no such special status. Rows of individuals are returned without their name and personal number. Call with list_key='' for descriptions." + _REG)
+def rs_status_lists(list_key: str = "", id_code: str = "", name: str = "", page: int = 1, limit: int = 50) -> dict:
+    if not list_key:
+        return rs_lists.lists()
+    return rs_lists.search(list_key, id_code, name, page, limit)
+
+
 # ── companyinfo.ge + Geostat business register (registries_api.py) ──
 
-@app.tool(description="companyinfo.ge (Transparency International Georgia, monthly mirror of the NAPR business registry): find companies by name (substring) or identification code → company_id, id code, name, address, registration date, flags of linked datasets (sanctions, procurement blacklist/warning list, asset declarations of linked officials, financial reports, mining licences, construction permits). Individual entrepreneurs are excluded (site robots.txt)." + _REG)
+@app.tool(description="companyinfo.ge (Transparency International Georgia, monthly mirror of the NAPR business registry): find companies by name (substring) or identification code → company_id, id code, name, address, registration date, flags of linked datasets (sanctions, procurement blacklist/warning list, asset declarations of linked officials, financial reports, mining licences, construction permits). status (optional): registered | liquidated | active — an exact match on the status text (companies with other status texts are not reachable through it). Individual entrepreneurs are excluded (site robots.txt)." + _REG)
 def companyinfo_company_search(name: str = "", id_code: str = "", status: str = "", page: int = 1) -> dict:
     return companyinfo.search_companies(name=name, id_code=id_code, status=status, page=page)
 
 
-@app.tool(description="companyinfo.ge full company card by identification code (or company_id): status, form, address, email, CURRENT directors/partners with roles and shares, role history newest-first (history_limit), shareholders, companies it owns, reorganisations, business-registry size/activity, sanctions, procurement black/warning list, linked officials and their asset declarations, mining licences, construction permits, financial-report years. Best single call for counterparty due diligence; personal numbers are returned in full — use them to cross-check people in registry_liens, registry_movable_pledges, companyinfo_people_search." + _REG)
+@app.tool(description="companyinfo.ge full company card by identification code (or company_id): status, form, address, email, CURRENT directors/partners with roles and shares, role history newest first — up to history_limit current AND up to history_limit FORMER distinct person+role entries, with totals (role_history_total, _current_distinct, _former_distinct, _truncated) — shareholders, companies it owns, reorganisations, business-registry size/activity, sanctions, procurement black/warning list, linked officials and their asset declarations, mining licences, construction permits, financial-report years. found=false for an unknown code/id. Best single call for counterparty due diligence; personal numbers are returned in full — use them to cross-check people in registry_liens, registry_movable_pledges, companyinfo_people_search." + _REG)
 def companyinfo_company(id_code: str = "", company_id: int = 0, history_limit: int = 40) -> dict:
     return companyinfo.company(id_code=id_code, company_id=company_id, history_limit=history_limit)
 
 
-@app.tool(description="companyinfo.ge people search — persons registered as directors/partners/founders, by FULL name (first + last, substring) or by personal number. Use only for a concrete legal purpose (due diligence, dispute, enforcement, conflict check). Namesakes are common: the result lists them and an identity_warning — confirm the right person (personal number, roles) before attributing anything, then cross-check that personal number in the other registries (registry_liens, registry_movable_pledges, registry_property_applications, registry_company_participations)." + _REG)
+@app.tool(description="companyinfo.ge people search — persons registered as directors/partners/founders, by FULL name (first + last, substring; match name_only) or by personal number (match id_confirmed). candidate_identities counts the distinct personal numbers among the hits; namesakes lists repeated names. Pick the right person by personal number and roles before attributing anything, then cross-check that number in registry_company_participations, registry_liens, registry_lien_applications, registry_movable_pledges, registry_property_applications, registry_company_applicants." + _REG)
 def companyinfo_people_search(name: str = "", id_number: str = "", page: int = 1) -> dict:
     return companyinfo.search_people(name=name, id_number=id_number, page=page)
 
 
-@app.tool(description="companyinfo.ge person card by person_id (from companyinfo_people_search or companyinfo_company): business roles only — companies (current and former), role, date, ownership, sanctions, asset declarations. Home address is withheld." + _REG)
+@app.tool(description="companyinfo.ge person card by person_id (from companyinfo_people_search or companyinfo_company): business roles only — companies (current and former, with counts), role, date, ownership, sanctions, asset declarations. Home address is withheld; found=false for an unknown id." + _REG)
 def companyinfo_person(person_id: int) -> dict:
     return companyinfo.person(person_id)
 
 
-@app.tool(description="Geostat statistical business register (br.geostat.ge, ~1.15M entities): search/filter by name, identification code, NACE rev.2 activity code without the section letter ('64.19', '64.19.1' — find codes with geostat_activity_codes), region code ('11' = Tbilisi — geostat_regions), legal_form_id, size (small/medium/large/unknown), active. Returns activity, size, legal and actual address, director, registration date. Good for market / competitor lists. Cite 'საქსტატი'." + _REG)
+@app.tool(description="Geostat statistical business register (br.geostat.ge, ~1.16M entities): search/filter by name (phrase substring), identification code, NACE rev.2 activity code without the section letter ('64.19', prefix match) or a bare section letter ('K'), region code ('11' = Tbilisi — geostat_regions), legal_form_id and ownership_type (geostat_legal_forms), size (small/medium/large — unknown size cannot be filtered), active=true (inactive entities cannot be listed), head_name / partner_name (director / partner name substring — person search, match name_only). Returns total, last_page, activity, size, legal and actual address, director, registration date. Cite 'საქსტატი'." + _REG)
 def geostat_search(name: str = "", id_code: str = "", activity_code: str = "", region_code: str = "",
                    legal_form_id: int = 0, size: str = "", active: bool | None = None,
-                   page: int = 1, limit: int = 20) -> dict:
-    return geostat.search(name, id_code, activity_code, region_code, legal_form_id, size, active, page, limit)
+                   page: int = 1, limit: int = 20, head_name: str = "", partner_name: str = "",
+                   ownership_type: int = 0) -> dict:
+    return geostat.search(name, id_code, activity_code, region_code, legal_form_id, size, active, page, limit,
+                          head_name=head_name, partner_name=partner_name, ownership_type=ownership_type)
 
 
-@app.tool(description="Geostat business register entity by identification code: activity, size, ownership, legal + actual address, director, dates, director history (representatives), dated name and address history. Statistical register — NAPR is the legal one. Cite 'საქსტატი'." + _REG)
-def geostat_company(id_code: str) -> dict:
-    return geostat.company(id_code)
+@app.tool(description="Geostat business register entity by identification code: activity, size, ownership, legal + actual address, director, dates, director history (representatives, newest first, up to representatives_limit, with representatives_total), dated name and address history. Statistical register — NAPR is the legal one. Cite 'საქსტატი'." + _REG)
+def geostat_company(id_code: str, representatives_limit: int = 100) -> dict:
+    return geostat.company(id_code, representatives_limit)
 
 
-@app.tool(description="Find NACE rev.2 activity codes in the Geostat dictionary by Georgian keyword or code prefix (e.g. 'ბანკ', '64.19') — for geostat_search filters.")
+@app.tool(description="Find NACE rev.2 activity codes in the Geostat dictionary by Georgian keyword or code prefix (e.g. 'ბანკ', '64.19', 'K64') — for geostat_search filters.")
 def geostat_activity_codes(query: str, limit: int = 20) -> dict:
     return geostat.activity_codes(query, limit)
 
@@ -603,22 +991,70 @@ def geostat_regions() -> dict:
     return geostat.regions()
 
 
+@app.tool(description="Geostat lookup lists for geostat_search: legal-form ids (legal_form_id), ownership-type ids (ownership_type: private local / private foreign / state / municipal / mixed) and size classes.")
+def geostat_legal_forms() -> dict:
+    return geostat.legal_forms()
+
+
+# ── Sakpatenti: trademarks, patents, designs (ip_api.py) ─────
+
+@app.tool(description="""Georgian trademark register (Sakpatenti / საქპატენტი). Search by owner (holder/applicant name text), name (the mark's word element), number (registration number) or application_number ('132253/3'); match: contains | identical | fuzzy. Number searches are always exact.
+
+20 rows per page; one call is one page. Rows give application/registration number, dates, expiry, status, owner, Nice classes, image and detail_url. The mark text itself comes from ip_get_record.
+
+The register can lag: confirm status in an official Sakpatenti extract. Owner names match as text (match:'name_only'). Single lookups only; do not loop over many queries (Sakpatenti's robots.txt disallows automated access to the search path).""")
+def ip_trademark_search(owner: str = "", name: str = "", number: str = "",
+                        application_number: str = "", page: int = 1,
+                        match: str = "contains") -> dict:
+    return sakpatenti.search_trademarks(owner=owner, name=name, number=number,
+                                        application_number=application_number,
+                                        page=page, match=match)
+
+
+@app.tool(description="Georgian patents and utility models (Sakpatenti). Search by owner (applicant/holder text), name (invention title), number (patent number, e.g. 'P 2015 6377 B') or application_number (case number). 20 rows per page. CAUTION: Georgian-script searches of the patent register often return 0 even when patents exist. 0 is not proof of absence; try the Latin-script owner name or the number. Same warnings and single-lookup rule as ip_trademark_search.")
+def ip_patent_search(owner: str = "", name: str = "", number: str = "",
+                     application_number: str = "", page: int = 1,
+                     match: str = "contains") -> dict:
+    return sakpatenti.search_patents(owner=owner, name=name, number=number,
+                                     application_number=application_number,
+                                     page=page, match=match)
+
+
+@app.tool(description="Georgian industrial designs (Sakpatenti). Search by owner, name (design title), number (registration number) or application_number ('1505/4-001'). 20 rows per page; rows include Locarno class, dates, status and image. Same warnings and single-lookup rule as ip_trademark_search.")
+def ip_design_search(owner: str = "", name: str = "", number: str = "",
+                     application_number: str = "", page: int = 1,
+                     match: str = "contains") -> dict:
+    return sakpatenti.search_designs(owner=owner, name=name, number=number,
+                                     application_number=application_number,
+                                     page=page, match=match)
+
+
+@app.tool(description="Full Sakpatenti record. kind: trademark | patent | design; id: the record id from a search row (record_id, e.g. '132253' or '132253/3'). Returns status, title/mark text, application/registration/expiry dates, owner/applicant, representative, classes (Nice/IPC/Locarno) and image URLs. Inventor and designer names and private addresses are omitted ('omitted_personal_data'). Single on-demand lookup (Sakpatenti's robots.txt disallows bulk automated access).")
+def ip_get_record(kind: str, id: str) -> dict:
+    return sakpatenti.get_record(kind, id)
+
+
 # ── PDF documents (pdf_text.py) ──────────────────────────────
 
-@app.tool(description="Extract text from a PDF — supremecourt.ge (Grand Chamber, norms compilation, analytics, decision collections), info.parliament.ge bill files, ecd.court.ge, matsne English PDFs, agency decisions. Converts legacy Georgian fonts (AcadNusx/LitNusx…) to Unicode and reports scanned/image-only pages (no OCR). Large PDFs: page through with offset_chars / max_chars.")
+@app.tool(description="""Extract text from a PDF found on official Georgian sites: supremecourt.ge, info.parliament.ge, ecd.court.ge, matsne, agencies, regulators, the State Audit Office and others. Only public http(s) URLs are accepted; private and internal addresses are refused.
+
+Converts legacy Georgian fonts (AcadNusx/LitNusx…) to Unicode.
+
+Reports problem PDFs:
+- Scanned/image-only pages are flagged (no OCR).
+- Unreadable PDFs whose fonts have no Unicode mapping (e.g. some Supreme Court 'ABA' publications) return unreadable: true, text withheld, and a warning. Tell the user the PDF must be read directly; never quote junk.
+
+Paging:
+- Use offset_chars / max_chars.
+- pages_truncated is true when max_pages cut the document.
+- text_truncated is true when either max_pages or max_chars cut the text.""")
 def pdf_get_text(url: str, max_pages: int = 30, offset_chars: int = 0,
                  max_chars: int = 50000) -> dict:
-    doc = extract_pdf_text(url, max_pages=max_pages or None)
-    if "error" in doc:
-        return doc
-    text = doc.get("text", "")
-    doc["text"] = text[offset_chars:offset_chars + max_chars] if max_chars else text[offset_chars:]
-    doc["offset_chars"] = offset_chars
-    doc["text_truncated"] = offset_chars + len(doc["text"]) < len(text)
-    return doc
+    return extract_pdf_text(url, max_pages=max_pages or None,
+                            offset_chars=max(0, offset_chars), max_chars=max(0, max_chars))
 
 
-@app.tool(description="Find a phrase in a PDF; returns page numbers and surrounding passages. Tolerates line breaks, hyphenation, quote styles and legacy fonts; falls back to fuzzy matching for quotes of 10+ characters.")
+@app.tool(description="Find a phrase in a PDF; returns page numbers and surrounding passages. Tolerates line breaks, hyphenation, quote styles and legacy fonts; falls back to fuzzy matching for quotes of 10+ characters. Only public http(s) URLs are accepted. For an unreadable (glyph-encoded) PDF it returns unreadable: true with total: null and an error. That is NOT '0 hits'.")
 def pdf_search(url: str, query: str, max_results: int = 10) -> dict:
     return search_pdf(url, query, max_results=max_results)
 
@@ -630,92 +1066,438 @@ def supreme_practice_categories() -> dict:
     return supreme_practice.list_categories()
 
 
-@app.tool(description="List the materials (mostly PDFs) of one Supreme Court analytics category, optionally filtered by title text and year. Analytical guidance is authority_level 4 and NOT binding — the Grand Chamber (5) prevails; cite the underlying decision. Read PDFs with pdf_get_text.")
+@app.tool(description="""List the materials (mostly PDFs) of one Supreme Court analytics category, optionally filtered by title text and year. Analytical guidance is authority_level 4 and NOT binding - the Grand Chamber (5) prevails; cite the underlying decision. Read PDFs with pdf_get_text.
+
+Items carry available: null, meaning the link was NOT checked. Many early-year (2000-2007) collection PDFs are dead upstream; check one with supreme_practice_get(url, verify=true) before citing it.
+
+Some PDFs exist only on old.supremecourt.ge. Their url keeps that host, and alt_url gives the other host.
+
+With year, items without a year are not matched; skipped_undated says how many were skipped.""")
 def supreme_practice_list(category: str, query: str = "", year: int | None = None,
                           limit: int = 50) -> dict:
     return supreme_practice.list_materials(category, query=query, year=year, limit=limit)
 
 
-@app.tool(description="Search titles of Supreme Court generalizations, recommendations, explanations, research and ECHR translations (sorted by authority, then year). Pass categories=['journal'] or ['digest_civil'] to search those too.")
+@app.tool(description="Search titles of Supreme Court generalizations, recommendations, explanations, research and ECHR translations (sorted by authority, then year). Pass categories=['journal'] or ['digest_civil'] to search those too. An empty query returns an error.")
 def supreme_practice_search(query: str, categories: list[str] | None = None,
                             limit: int = 30) -> dict:
     return supreme_practice.search_materials(query, categories=categories, limit=limit)
 
 
-@app.tool(description="Get an HTML Supreme Court analytics material or a journal issue's table of contents. For PDFs it returns the URL — pass it to pdf_get_text.")
-def supreme_practice_get(url: str, max_chars: int = 20000) -> dict:
-    return supreme_practice.get_material(url, max_chars=max_chars)
+@app.tool(description="""Get a Supreme Court analytics material: an HTML page, a journal issue's table of contents, or the journal archive index (type 'journal_index').
+
+For PDFs it returns the URL to pass to pdf_get_text. verify=true probes the PDF on www and old.supremecourt.ge and returns:
+- available true/false;
+- resolved_url, the host that works;
+- 'dead link on both hosts' when neither has it.
+
+Only supremecourt.ge URLs are accepted.""")
+def supreme_practice_get(url: str, max_chars: int = 20000, verify: bool = False) -> dict:
+    return supreme_practice.get_material(url, max_chars=max_chars, verify=verify)
 
 
 # ── Administrative bodies (authority_level 1) ────────────────
 
-@app.tool(description="Search decisions of the Ministry of Finance Dispute Resolution Council (2nd-stage tax appeals, 2018→, ~4,700, full text). outcome: 1 upheld, 2 rejected, 3 partly upheld, 4 not considered. Dates YYYY-MM-DD.")
+@app.tool(description="Search decisions of the Ministry of Finance Dispute Resolution Council (2nd-stage tax appeals; ~4,800 decisions, full text, decided 2018→, most from 2022→). date_from/date_to (YYYY-MM-DD, inclusive) filter the DECISION date; published_from/published_to filter the date the decision was uploaded to InfoHub (the 2016-2021 archive was bulk-uploaded in 2022-23, so use date_from/date_to for 'decided in year X'). Results are ordered by upload date, newest first. query: Georgian text; several words are matched as one exact phrase. number: exact decision number such as '104738/1/2026'. outcome: 1 upheld, 2 rejected, 3 partly upheld, 4 left without consideration, 5 procedural ruling 'on the complaint' (search rows carry outcome=None; tax_dispute_get fills it). Returns total (exact), has_more, complete.")
 def tax_dispute_search(query: str = "", page: int = 1, page_size: int = 20, number: str = "",
-                       date_from: str = "", date_to: str = "", outcome: int | None = None) -> dict:
+                       date_from: str = "", date_to: str = "", outcome: int | None = None,
+                       published_from: str = "", published_to: str = "") -> dict:
     return tax_disputes.search(query, page=page, page_size=page_size, number=number,
-                               date_from=date_from, date_to=date_to, outcome=outcome)
+                               date_from=date_from, date_to=date_to, outcome=outcome,
+                               published_from=published_from, published_to=published_to)
 
 
-@app.tool(description="Full text of a MoF Dispute Resolution Council decision: facts, reasoning, cited Tax Code articles, outcome, the dispute chain (Revenue Service → MoF) and a PDF link.")
+@app.tool(description="Full text of one MoF Dispute Resolution Council decision: facts, reasoning, cited Tax Code articles, outcome, the dispute chain (Revenue Service → MoF) and a PDF link. decision_id: numeric id, GUID or infohub.rs.ge URL from tax_dispute_search. Returns an error (not found / wrong_type) if the id is not a MoF council decision — use rs_dispute_get for Revenue Service orders.")
 def tax_dispute_get(decision_id: str) -> dict:
     return tax_disputes.get_decision(decision_id)
 
 
-@app.tool(description="Search Revenue Service dispute-council orders (1st-stage tax disputes, 2018→, ~6,700, full text). Same filters as tax_dispute_search.")
+@app.tool(description="Search Revenue Service dispute-council orders (1st-stage tax/customs disputes; ~6,800 orders, full text, decided 2016→). Same parameters and date semantics as tax_dispute_search: date_from/date_to = decision date, published_from/published_to = InfoHub upload date. RS order numbers are reused across years — check the date.")
 def rs_dispute_search(query: str = "", page: int = 1, page_size: int = 20, number: str = "",
-                      date_from: str = "", date_to: str = "", outcome: int | None = None) -> dict:
+                      date_from: str = "", date_to: str = "", outcome: int | None = None,
+                      published_from: str = "", published_to: str = "") -> dict:
     return rs_disputes.search(query, page=page, page_size=page_size, number=number,
-                              date_from=date_from, date_to=date_to, outcome=outcome)
+                              date_from=date_from, date_to=date_to, outcome=outcome,
+                              published_from=published_from, published_to=published_to)
 
 
-@app.tool(description="Full text of a Revenue Service dispute-council order.")
+@app.tool(description="Full text of one Revenue Service dispute-council order (id, GUID or URL from rs_dispute_search). Returns an error if the id is a MoF council decision (use tax_dispute_get) or another document type.")
 def rs_dispute_get(decision_id: str) -> dict:
     return rs_disputes.get_decision(decision_id)
 
 
-@app.tool(description="Search tax guidance: doc_type public_decision (Minister of Finance public rulings), situational_guide (Revenue Service situational guides), tax_court_decision (tax court decisions curated by RS), all_disputes. Advance/individual rulings are not public.")
+@app.tool(description="Search tax guidance and tax-related acts on the Revenue Service InfoHub. doc_type: public_decision (Minister of Finance public rulings — official, binding on the tax authority), situational_guide (Revenue Service situational guides, ~630), methodological_guidance (RS methodological guidance + procedural manuals), individual_act (all individual administrative acts on InfoHub, ~325), subordinate_act (government resolutions, ministerial orders and their amendments, ~1,450), international_agreement (conventions and interstate/intergovernmental/interagency agreements incl. double-taxation treaties, ~130), municipal_resolution (municipal council resolutions on property tax and gaming business), municipal_property_tax (only the property-tax resolutions), legislative_act (laws as filed on InfoHub — matsne is authoritative), constitutional_court (12 tax judgments), cjeu (13 CJEU judgments), tax_court_decision (court decisions in tax cases curated by RS, ~200), all_disputes (Revenue Service + MoF council dispute decisions), disputes_and_court_decisions (all_disputes + tax_court_decision). date_from/date_to: act date (YYYY-MM-DD, inclusive). Advance/individual tax rulings are not public.")
 def tax_guidance_search(query: str = "", doc_type: str = "public_decision", page: int = 1,
-                        page_size: int = 20) -> dict:
-    return tax_guidance.search(query, page=page, page_size=page_size, doc_type=doc_type)
+                        page_size: int = 20, date_from: str = "", date_to: str = "",
+                        number: str = "") -> dict:
+    return tax_guidance.search(query, page=page, page_size=page_size, doc_type=doc_type,
+                               date_from=date_from, date_to=date_to, number=number)
 
 
-@app.tool(description="Full text of a tax-guidance document (public ruling, situational guide, tax court decision) with attachments.")
+@app.tool(description="Full text of any InfoHub document (public ruling, situational guide, methodological guidance, treaty, municipal resolution, tax court decision, dispute decision) with attachments and a PDF link.")
 def tax_guidance_get(document_id: str) -> dict:
     return tax_guidance.get_decision(document_id)
 
 
-@app.tool(description="Decisions of the Competition and Consumer Protection Agency (gcca.gov.ge). category: dominance, agreements, state_bodies, unfair_competition, mergers, state_aid, consumer, market_monitoring, antidumping. query matches title + summary. Decisions are PDFs (pdf_get_text).")
+@app.tool(description="Decisions of the Competition and Consumer Protection Agency (gcca.gov.ge), newest first. category: dominance, agreements, state_bodies, unfair_competition, mergers, state_aid, consumer (consumer-rights decisions, ~650 — the largest set), market_monitoring, antidumping; omit for all. query matches title + summary text and crawls EVERY page of the selected categories (a first query over all categories takes ~1 minute; later ones are cached). total is exact; per_category gives counts; truncated=true only if you set max_pages. Decisions are PDFs — pass pdf_url to pdf_get_text. A few decisions have no document on the site (pdf_url null, note says so).")
 def competition_search(query: str = "", category: str | None = None, page: int = 1,
-                       page_size: int = 20) -> dict:
-    return competition.search(query, page=page, category=category, page_size=page_size)
+                       page_size: int = 20, max_pages: int | None = None) -> dict:
+    return competition.search(query, page=page, category=category, page_size=page_size,
+                              max_pages=max_pages)
 
 
-@app.tool(description="Public Defender (ombudsman) recommendations and proposals — advisory, NOT binding. section: recommendations, proposals, general_proposals. A query crawls up to max_pages listing pages.")
+@app.tool(description="Metadata and PDF link of one Competition Agency decision (id from competition_search, e.g. 'consumer:php537Lai', or its PDF URL). Text: pass pdf_url to pdf_get_text.")
+def competition_get(decision_id: str) -> dict:
+    return competition.get_decision(decision_id)
+
+
+@app.tool(description="Public Defender (ombudsman) acts — advisory, NOT binding. section: recommendations, proposals, general_proposals, amicus_curiae (amicus curiae opinions filed with the Constitutional and common courts), special_reports, annual_reports (reports to Parliament); omit for all. query matches title + teaser and crawls up to max_pages listing pages per listing (12 items each; recommendations ≈ 23 pages). complete=true means every page was read and total is exact; truncated=true means max_pages stopped the crawl (raise it). Browsing without a query reads only the pages needed, so total is null.")
 def ombudsman_search(query: str = "", section: str | None = None, page: int = 1,
                      max_pages: int = 30) -> dict:
     return ombudsman.search(query, page=page, section=section, max_pages=max_pages)
 
 
-@app.tool(description="Text and attachments of one Public Defender recommendation/proposal (URL or slug from ombudsman_search).")
+@app.tool(description="Text and attachments (PDF/DOCX) of one Public Defender act. Pass the url from ombudsman_search — a bare slug works but its section/type is only known if it was listed earlier in this session.")
 def ombudsman_get(url: str) -> dict:
     return ombudsman.get_decision(url)
 
 
-@app.tool(description="Public-procurement Dispute Resolution Council complaints and decisions (2011→, 50 per page). query: complaint no. (DIS…), tender no. (NAT…/SPA…) or an organisation name. status: 40 inadmissible, 50 pending, 60 upheld, 70 rejected, 80 partly upheld, 90 withdrawn, 95 not considered. Dates DD.MM.YYYY or YYYY-MM-DD.")
+@app.tool(description="Public-procurement Dispute Resolution Council complaints and decisions (2011→, 50 per page, newest first). query: complaint no. (DIS…/DET…), tender no. (NAT…/SPA…) or an organisation name — a name is tried as procuring entity and, if it is unknown or has no complaints, as complainant (resolved_as says which). procuring_entity / complainant: organisation name, 9/11-digit identification code, or 'id:<n>'. If a name matches several organisations NOTHING is searched: the result has ambiguous=true and candidates — repeat with 'id:<n>' of the right one. status: 40 inadmissible, 50 pending, 60 upheld, 70 rejected, 80 partly upheld, 90 withdrawn, 95 not considered. Dates YYYY-MM-DD or DD.MM.YYYY (complaint date). simplified=true: complaints about simplified procurement / agreements. Result gives total_pages and has_more (no row count).")
 def procurement_dispute_search(query: str = "", page: int = 1, status: int | None = None,
-                               date_from: str = "", date_to: str = "") -> dict:
-    return procurement.search(query, page=page, status=status, date_from=date_from, date_to=date_to)
+                               date_from: str = "", date_to: str = "", procuring_entity: str = "",
+                               complainant: str = "", tender_number: str = "",
+                               complaint_number: str = "", simplified: bool = False) -> dict:
+    return procurement.search(query, page=page, status=status, date_from=date_from, date_to=date_to,
+                              procuring_entity=procuring_entity, complainant=complainant,
+                              tender_number=tender_number, complaint_number=complaint_number,
+                              simplified=simplified)
 
 
-@app.tool(description="One procurement complaint with the council's decision documents (PDF links) and the tender link. decision_id as returned by procurement_dispute_search.")
+@app.tool(description="One procurement complaint with the council's decision documents (PDF links) and the tender link. decision_id as returned by procurement_dispute_search ('65720:1'). Unknown ids return 'not found'.")
 def procurement_dispute_get(decision_id: str) -> dict:
     return procurement.get_decision(decision_id)
 
 
-@app.tool(description="Bar Association ethics-commission decisions (anonymised PDFs). category: procedural_refusal, procedural_termination, review_warning, review_recommendation, review_acquittal, review_termination, plenary_warning, plenary_recommendation, plenary_acquittal, plenary_suspension, plenary_disbarment, plenary_termination. query matches case numbers only.")
+@app.tool(description="Bar Association (GBA) ethics decisions on lawyers and the Supreme Court Disciplinary Chamber's rulings on them (anonymised PDFs), newest first. category: procedural_refusal, procedural_termination, review_warning, review_recommendation, review_acquittal, review_termination, plenary_warning, plenary_recommendation, plenary_acquittal, plenary_suspension, plenary_disbarment, plenary_termination, supreme_court (Supreme Court Disciplinary Chamber, authority_level 4, final), recommendations_written / recommendations_hotline / recommendations (the Ethics Commission's non-binding interpretive recommendations); omit for every disciplinary decision listing (Ethics Commission + Supreme Court). query matches case numbers ('077/25', 'დს-შ/02-26') across every page of those listings. total is exact; truncated=true only if you set max_pages. Browsing one category: page = the site's page (8 per page). Text: pass pdf_url to pdf_get_text.")
 def bar_ethics_search(category: str | None = None, query: str = "", page: int = 1,
-                      max_pages: int = 3) -> dict:
+                      max_pages: int | None = None) -> dict:
     return bar_ethics.search(query, page=page, category=category, max_pages=max_pages)
+
+
+# ── Regulators (authority_level 1) ───────────────────────────
+
+@app.tool(description="Communications Commission (ComCom, comcom.ge) acts, newest first: section solutions (decisions, ~18,800 since 2000: licensing, numbering, spectrum, market analysis, disputes, sanctions), resolutions (~185 normative resolutions), commands (~360 orders, to 2018). query = words in the TITLE; full_text = words in the body; number e.g. 'გ-25-11 / 56'; date_from/date_to YYYY-MM-DD (adoption date, inclusive). page_size ≤ 50. total is exact. The site is slow (3-4 s per page).")
+def comcom_search(query: str = "", section: str = "solutions", page: int = 1, page_size: int = 20,
+                  date_from: str = "", date_to: str = "", full_text: str = "", number: str = "") -> dict:
+    return comcom.search(query, page=page, page_size=page_size, date_from=date_from, date_to=date_to,
+                         section=section, full_text=full_text, number=number)
+
+
+@app.tool(description="Full text, number, adoption/publication date and PDF of one ComCom act (id from comcom_search, e.g. 'solutions/2025--25-11-56', or its URL).")
+def comcom_get(decision_id: str) -> dict:
+    return comcom.get_decision(decision_id)
+
+
+@app.tool(description="National Bank of Georgia normative/legal acts in force (~330: banking, payment, insurance-adjacent, VASP, AML rules). query: keyword; category: category slug, e.g. 'string' (banking supervision) or 'vasps' (an unknown slug simply returns 0); recipient: recipient slug; status: acting (default) or standby; date_from/date_to YYYY-MM-DD (act date). Acts are PDF/DOCX — pass pdf_url to pdf_get_text. total is exact.")
+def nbg_legal_acts_search(query: str = "", page: int = 1, page_size: int = 20, date_from: str = "",
+                          date_to: str = "", category: str = "", recipient: str = "",
+                          status: str = "acting") -> dict:
+    return nbg_acts.search(query, page=page, page_size=page_size, date_from=date_from, date_to=date_to,
+                           category=category, recipient=recipient, status=status)
+
+
+@app.tool(description="National Bank of Georgia enforcement against supervised entities. source='aml': AML/CFT sanctions (fines on banks, exchange bureaus, MFOs, brokers, payment providers; ~580 since 2020; query, year, institution slug, date_from/date_to). source='measures': individual supervisory measures published since 2025 (monetary fines for banking, consumer-protection, credit-bureau and securities breaches; area = banking | consumer | credit_bureau | securities; query matches the entity name). Newest first; total exact unless truncated=true (narrow the date range).")
+def nbg_sanctions_search(query: str = "", source: str = "aml", page: int = 1, page_size: int = 20,
+                         date_from: str = "", date_to: str = "", year: str = "",
+                         institution: str = "", area: str = "") -> dict:
+    if source == "aml":
+        return nbg_sanctions.search(query, page=page, page_size=page_size, date_from=date_from,
+                                    date_to=date_to, year=year, institution=institution)
+    if source == "measures":
+        return nbg_measures.search(query, page=page, page_size=page_size, date_from=date_from,
+                                   date_to=date_to, area=area)
+    return {"error": "source must be 'aml' or 'measures'"}
+
+
+@app.tool(description="One NBG sanction: an AML/CFT sanction slug (text of the decision + PDF) or a supervisory-measure PDF URL from nbg_sanctions_search. with_text=true extracts the PDF text of a supervisory measure (slower).")
+def nbg_sanction_get(decision_id: str, with_text: bool = False) -> dict:
+    if str(decision_id).startswith("https://nbg.gov.ge/fm/"):
+        return nbg_measures.get_decision(decision_id, with_text=with_text)
+    return nbg_sanctions.get_decision(decision_id)
+
+
+@app.tool(description="GNERC (energy & water regulator, gnerc.org) acts, newest first: tariff and licence decisions, resolutions (rules), orders, and redacted consumer-dispute decisions (~8,100 PDFs since 2003). query: keyword in title + text; title: words in the title; number e.g. '67/44'; sector: electricity | gas | water | irrigation | other; doc_type: law | resolution | decision | order | directive; year/month/day exact. date_from/date_to are accepted only if they describe ONE day, ONE calendar month or ONE calendar year (the site has no range filter). List rows carry no date unless a day is pinned — the year comes from the file path. total is exact. Acts are PDFs (pdf_get_text).")
+def gnerc_search(query: str = "", page: int = 1, page_size: int = 20, date_from: str = "",
+                 date_to: str = "", title: str = "", year: str = "", month: str = "", day: str = "",
+                 number: str = "", sector: str = "", doc_type: str = "") -> dict:
+    return gnerc.search(query, page=page, page_size=page_size, date_from=date_from, date_to=date_to,
+                        title=title, year=year, month=month, day=day, number=number, sector=sector,
+                        doc_type=doc_type)
+
+
+@app.tool(description="One GNERC act (id from gnerc_search, e.g. 'gadawyvetilebebi/2026/67-44', or its PDF URL): verifies the PDF exists and returns title/number; with_text=true extracts the text.")
+def gnerc_get(decision_id: str, with_text: bool = False) -> dict:
+    return gnerc.get_decision(decision_id, with_text=with_text)
+
+
+@app.tool(description="High Council of Justice (hcoj.gov.ge) acts: appointments, transfers, dismissals and disciplinary matters of judges, council resolutions, recommendations, nominations (~4,500 PDFs). WARNING: the public register was last updated 2023-06-02 (the site runs in test mode) — newer acts are not there. query: words in title/text; category: decision | order | resolution | resolution_consolidated | recommendation | nomination; number e.g. '1/62'; date_from/date_to YYYY-MM-DD. total exact. Acts are PDFs (pdf_get_text).")
+def hcoj_search(query: str = "", page: int = 1, page_size: int = 20, date_from: str = "",
+                date_to: str = "", category: str = "", number: str = "") -> dict:
+    return hcoj.search(query, page=page, page_size=page_size, date_from=date_from, date_to=date_to,
+                       category=category, number=number)
+
+
+@app.tool(description="One High Council of Justice act by its upload path from hcoj_search (e.g. '2023/6/62-23.pdf') or PDF URL; with_text=true extracts the text. Title/date/number come from the search row (the site has no per-act page).")
+def hcoj_get(decision_id: str, with_text: bool = False) -> dict:
+    return hcoj.get_decision(decision_id, with_text=with_text)
+
+
+@app.tool(description="Civil Service Bureau (csb.gov.ge) resource library: reports, guides/manuals, studies and the civil-service legal acts (~490 documents 2019-2025, newest first). Not decisions or legal opinions; for the legal acts prefer matsne. category: reports, guides, legal_acts, studies, events, public_sector_jobs, statements, trainings; query matches title + description; date_from/date_to = upload date. total exact.")
+def csb_library_search(query: str = "", category: str | None = None, page: int = 1,
+                       page_size: int = 20, date_from: str = "", date_to: str = "") -> dict:
+    return csb.search(query, page=page, page_size=page_size, date_from=date_from, date_to=date_to,
+                      category=category)
+
+
+# ── Personal Data Protection Service + State Audit Office (sao_api.py) ──
+
+@app.tool(description="""List documents of Georgia's Personal Data Protection Service (პერსონალურ მონაცემთა დაცვის სამსახური, pdp.sao.ge, formerly pdps.ge), newest first, 9 per page. authority_level 1 (administrative body; its decisions are appealable to court).
+
+section:
+- decisions: anonymised narrative summaries of the Service's decisions on complaints and inspections, about 100 since 2023. Get the full text with pdp_get. They are NOT the full administrative act - say so when citing.
+- recommendations: non-binding guidance, incl. the "პრეცედენტული გადაწყვეტილებები" precedent compilation and the fine-setting methodology (PDFs).
+- reports: activity reports and statistics.
+- international_decisions: CJEU, ECtHR and foreign DPA decisions compiled by the Service (persuasive only).
+- laws / bylaws: copies of normative acts (cite matsne.gov.ge for the in-force text).
+- international_regulations, world_practice, proactive_info, campaigns, blog.
+
+Each item has title, date (may be empty), url and either pdf_url (read it with pdf_get_text) or an id for pdp_get. Errors come back as {error}. Older material (before 2024) is in pdp_archive_posts / pdp_archive_documents.""")
+def pdp_list(section: str = "decisions", page: int = 1) -> dict:
+    return pdp.list(section, page)
+
+
+@app.tool(description="""Search the Personal Data Protection Service site (pdp.sao.ge). Without section, or with decisions / campaigns / blog, it uses the site's full-text search (16 hits per page); that search also returns news items and foreign-DPA decision summaries that have no detail page (detail_available: false), and with section='decisions' the filtering is per page, so a page can show fewer than 16 decisions. With a PDF section (recommendations, reports, laws, ...) it matches titles across that whole section. Use Georgian stems, e.g. 'ვიდეოთვალთვალ', 'დასაქმებულ', 'ჯარიმ'. Items carry authority_level 1. Errors come back as {error}.""")
+def pdp_search(query: str, section: str | None = None, page: int = 1) -> dict:
+    return pdp.search(query, section=section, page=page)
+
+
+@app.tool(description="""Full text of one Personal Data Protection Service decision summary, campaign or blog post. id is "980/8224" as returned by pdp_list / pdp_search, or the pdp.sao.ge URL. Returns title, date, url, text and attached files. Decisions are published only as anonymised narrative summaries, not as the full administrative act - say so when citing them. Items with detail_available: false have no detail page (error).""")
+def pdp_get(id: str) -> dict:
+    return pdp.get(id)
+
+
+@app.tool(description="""Archive of the former Personal Data Protection Inspector / State Inspector's Service website (oldpdp.sao.ge, frozen March 2024). Covers press releases and statements 2012-2024 (about 860) and library posts 2016-2024. section: press, statements, stories, library, library_news, library_video. Without query it lists 10 per page, newest first. With query it matches titles locally over up to 30 list pages and reports whether every page was scanned (complete, pages_scanned) - an incomplete scan is not proof of absence. Use it for historical positions of the Inspector/Service that are not on pdp.sao.ge. Get the text with pdp_archive_get.""")
+def pdp_archive_posts(section: str = "press", page: int = 1, query: str = "") -> dict:
+    if query:
+        return pdp_archive.search_posts(query, section=section, max_pages=30)
+    return pdp_archive.list_posts(section, page)
+
+
+@app.tool(description="Full text of an archived press release or library post of the former Personal Data Protection Inspector's website (post_id from pdp_archive_posts): title, exact date, attachments. A missing id returns an error.")
+def pdp_archive_get(post_id: int | str) -> dict:
+    return pdp_archive.get_post(post_id)
+
+
+@app.tool(description="""Files on the archived Personal Data Protection Service site. section: 'reports' = annual activity reports 2013-2023 (the only online copies for 2013-2021), statistics, inspection plans and quarterly public-information reports, grouped by category; 'legislation' = laws, orders and forms (prefer matsne.gov.ge for the in-force text). query filters titles. Read the PDFs with pdf_get_text.""")
+def pdp_archive_documents(section: str = "reports", query: str = "") -> dict:
+    return pdp_archive.documents(section, query)
+
+
+@app.tool(description="""Journal of Personal Data Protection Law (ISSN 2720-8761), published by the Personal Data Protection Service since 2023. It is doctrine (academic articles): persuasive, not binding. No arguments: lists the issues. issue ('current' or an issue id): lists its articles. query: searches titles, authors and abstracts across all issues. The site truncates listing text - use pdp_journal_article for the full abstract and the PDF.""")
+def pdp_journal(issue: str | None = None, query: str = "") -> dict:
+    if query:
+        return pdp_journal_api.search(query)
+    if issue:
+        return pdp_journal_api.articles(issue)
+    return pdp_journal_api.issues()
+
+
+@app.tool(description="One article of the Journal of Personal Data Protection Law (article_id from pdp_journal): full title, authors, abstract, issue and pdf_url. Read the PDF with pdf_get_text. Doctrine, not binding.")
+def pdp_journal_article(article_id: int | str) -> dict:
+    return pdp_journal_api.get_article(article_id)
+
+
+@app.tool(description="""Search the State Audit Office of Georgia (სახელმწიფო აუდიტის სამსახური, sao.ge) reports, newest first, 10 per page. audit=true (default) covers about 1,050 audit reports since 2010; audit=false covers budget reports (mostly opinions on draft state budgets). Filters: type_ids (6 financial, 7 compliance, 8 financial+compliance, 9 performance audit), sector_ids (e.g. 20 health, 22 education, 23 social protection) and office_ids (the audited body) - get the ids from sao_report_filters; periods = the audited years (not the publication year); date_from / date_to = publication date, YYYY-MM-DD; state_level_ids = budget reports only (3 central, 12 Adjara, 13 Abkhazia, 14 local). Returns title, date, sector, audit_type, audited_period and url; pass the url to sao_report_get. Only total_pages is known (no total count). authority_level 1: audit findings and recommendations are not binding court-style rulings.""")
+def sao_report_search(query: str = "", audit: bool = True,
+                      sector_ids: list[int | str] | None = None,
+                      type_ids: list[int | str] | None = None,
+                      office_ids: list[int | str] | None = None,
+                      periods: list[int | str] | None = None,
+                      date_from: str | None = None, date_to: str | None = None,
+                      state_level_ids: list[int | str] | None = None, page: int = 1) -> dict:
+    return sao.search_reports(query, page=page, audit=audit, sector_ids=sector_ids,
+                              type_ids=type_ids, office_ids=office_ids, periods=periods,
+                              date_from=date_from, date_to=date_to,
+                              state_level_ids=state_level_ids)
+
+
+@app.tool(description="Live id → name lists for the State Audit Office report filters of sao_report_search: sectors, audit types, about 230 audited bodies (ministries, municipalities, LEPLs), periods, and state levels for budget reports (audit=false).")
+def sao_report_filters(audit: bool = True) -> dict:
+    return sao.filters(audit=audit)
+
+
+@app.tool(description="""One State Audit Office report (url from sao_report_search). Returns the summary text, the recommendations text (addressed to the audited entity; non-binding, with implementation monitored by the SAO), the full-report pdf_url and other documents such as recommendation letters. The PDF is the authoritative text: read it with pdf_get_text / pdf_search before quoting findings. pdf_url null = the report page has no PDF (not an error).""")
+def sao_report_get(url: str) -> dict:
+    return sao.get_report(url)
+
+
+@app.tool(description="""PDF lists of the State Audit Office. section: presidium_decisions (decisions of the SAO Presidium, mostly on complaints by audited entities, with decision number and date parsed from the title; administrative acts, appealable to court; about 25 from 2015 on), recommendation_monitoring (annual statistics on implementation of SAO recommendations), municipal_summaries (two-year summaries of municipal audits), annual_audit_plan (the annual audit plan and its amendments). query matches titles across all pages. Read the PDFs with pdf_get_text.""")
+def sao_documents(section: str = "presidium_decisions", page: int = 1, query: str = "") -> dict:
+    return sao.documents(section, page, query)
+
+
+# ── Anti-corruption: asset declarations, political finance, FARA (anticorruption_api.py) ──
+
+@app.tool(description="""Asset declarations of Georgian PUBLIC OFFICIALS (declaration.acb.gov.ge official JSON API): property, bank accounts, income, gifts, enterprises, family members. Officials only - this is not a general person search. Use only for a concrete legal question about a named official, as a single on-demand lookup: the site's robots.txt asks for slow crawling, so the wrapper paces itself at ONE request every 5 seconds (calls are slow) and has no bulk mode - never loop over many people.
+
+At least one of last_name, key, organisation_ids or position_ids is required (years alone or a first name alone are rejected); key searches names and declared assets. A broad key downloads a large result (several MB) before the newest `limit` are kept. Ids for the filters: asset_declaration_lookup. Returns summaries, newest filing first, each with the official PDF; full=true returns the structured declarations.
+
+NAMESAKES are common: confirm identity by organisation, position and year before attributing a declaration to anyone. The PDF is the official record. Mention family members or account details only if the legal question needs them, and relay the `warning`.""")
+def asset_declaration_search(last_name: str = "", first_name: str = "", key: str = "",
+                             organisation_ids: list[int | str] | None = None,
+                             position_ids: list[int | str] | None = None,
+                             years: list[int | str] | None = None, limit: int = 10,
+                             full: bool = False) -> dict:
+    return declarations.search(key=key, first_name=first_name, last_name=last_name,
+                               organisation_ids=organisation_ids, position_ids=position_ids,
+                               years=years, limit=limit, full=full)
+
+
+@app.tool(description="""Structured contents, by section, of an asset declaration that asset_declaration_search found earlier in this session (declaration_id from its rows). The API has no by-id query, so for any other id only the official PDF URL is returned - read it with pdf_get_text. Officials only; on-demand single lookup (the wrapper paces requests at one per 5 s; the site's robots.txt asks for slow crawling). Namesakes: confirm identity by organisation, position and year. Relay the `warning`; mention family or account details only if the legal question needs them.""")
+def asset_declaration_get(declaration_id: int | str) -> dict:
+    return declarations.get(declaration_id)
+
+
+@app.tool(description="""Ids for the asset_declaration_search filters. kind: 'organisation' (1,265 organisations; organisation_ids), 'position' (about 12,780 positions; position_ids) or 'year' (filing years 1998 to today; years). query filters the names (Georgian). The lists are read once from the declaration site's home page (3.7 MB, slow first call; the wrapper paces itself at one request per 5 s because the site's robots.txt asks for slow crawling). Officials' declarations only; single on-demand lookups.""")
+def asset_declaration_lookup(kind: str = "organisation", query: str = "") -> dict:
+    if kind == "organisation":
+        return declarations.organisations(query)
+    if kind == "position":
+        return declarations.positions(query)
+    if kind == "year":
+        return declarations.years()
+    return {"error": "kind must be 'organisation', 'position' or 'year'"}
+
+
+@app.tool(description="""Donations to Georgian political parties and candidates, as published by the State Audit Office (monitoring.sao.ge). Each row: party, date, amount in GEL, donation type, donor name, donor ID number and legal form. Get party and type ids from political_finance_options; dates are YYYY-MM-DD (other formats are rejected); donor_id must be the full 9 or 11 digits; year filters donations only; order: date | amount | party, direction asc | desc; start/length page through the rows (length <= 100). donor_name matches text (namesakes: match by donor_id before attributing a donation to a person). Donor data is personal data: relay the `warning`, mention only what the legal question needs.""")
+def political_finance_donations(party_ids: list[int | str] | None = None, donor_name: str = "",
+                                donor_id: str = "", year: int | None = None,
+                                date_from: str | None = None, date_to: str | None = None,
+                                amount_from: float | None = None, amount_to: float | None = None,
+                                donor_type: str = "all", type_ids: list[int | str] | None = None,
+                                start: int = 0, length: int = 20, order: str = "date",
+                                direction: str = "desc") -> dict:
+    return political_finance.donations(
+        donor_name=donor_name, donor_id=donor_id, party_ids=party_ids, type_ids=type_ids,
+        year=year, date_from=date_from, date_to=date_to, amount_from=amount_from,
+        amount_to=amount_to, donor_type=donor_type, start=start, length=length,
+        order=order, direction=direction)
+
+
+@app.tool(description="""Political advertising spend reported by Georgian parties (monitoring.sao.ge): TV, print, online, billboards, radio and others. Each row: date, type (often empty in the source), contractor, subject, period and cost. Filters: party_ids / type_ids (political_finance_options with table='advertisement'), contractor_name, contractor_id (full 9 or 11 digits), date_from / date_to (YYYY-MM-DD), amount range; order: date | amount | party, direction asc | desc; start/length page through the rows (length <= 100). Relay the `warning`.""")
+def political_finance_advertising(party_ids: list[int | str] | None = None, contractor_name: str = "",
+                                  contractor_id: str = "", type_ids: list[int | str] | None = None,
+                                  date_from: str | None = None, date_to: str | None = None,
+                                  amount_from: float | None = None, amount_to: float | None = None,
+                                  start: int = 0, length: int = 20, order: str = "date",
+                                  direction: str = "desc") -> dict:
+    return political_finance.advertisement(
+        contractor_name=contractor_name, contractor_id=contractor_id, party_ids=party_ids,
+        type_ids=type_ids, date_from=date_from, date_to=date_to, amount_from=amount_from,
+        amount_to=amount_to, start=start, length=length, order=order, direction=direction)
+
+
+@app.tool(description="""Salaries paid by Georgian political parties (monitoring.sao.ge): party, position and amount. Employee names and ID numbers are returned ONLY with include_personal=true - set it only for a concrete legal question about that person; the name / id_number filters need it too (id_number must be the full 9 or 11 digits). Filters: party_ids (political_finance_options with table='salaries'), amount range; order: amount | party, direction asc | desc; start/length page through the rows (length <= 100). Personal data: relay the `warning`; a name is not an identity - confirm by id_number.""")
+def political_finance_salaries(party_ids: list[int | str] | None = None,
+                               amount_from: float | None = None, amount_to: float | None = None,
+                               start: int = 0, length: int = 20, include_personal: bool = False,
+                               name: str = "", id_number: str = "", order: str = "amount",
+                               direction: str = "desc") -> dict:
+    return political_finance.salaries(
+        party_ids=party_ids, amount_from=amount_from, amount_to=amount_to, name=name,
+        id_number=id_number, include_personal=include_personal, start=start, length=length,
+        order=order, direction=direction)
+
+
+@app.tool(description="Party/candidate and type ids for the political_finance_donations / _advertising / _salaries tools. table: donations (default) | advertisement | salaries; query filters party names.")
+def political_finance_options(table: str = "donations", query: str = "") -> dict:
+    return political_finance.filter_options(table, query)
+
+
+@app.tool(description="""Index of political parties' financial declarations published by the State Audit Office (monitoring.sao.ge) - the parties' own official filings, as PDFs. section: annual (annual declarations, per year and turnover class; newest years on page 1) | parliamentary | local | presidential | midterm (election declarations by reporting period, interim declarations). Returns items {title, url}, page / last_page / has_more (the annual index has 2 pages). Open an item with political_finance_declaration_files(url); a year or election item usually leads to sub-pages first.""")
+def political_finance_declarations(section: str = "annual", page: int = 1) -> dict:
+    return political_finance.party_declarations(section, page)
+
+
+@app.tool(description="""One page of the SAO party-declaration index (url from political_finance_declarations or from a previous call's subpages): files = one PDF per party / candidate {party, pdf_url, note?} - note is what the SAO printed next to it, e.g. that the party was given a deadline to remedy a defect - and subpages = further pages (reporting periods, turnover classes) to open the same way. The PDFs are the official record: read them with pdf_get_text / pdf_search. Only monitoring.sao.ge declaration pages are accepted.""")
+def political_finance_declaration_files(url: str) -> dict:
+    return political_finance.party_declaration_files(url)
+
+
+@app.tool(description="""Georgia's register under the Foreign Agents Registration Act (FARA, fara.sao.ge). Modes: list_kind = 'registrants' | 'principals' | 'forms' lists them; term = full-text search of filings; registrant_name / registration_number / document_type / status (int) / start_date / end_date (YYYY-MM-DD) = filtered search. The public endpoints currently return NO records: the result says so explicitly, and an empty result is NOT proof that nobody is registered. Give list_kind, term or at least one filter.""")
+def fara_search(term: str = "", registrant_name: str = "", registration_number: str = "",
+                status: int | None = None, document_type: str = "",
+                start_date: str | None = None, end_date: str | None = None,
+                list_kind: str = "") -> dict:
+    if list_kind:
+        if list_kind == "registrants":
+            return fara.registrants()
+        if list_kind == "principals":
+            return fara.principals()
+        if list_kind in ("forms", "registration_forms"):
+            return fara.registration_forms()
+        return {"error": "list_kind must be 'registrants', 'principals' or 'forms'"}
+    if registrant_name or registration_number or document_type or status is not None \
+            or start_date or end_date:
+        return fara.filter_search(registrant_name=registrant_name,
+                                  registration_number=registration_number,
+                                  document_type=document_type, status=status,
+                                  start_date=start_date, end_date=end_date)
+    if term:
+        return fara.search(term)
+    return {"error": "give term, list_kind or at least one filter"}
+
+
+# ── Cross-source person search (person_search.py) ─────────
+
+_PERSON_DEFAULT = ", ".join(k for k, m in PERSON_SOURCES.items() if not m["opt_in"])
+_PERSON_OPT_IN = ", ".join(k for k, m in PERSON_SOURCES.items() if m["opt_in"])
+
+
+@app.tool(description=(
+    "Look up a person across Georgian public registries, court notices and "
+    "political-donation records in ONE call, results grouped by source. Use only when the user's "
+    "legal question needs it; never compile a general profile.\n\n"
+    "TWO MODES (exactly one per call):\n"
+    "- NAME mode: first_name AND last_name (Georgian or Latin letters; both required; no wildcards, "
+    "digits or single words). Every hit is match='name_only' = a CANDIDATE, not the person "
+    "(namesakes are common).\n"
+    "- NUMBER mode: number = 11-digit personal number or 9-digit ID code. Hits from sources queried by "
+    "number are match='id_confirmed'.\n\n"
+    "WORKFLOW: run name mode first if you only have a name. Read `candidate_identities` (distinct "
+    "personal numbers seen in name hits, with the sources they appeared in) and `namesakes`; ask the "
+    "user which person is meant (or pick by context), then RE-RUN in number mode with that number. Only "
+    "id_confirmed hits may be attributed to that person; never merge name_only hits into one profile.\n\n"
+    f"DEFAULT SOURCES (queried when `sources` is omitted, those valid for the mode): {_PERSON_DEFAULT}. "
+    f"OPT-IN (queried only when listed in `sources`): {_PERSON_OPT_IN} (asset declarations are paced "
+    "5 s per robots crawl-delay; Sakpatenti is robots-restricted). Court sources (court_notices, "
+    "insolvency, court_hearings), registries of professionals (lawyers, notaries, auditors, mediators), "
+    "geostat_* and property_applications work in name mode only; movable_pledges in number mode only. "
+    "Unknown or mode-invalid names in `sources` are listed in skipped_sources.\n\n"
+    "OUTPUT: `results[source]` = {host, label, url (cite it), total, items[each with match], match}; "
+    "`missing_sources` = [{source, host, reason}] for registries that failed, timed out or are not "
+    "configured, and `partial: true` when any is missing — you MUST tell the user which registries were "
+    "NOT checked. One page per source only (more_available=true means more rows exist). property_applications "
+    "covers only the last 3 days; court_hearings only upcoming hearings (Tbilisi City Court); an empty "
+    "result is not proof of absence.\n\n"
+    "WARNING: every result carries a `warning` (ka/en/agent_instruction): relay it to the user. It contains "
+    "personal data from registries; the official extract / court record prevails. The queried number is "
+    "echoed masked.\n\n"
+    "TIME: sources run in parallel (one request at a time per host); typically 5-20 s, up to ~45 s per "
+    "slow source (naprweb, enreg) before it is reported as missing."))
+def person_find(first_name: str = "", last_name: str = "", number: str = "",
+                sources: list[str] | None = None) -> dict:
+    return person_search.find(first_name=first_name, last_name=last_name, number=number, sources=sources)
 
 
 # ── Prompts (legal workflows) ────────────────────────────────
@@ -726,15 +1508,26 @@ _RULES = (
     "mention when the current text differs (matsne_compare_versions). "
     "(3) Confirm each act is in force (matsne_check_status). "
     "(4) Weigh practice by authority_level: 7 ECHR > 6 Constitutional Court > 5 Grand Chamber "
-    "> 4 Supreme Court > 3 appeals > 2 first instance. "
-    "(5) Run verify_citation on every quote before using it; never quote from memory. "
-    "(6) If a source is unavailable, say so instead of guessing. "
+    "> 4 Supreme Court (incl. Supreme Court Disciplinary Chamber rows from bar_ethics_search) "
+    "> 3 appeals > 2 first instance > 1 administrative bodies and regulators (reviewable by courts). "
+    "(5) Run verify_citation (or verify_citations for several quotes of one source) on every quote "
+    "before using it; never quote from memory. Use matched_text when the verdict is close; if it "
+    "is mismatch, partial or not_found do NOT use the quote - read critical_differences, fix it "
+    "from the source, or drop it. "
+    "(6) If a source is unavailable, say so instead of guessing. A tool 'error' (rate limit, block, "
+    "layout change, unreadable PDF, unverified act) is never 'no results' — say what failed. "
     "(7) Never state a procedural deadline from memory; use the deadline_* tools and warn "
     "the user that the start date and special rules must be checked by a lawyer. "
     "(8) The same for court state fees: fee_calculate / fee_get_rule, never from memory. "
-    "(9) Registry data (registry_*, companyinfo_*, geostat_*) is reference only — relay the "
-    "personal-data warning; the official extract prevails; search people by name only for the "
-    "legal purpose at hand and confirm identity by personal number (namesakes). "
+    "(9) Registry, court-notice, insolvency, hearing, political-donation and asset-declaration "
+    "data (registry_*, companyinfo_*, geostat_*, court_notices_*, insolvency_*, court_hearings_*, "
+    "political_finance_*, asset_declaration_*) is reference only — relay the personal-data warning; "
+    "the official extract prevails; search people by name only for the legal purpose at hand. A "
+    "name match is not an identity match: only id_confirmed hits may be attributed to a person; "
+    "confirm name_only hits by personal number and never merge name_only hits across sources. Use "
+    "asset_declaration_* sparingly (single lookups, paced at 5 s). "
+    "(10) Dates in tool arguments: DD/MM/YYYY (YYYY-MM-DD is also accepted); Parliament filters "
+    "registered_from / registered_to take the same formats. "
     "Answer in the user's language (Georgian by default)."
 )
 
@@ -747,15 +1540,22 @@ def legal_memo(question: str, facts: str = "", facts_date: str = "") -> str:
         f"Facts: {facts or '(none given — state the assumptions you make)'}\n"
         f"Date of the facts: {facts_date or '(not given — use the current law and say so)'}\n\n"
         "Steps: 1) identify the governing norms (matsne_suggest / matsne_search); "
-        "2) read each article with matsne_get_article (as_of_date = date of the facts); "
-        "3) research_article for each key article, then read the strongest decisions "
-        "(constitutional_get_act, supreme_get_case, court_get_decision) and check "
-        "supreme_grand_chamber and supreme_practice_search (generalizations, "
-        "recommendations, explanations); for tax/competition/procurement matters also "
-        "the administrative bodies (tax_dispute_search, …); 4) check "
-        "parliament_search_bills for pending changes; 5) verify every quote with "
-        "verify_citation; 6) if a procedural step is involved, deadline_calculate — "
-        "and relay its warning.\n\n"
+        "2) read each article with matsne_get_article (as_of_date = date of the facts, "
+        "DD/MM/YYYY); "
+        "3) research_article for each key article — read its notes, partial / missing_sources "
+        "and precision — then read the strongest decisions (constitutional_get_act, "
+        "supreme_get_case, court_get_decision) and check supreme_grand_chamber and "
+        "supreme_practice_search (generalizations, recommendations, explanations); "
+        "4) Constitutional Court: constitutional_search_acts (intext / fullsearch) for rulings "
+        "on the norm, and ECHR: echr_search (article / text) for Convention case-law "
+        "(authority 7); for tax/competition/procurement matters also the administrative bodies "
+        "(tax_dispute_search, …); "
+        "5) pending changes: parliament_search_bills (use the word STEM — 'კოდექს', not "
+        "'კოდექსი'; organic laws such as the Labour Code are amended by bill_type_id=11, so "
+        "search types 1 and 11; pending_only=true), then parliament_get_bill for the stage, "
+        "votes and files of each relevant bill; "
+        "6) verify every quote with verify_citation / verify_citations; "
+        "7) if a procedural step is involved, deadline_calculate — and relay its warning.\n\n"
         "Structure: Question · Short answer · Applicable law · Court practice (by authority) · "
         "Analysis · Risks and open points · Sources (URL for each).\n\n" + _RULES
     )
@@ -767,11 +1567,12 @@ def case_analysis(facts: str, facts_date: str = "", side: str = "") -> str:
         f"Analyse this case under Georgian law using IRAC.\n\nFacts: {facts}\n"
         f"Date of the facts: {facts_date or '(not given)'}\n"
         f"Perspective: {side or 'neutral'}\n\n"
-        "For each legal issue: Issue → Rule (matsne_get_article, correct version) → "
-        "Application (compare with research_article practice; distinguish unfavourable decisions) → "
-        "Conclusion with likelihood. Finish with procedural notes: competent court, "
-        "deadlines (deadline_calculate / deadline_get_rule — never from memory; relay the "
-        "warning), state fee (fee_calculate) and evidence — for a company, property or "
+        "For each legal issue: Issue → Rule (matsne_get_article, correct version via as_of_date "
+        "DD/MM/YYYY) → Application (compare with research_article practice and the Constitutional "
+        "Court — constitutional_search_acts — and ECHR case-law — echr_search; distinguish "
+        "unfavourable decisions) → Conclusion with likelihood. Finish with procedural notes: "
+        "competent court, deadlines (deadline_calculate / deadline_get_rule — never from memory; "
+        "relay the warning), state fee (fee_calculate) and evidence — for a company, property or "
         "debt-recovery question check the registries (registry_company_search, "
         "registry_property_parcel, registry_liens, registry_movable_pledges).\n\n"
         + _RULES
@@ -783,9 +1584,14 @@ def law_change_review(law: str, from_date: str, to_date: str = "") -> str:
     return (
         f"Review changes to '{law}' between {from_date} and {to_date or 'today'}.\n\n"
         "Steps: 1) matsne_check_status and matsne_list_versions; 2) pick the versions in force on both "
-        "dates (matsne_get_article / version dates) and run matsne_compare_versions; 3) list the "
-        "amending acts in that period with their dates; 4) parliament_search_bills for pending bills "
-        "on this law and their current stage.\n\n"
+        "dates (DD/MM/YYYY; matsne_get_article with as_of_date) and run matsne_compare_versions; "
+        "3) list the amending acts in that period with their dates (matsne_list_versions gives each "
+        "version's amending act, matsne_check_status the most recent ones); 4) Constitutional Court "
+        "rulings affecting the law (constitutional_search_acts) and ECHR judgments against Georgia "
+        "on it (echr_search); 5) pending changes: parliament_search_bills with the word STEM "
+        "('კოდექს', not 'კოდექსი') and bill_type_id 1 AND 11 (organic laws such as the Labour Code "
+        "are amended by type 11), pending_only=true, then parliament_get_bill for each bill's "
+        "stage and parliament_package_bills for the accompanying amendments.\n\n"
         "Output: table of changed articles (old → new, one-line summary, amending act), "
         "practical impact, pending bills.\n\n" + _RULES
     )
@@ -793,12 +1599,17 @@ def law_change_review(law: str, from_date: str, to_date: str = "") -> str:
 
 # ── Resources ────────────────────────────────────────────────
 
-@app.resource("matsne://document/{doc_id}")
+@app.resource("matsne://document/{doc_id}",
+              description="Legislative document (metadata + first 20,000 characters of text; no tree, comments or back-references). For a specific article use matsne_get_article.")
 def document_resource(doc_id: int) -> str:
-    return json.dumps(matsne.get_document(doc_id), ensure_ascii=False, indent=2)
+    return json.dumps(
+        matsne.get_document(doc_id, include_tree=False, include_comments=False,
+                            include_back_references=False, max_chars=20000),
+        ensure_ascii=False, indent=2)
 
 
-@app.resource("matsne://today")
+@app.resource("matsne://today",
+              description="Legislative documents published today (publication date, Georgia UTC+4), or an error row if matsne could not be queried.")
 def today_resource() -> str:
     return json.dumps(matsne.today_documents(), ensure_ascii=False, indent=2)
 

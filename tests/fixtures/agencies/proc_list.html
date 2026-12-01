@@ -1,0 +1,176 @@
+<style>
+    #app_list_body tr {
+        height: 42px
+    }
+
+    #app_list_body tr td img {
+        float: left;
+        margin: 2px 4px 4px 0;
+    }
+</style>
+<table id="list_apps" width="100%" cellspacing="1" cellpadding="4" class="ktable">
+    <colgroup>
+        <col width="200">
+        <col width="380">
+        <col width="">
+    </colgroup>
+    <thead>
+        <tr>
+            <td>საჩივრის #</td>
+            <td>მომჩივანი</td>
+            <td>შემსყიდველი ორგანიზაცია</td>
+        </tr>
+    </thead>
+    <tbody id="app_list_body">
+        <tr class="claim jp" id="A65542A1">
+            <td title="65542">
+                <img width="16" height="16" src="images/davebi_statuses/st70.png" title="70 - საჩივარი არ დაკმაყოფილდა"> DIS260018547_03(NAT)<br />
+                <span style="font-size:0.8em;color:#777777">15-10-2026 21:06</span>
+            </td>
+            <td> შპს ფლიპსტერი
+                <!--<br><span class="color-2">გიორგი მჟავანაძე</span>-->
+            </td>
+            <td> სსიპ საქართველოს შინაგან საქმეთა სამინისტროს მომსახურების სააგენტო</td>
+        </tr><tr class="claim jp" id="A65059A1">
+            <td title="65059">
+                <img width="16" height="16" src="images/davebi_statuses/st70.png" title="70 - საჩივარი არ დაკმაყოფილდა"> DIS260018547_02(NAT)<br />
+                <span style="font-size:0.8em;color:#777777">15-09-2026 11:58</span>
+            </td>
+            <td> შპს ფიქაფში ლოჯისტიკს
+                <!--<br><span class="color-2">ალექს ხენ</span>-->
+            </td>
+            <td> სსიპ საქართველოს შინაგან საქმეთა სამინისტროს მომსახურების სააგენტო</td>
+        </tr><tr class="claim jp" id="A65028A1">
+            <td title="65028">
+                <img width="16" height="16" src="images/davebi_statuses/st40.png" title="40 - დაუშვებლად მიჩნეული"> DIS260018547_01(NAT)<br />
+                <span style="font-size:0.8em;color:#777777">12-09-2026 11:56</span>
+            </td>
+            <td> შპს ფიქაფში ლოჯისტიკს
+                <!--<br><span class="color-2">ალექს ხენ</span>-->
+            </td>
+            <td> სსიპ საქართველოს შინაგან საქმეთა სამინისტროს მომსახურების სააგენტო</td>
+        </tr>
+    </tbody>
+    <tfoot>
+        <tr>
+            <td colspan="3">
+                <div class="pager">
+                    <span>
+                        <button id="btn_first" type="button">პირველი გვერდი</button>
+                        <button id="btn_prev" type="button">წინა გვერდი;</button>
+                        <button type="button">3 ჩანაწერი (გვერდი 1/1)</button>
+                        <button disabled id="btn_next" type="button">შემდეგი გვერდი</button>
+                        <button disabled id="btn_last" type="button">ბოლო გვერდი</button>
+                    </span>
+                </div>
+            </td>
+        </tr>
+    </tfoot>
+</table>
+<div id="jumper"></div>
+<script>
+    $(document).ready(function () {
+
+        // onclick="ShowApp()"
+
+        $('#list_apps .jp').mouseenter(function () {
+            var pid = this.id.split('A');
+            var p = '#' + this.id;
+
+            $('#jumper').animate({
+                left: $(p).position().left,
+                top: $(p).position().top + $('#content').scrollTop(),
+                width: $(p).width(),
+                height: $(p).height(),
+                opacity: 0.5
+            }, 20, 'swing', function () {
+                $('#jumper').unbind();
+                $('#jumper').bind("click", function (h) {
+                    ShowApp(pid[1], pid[2]);
+                })
+            });
+        })
+
+        //$('#list_apps tbody tr').alternate({hover:true});
+
+        var plastpage = eval('1');
+
+        $("#btn_first").button({
+                text: false,
+                icons: {
+                    primary: "ui-icon-seek-first"
+                }
+            }).click(function () {
+                $.get('engine/controller.php', {
+                    action: 'search_app',
+                    page: 1
+                }, function (res) {
+                    $('#app_list').html(res);
+                });
+            })
+            .next()
+
+            .button({
+                text: false,
+                icons: {
+                    primary: "ui-icon-seek-prev"
+                }
+            })
+            .click(function () {
+                $.get('engine/controller.php', {
+                    action: 'search_app',
+                    page: 'prev'
+                }, function (res) {
+                    $('#app_list').html(res);
+                });
+            })
+            .next()
+
+            .button({
+                icons: {
+                    primary: "ui-icon-refresh"
+                }
+            })
+            .click(function () {
+                $.get('engine/controller.php', {
+                    action: 'search_app',
+                    page: 'current'
+                }, function (res) {
+                    $('#app_list').html(res);
+                });
+            })
+            .next()
+
+            .button({
+                text: false,
+                icons: {
+                    primary: "ui-icon-seek-next"
+                }
+            }).click(function () {
+                $.get('engine/controller.php', {
+                    action: 'search_app',
+                    page: 'next'
+                }, function (res) {
+                    $('#app_list').html(res);
+                });
+            })
+            .next()
+
+            .button({
+                text: false,
+                icons: {
+                    primary: "ui-icon-seek-end"
+                }
+            })
+            .click(function () {
+                $.get('engine/controller.php', {
+                    action: 'search_app',
+                    page: plastpage
+                }, function (res) {
+                    $('#app_list').html(res);
+                });
+            })
+            .parent()
+            .buttonset();
+    });
+</script>

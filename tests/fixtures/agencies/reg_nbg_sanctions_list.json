@@ -1,0 +1,56 @@
+{
+ "meta": {
+  "skip": 0,
+  "take": 2,
+  "count": 2,
+  "total": 584
+ },
+ "data": [
+  {
+   "id": 664,
+   "shareImage": null,
+   "date": "2026-10-22T14:06:50.852Z",
+   "createDate": "2026-10-22T14:08:45.881Z",
+   "published": true,
+   "amL_CFTInstitution": null,
+   "faqCategoryId": null,
+   "slider": null,
+   "files": null,
+   "usefulLinks": null,
+   "widgets": null,
+   "tags": null,
+   "newsIds": null,
+   "title": "ვალუტის გადამცვლელი პუნქტის შპს „პაგაა“-ს (ს/ნ 402095987) მიმართ ფულადი ჯარიმის დაკისრება",
+   "slug": "valutis-gadamtsvleli-punktis-shps-pagaa-s-s-n-402095987-mimart-puladi-jarimis-dakisreb",
+   "description": null,
+   "shareTitle": null,
+   "shareDescription": null,
+   "shortDescription": "",
+   "languageSlugs": null,
+   "isOldSlug": false
+  },
+  {
+   "id": 663,
+   "shareImage": null,
+   "date": "2026-10-22T14:05:35.407Z",
+   "createDate": "2026-10-22T14:06:50.815Z",
+   "published": true,
+   "amL_CFTInstitution": null,
+   "faqCategoryId": null,
+   "slider": null,
+   "files": null,
+   "usefulLinks": null,
+   "widgets": null,
+   "tags": null,
+   "newsIds": null,
+   "title": "ვალუტის გადამცვლელი პუნქტის შპს „მონეტო ჩეინჯი“-ს (საიდენტიფიკაციო ნომერი: 406314885) მიმართ ფულადი ჯარიმის დაკისრება",
+   "slug": "valutis-gadamtsvleli-punktis-shps-moneto-cheinji-s-saidentipikatsio-nomeri-406314885",
+   "description": null,
+   "shareTitle": null,
+   "shareDescription": null,
+   "shortDescription": "",
+   "languageSlugs": null,
+   "isOldSlug": false
+  }
+ ]
+}

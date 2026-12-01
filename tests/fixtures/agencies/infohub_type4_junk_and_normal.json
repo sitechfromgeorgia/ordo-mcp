@@ -1,0 +1,88 @@
+{
+ "junk_row": {
+  "uniqueKey": "e9a69f4d-feac-4020-9868-ac7cb0931d46",
+  "createDate": "2024-01-17T11:56:03.5650246",
+  "receiptDate": "2010-08-12T00:00:00",
+  "id": 13447,
+  "trId": 26776,
+  "registrationNumber": null,
+  "billStatus": [],
+  "species": "LegislativeNews",
+  "registrationCode": null,
+  "identificationCode": null,
+  "documentNumber": "N/A",
+  "name": "სიტუაციური სახელმძღვანელოების რეესტრი",
+  "additionalDescription": null,
+  "baseType": {
+   "id": 4,
+   "name": "სიტუაციური სახელმძღვანელო",
+   "parentId": null
+  },
+  "type": {
+   "published": true,
+   "isDefault": false,
+   "accessLevel": "ExternalUser",
+   "groupIds": [],
+   "key": null,
+   "name": "სიტუაციური სახელმძღვანელოების რეესტრი",
+   "order": 0,
+   "parentId": 4,
+   "id": 780,
+   "createDate": "2024-09-11T09:25:52.5711164",
+   "updateDate": "2024-10-16T12:44:33.8499128"
+  },
+  "status": {
+   "published": true,
+   "isDefault": true,
+   "name": "მოქმედი",
+   "type": "Valid",
+   "order": null,
+   "id": 1,
+   "createDate": "2022-11-29T17:07:34.4520623",
+   "updateDate": null
+  }
+ },
+ "normal_row": {
+  "uniqueKey": "7d053833-18ce-44f2-8765-2f3df8b46176",
+  "createDate": "2024-10-23T08:54:12.7445922",
+  "receiptDate": "2024-10-22T00:00:00",
+  "id": 17368,
+  "trId": 34618,
+  "registrationNumber": null,
+  "billStatus": [],
+  "species": "LegislativeNews",
+  "registrationCode": null,
+  "identificationCode": null,
+  "documentNumber": "2705",
+  "name": "საქონლის პრეფერენციული წარმოშობის სერტიფიკატის წარმოდგენის ვალდებულება N2705",
+  "additionalDescription": null,
+  "baseType": {
+   "id": 4,
+   "name": "სიტუაციური სახელმძღვანელო",
+   "parentId": null
+  },
+  "type": {
+   "published": true,
+   "isDefault": false,
+   "accessLevel": "ExternalUser",
+   "groupIds": [],
+   "key": null,
+   "name": "2705 საქონლის პრეფერენციული წარმოშობის სერტიფიკატის წარმოდგენის ვალდებულება ",
+   "order": 4,
+   "parentId": 125,
+   "id": 785,
+   "createDate": "2024-10-23T08:41:34.881682",
+   "updateDate": "2024-10-23T08:41:57.0452776"
+  },
+  "status": {
+   "published": true,
+   "isDefault": true,
+   "name": "მოქმედი",
+   "type": "Valid",
+   "order": null,
+   "id": 1,
+   "createDate": "2022-11-29T17:07:34.4520623",
+   "updateDate": null
+  }
+ }
+}

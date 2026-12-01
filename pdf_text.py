@@ -39,8 +39,14 @@ Usage:
     from pdf_text import extract_pdf_text, search_pdf
     r = extract_pdf_text("https://www.supremecourt.ge/files/upload-file/pdf/ganmarteba-d.pdf",
                          max_pages=5)
-    r["text"], r["pages"], r["legacy_font_fixed"], r["scanned"]
+    r["text"], r["pages"], r["legacy_font_fixed"], r["scanned"], r["unreadable"]
     search_pdf(url, "უძრავი ნივთის შეძენა")
+
+UNREADABLE PDFs — some PDFs (e.g. Supreme Court "ABA*" publications) embed fonts with
+no Unicode mapping (glyph-index encoding): every extractor returns punctuation-like
+junk. Each page is checked (Georgian + Latin letters vs. symbols, 2+-letter words);
+junk pages are blanked, `unreadable` / `unreadable_pages` / `warning` / `sample` are
+set, and `legacy_font_fixed` is never claimed for them. Use the PDF itself or OCR.
 """
 
 import bisect
@@ -147,11 +153,20 @@ def _not_pdf_error(url: str, data: bytes, ctype: str) -> str:
 
 
 def download_pdf(url: str, max_bytes: int = MAX_BYTES) -> Union[bytes, dict]:
-    """GET a PDF → bytes, or {"error": ...}. Cached in-process by URL."""
+    """GET a PDF → bytes, or {"error": ...}. Cached in-process by URL.
+
+    SSRF guard: http/https only, no credentials, the host must resolve only to public
+    addresses, and every redirect hop is re-checked (court_api._check_public_url /
+    _safe_opener). Refusals return {"error": "Refused: <reason>"}."""
     with _lock:
         if url in _bytes_cache:
             _bytes_cache.move_to_end(url)
             return _bytes_cache[url]
+    from court_api import _check_public_url, _safe_opener    # lazy: avoid import cycles
+    reason = _check_public_url(url)
+    if reason:
+        return {"error": f"Refused: {reason}"}
+    opener = _safe_opener()
     host = urllib.parse.urlsplit(url).netloc
     headers = {"User-Agent": UA, "Accept": "application/pdf,*/*;q=0.8",
                "Accept-Language": "ka,en;q=0.9"}
@@ -160,7 +175,7 @@ def download_pdf(url: str, max_bytes: int = MAX_BYTES) -> Union[bytes, dict]:
         _wait_rate_limit(host)
         try:
             req = urllib.request.Request(url, headers=headers)
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            with opener.open(req, timeout=TIMEOUT) as resp:
                 ctype = resp.headers.get("Content-Type", "")
                 length = resp.headers.get("Content-Length")
                 if length and length.isdigit() and int(length) > max_bytes:
@@ -183,6 +198,8 @@ def download_pdf(url: str, max_bytes: int = MAX_BYTES) -> Union[bytes, dict]:
             return data
         except Exception as e:                      # network / HTTP error
             last_err = f"{type(e).__name__}: {e}"
+            if "redirect refused" in str(e):
+                return {"error": f"Refused: {e}"}
             if getattr(e, "code", None) in (401, 403, 404, 410):
                 break
             if attempt < RETRIES:
@@ -290,6 +307,48 @@ def _clean(text: str) -> str:
     return text.strip()
 
 
+_GEO_RE = re.compile("[\u10a0-\u10ff\u1c90-\u1cbf\u2d00-\u2d2f]")
+_LATIN_RE = re.compile("[A-Za-z\u00c0-\u024f]")
+_WORD_RE = re.compile(r"[^\W\d_]{2,}")
+_WS_RE = re.compile(r"\s+")
+
+UNREADABLE_WARNING = (
+    "The PDF's fonts have no usable Unicode mapping (glyph-index encoding); the extracted "
+    "text is junk and has been withheld. Use the PDF itself / OCR it (Tesseract 'kat').")
+
+
+def text_stats(text: str) -> dict:
+    """Letter / digit / word statistics used by the readability check."""
+    ns = _WS_RE.sub("", text)
+    n = len(ns)
+    geo = len(_GEO_RE.findall(ns))
+    lat = len(_LATIN_RE.findall(ns))
+    digits = sum(c.isdigit() for c in ns)
+    words = len(_WORD_RE.findall(text))
+    return {"nonspace": n, "georgian": geo, "latin": lat, "digits": digits, "words": words,
+            "letter_ratio": (geo + lat) / n if n else 0.0,
+            "symbol_ratio": (n - geo - lat - digits) / n if n else 0.0}
+
+
+def page_unreadable(text: str) -> bool:
+    """True when a page's text is junk (glyph-index / no-ToUnicode fonts).
+
+    Calibrated on real PDFs: normal Georgian pages have 80–98 % letters and 150+ words,
+    transliterated legacy-font pages the same after conversion, English prose similar;
+    ABA* junk pages are 0 letters, ~100 % symbols/control, 0 words. Numeric tables
+    (mostly digits) are NOT junk. Rules (only for pages with ≥ 20 non-space chars):
+      * no 2+-letter word at all and not mostly digits, or
+      * ≥ 200 non-space chars, letters < 30 % and symbols > 40 %.
+    """
+    st = text_stats(text)
+    if st["nonspace"] < 20:
+        return False
+    if st["words"] == 0 and st["digits"] / st["nonspace"] < 0.5:
+        return True
+    return (st["nonspace"] >= 200 and st["letter_ratio"] < 0.30
+            and st["symbol_ratio"] > 0.40)
+
+
 def _extract(data: bytes, max_pages: Optional[int]) -> dict:
     pdfium, pdfium_c = _import_pdfium()
     if pdfium is None:
@@ -305,7 +364,7 @@ def _extract(data: bytes, max_pages: Optional[int]) -> dict:
             return {"error": f"Unreadable PDF: {type(e).__name__}: {msg}"}
         try:
             total = len(pdf)
-            n = total if not max_pages or max_pages <= 0 else min(max_pages, total)
+            n = total if not max_pages or max_pages <= 0 else min(int(max_pages), total)
             scans = []
             for i in range(n):
                 page = pdf[i]
@@ -334,14 +393,20 @@ def _extract(data: bytes, max_pages: Optional[int]) -> dict:
                 legacy_fonts.add(font)
 
     page_texts, scanned_pages, ocr_dropped, ocr_kept, page_errors = [], [], [], [], []
-    converted_chars = 0
+    converted_by_page, fonts_by_page = [], []
     for i, s in enumerate(scans):
         visible, ocr = [], []
+        conv, used = 0, set()
         for text, font, invisible in s["chunks"]:
             if font in legacy_fonts and not invisible:
-                converted_chars += sum(c in _LEGACY_MAP for c in text)
+                c = sum(ch in _LEGACY_MAP for ch in text)
+                if c:
+                    conv += c
+                    used.add(font)
                 text = legacy_to_unicode(text)
             (ocr if invisible else visible).append(text)
+        converted_by_page.append(conv)
+        fonts_by_page.append(used)
         vis_text, ocr_text = "".join(visible), "".join(ocr)
         if s.get("error"):
             page_errors.append({"page": i + 1, "error": s["error"]})
@@ -358,15 +423,42 @@ def _extract(data: bytes, max_pages: Optional[int]) -> dict:
         page_texts.append(_clean(vis_text))
 
     text_pages = sum(1 for t in page_texts if t)
+
+    # Readability: glyph-index fonts yield junk that must not pass for text.
+    junk_pages = [i + 1 for i, t in enumerate(page_texts) if page_unreadable(t)]
+    judged = sum(1 for t in page_texts if text_stats(t)["nonspace"] >= 20)
+    doc_unreadable = bool(junk_pages) and len(junk_pages) * 2 >= judged
+    sample = ""
+    if junk_pages:
+        sample = _WS_RE.sub(" ", page_texts[junk_pages[0] - 1])[:80]
+        for pg in junk_pages:
+            page_texts[pg - 1] = ""
+        if doc_unreadable:                  # stray short junk pages go too
+            page_texts = [""] * len(page_texts)
+    converted_chars = sum(c for i, c in enumerate(converted_by_page)
+                          if (i + 1) not in junk_pages)
+    legacy_fonts = {f for i, u in enumerate(fonts_by_page) if (i + 1) not in junk_pages
+                    for f in u} if converted_chars else set()
+
     result = {
-        "text": "\n\n".join(page_texts),
+        "text": "" if doc_unreadable else "\n\n".join(page_texts),
         "pages": total,
+        "pages_total": total,
         "pages_extracted": n,
+        "pages_truncated": n < total,
+        "text_truncated": n < total,
         "method": "pdfium" + ("+legacy-font-map" if converted_chars else ""),
         "legacy_font_fixed": bool(converted_chars),
         "scanned": bool(scanned_pages) and len(scanned_pages) >= max(1, n - text_pages),
+        "unreadable": doc_unreadable,
         "page_texts": page_texts,
     }
+    if junk_pages:
+        result["unreadable_pages"] = junk_pages
+        result["sample"] = sample
+        result["warning"] = UNREADABLE_WARNING if doc_unreadable else (
+            f"Page(s) {junk_pages} have fonts with no usable Unicode mapping; their junk "
+            "text was withheld (use the PDF itself / OCR for those pages).")
     if converted_chars:
         result["legacy_fonts"] = sorted(f or "(unnamed)" for f in legacy_fonts)
     if scanned_pages:
@@ -394,28 +486,46 @@ def _extract(data: bytes, max_pages: Optional[int]) -> dict:
         result["page_errors"] = page_errors
     if notes:
         result["note"] = " ".join(notes)
-    if not result["text"].strip() and not scanned_pages:
+    if not result["text"].strip() and not scanned_pages and not junk_pages:
         result["error"] = "No extractable text in this PDF."
     return result
 
 
 def extract_pdf_text(url_or_bytes: Union[str, bytes], max_pages: Optional[int] = None,
-                     include_pages: bool = False) -> dict:
+                     include_pages: bool = False, offset_chars: int = 0,
+                     max_chars: int = 0) -> dict:
     """
     Download (if a URL) and extract a PDF's text, fixing legacy Georgian fonts.
 
     Args:
         url_or_bytes: http(s) URL of the PDF, or the raw PDF bytes
-        max_pages:    only extract the first N pages (None/0 = all)
+        max_pages:    only extract the first N pages (None/0/negative = all)
         include_pages: also return "page_texts" (list, one string per page)
+        offset_chars / max_chars: optional paging of the returned "text" (negative
+                      offset → 0; max_chars 0 = no limit); "chars" stays the full length
 
     Returns:
         {"text", "pages" (total), "pages_extracted", "method",
          "legacy_font_fixed": bool, "legacy_fonts"?: [...],
          "scanned": bool, "scanned_pages"?: [...], "ocr_layer_discarded_pages"?,
-         "note"?, "url"?, "size_bytes", "chars"}  or  {"error", ...}
-        Pages in "text" are separated by a blank line.
+         "note"?, "url"?, "size_bytes", "chars",
+         "pages_total", "pages_extracted", "pages_truncated" (cut by max_pages),
+         "text_truncated" (pages cut by max_pages OR text cut by max_chars/offset),
+         "unreadable": bool, "unreadable_pages"?, "warning"?, "sample"?}  or  {"error", ...}
+        Pages in "text" are separated by a blank line. Unreadable (glyph-index font)
+        pages come back blank with `unreadable_pages` / `warning` — never as junk text.
     """
+    try:
+        max_pages = int(max_pages) if max_pages else None
+    except (TypeError, ValueError):
+        max_pages = None
+    if max_pages is not None and max_pages <= 0:
+        max_pages = None
+    try:
+        offset_chars = max(0, int(offset_chars or 0))
+        max_chars = max(0, int(max_chars or 0))
+    except (TypeError, ValueError):
+        offset_chars, max_chars = 0, 0
     url = url_or_bytes if isinstance(url_or_bytes, str) else None
     if url is not None:
         if not re.match(r"https?://", url, re.I):
@@ -427,7 +537,7 @@ def extract_pdf_text(url_or_bytes: Union[str, bytes], max_pages: Optional[int] =
                 cached = dict(_result_cache[key])
                 if not include_pages:
                     cached.pop("page_texts", None)
-                return cached
+                return _page_text(cached, offset_chars, max_chars)
         data = download_pdf(url)
         if isinstance(data, dict):
             return {**data, "url": url}
@@ -449,7 +559,21 @@ def extract_pdf_text(url_or_bytes: Union[str, bytes], max_pages: Optional[int] =
     out = dict(result)
     if not include_pages:
         out.pop("page_texts", None)
-    return out
+    return _page_text(out, offset_chars, max_chars)
+
+
+def _page_text(doc: dict, offset_chars: int, max_chars: int) -> dict:
+    """Apply optional char paging to doc["text"]; keeps text_truncated honest."""
+    if not (offset_chars or max_chars) or "text" not in doc:
+        return doc
+    full = doc["text"]
+    part = full[offset_chars:offset_chars + max_chars] if max_chars else full[offset_chars:]
+    doc = dict(doc)
+    doc["text"] = part
+    doc["offset_chars"] = offset_chars
+    doc["text_truncated"] = bool(doc.get("pages_truncated")) or \
+        offset_chars + len(part) < len(full)
+    return doc
 
 
 # ── Search ────────────────────────────────────────────────────
@@ -473,16 +597,27 @@ def search_pdf(url_or_bytes: Union[str, bytes], query: str, max_results: int = 2
     """
     from research import _normalize_with_map, verify_quote   # lazy: stdlib-only module
 
+    try:
+        max_results = max(0, int(max_results))
+        context = max(0, int(context))
+    except (TypeError, ValueError):
+        max_results, context = 20, 200
     doc = extract_pdf_text(url_or_bytes, max_pages=max_pages, include_pages=True)
     if "error" in doc:
         return doc
     page_texts = doc.pop("page_texts")
     out = {"query": query, "total": 0, "matches": [],
-           **{k: doc[k] for k in ("pages", "pages_extracted", "legacy_font_fixed",
-                                   "scanned", "note", "url") if k in doc}}
+           **{k: doc[k] for k in ("pages", "pages_extracted", "pages_truncated",
+                                   "legacy_font_fixed", "scanned", "unreadable",
+                                   "unreadable_pages", "sample", "warning", "note", "url")
+              if k in doc}}
     q = (query or "").strip()
     if not q:
         return {**out, "error": "Empty query"}
+    if doc.get("unreadable"):
+        return {**out, "total": None,
+                "error": "PDF text is unreadable (glyph-index fonts) — no search was possible; "
+                         "0 hits would be meaningless. " + UNREADABLE_WARNING}
     if not any(page_texts):
         return {**out, "error": "PDF has no searchable text (scanned/image-only)."}
 
@@ -592,3 +727,18 @@ if __name__ == "__main__":
     t0 = time.time()
     extract_pdf_text(norms)
     print(f"   cached re-extract: {time.time() - t0:.2f}s")
+
+    print("\n── fixed behaviour: glyph-index (ABA23) junk, SSRF, truncation flags")
+    aba_url = "https://www.supremecourt.ge/files/upload-file/pdf/ABA23.pdf"
+    aba = extract_pdf_text(aba_url, max_pages=10)
+    print(f"   ABA23: unreadable={aba.get('unreadable')} chars={aba.get('chars')} "
+          f"pages={aba.get('unreadable_pages')} legacy_fixed={aba.get('legacy_font_fixed')}")
+    assert aba.get("unreadable") is True and aba["text"] == "" and not aba["legacy_font_fixed"], aba
+    sr = search_pdf(aba_url, "მუხლი", max_pages=10)
+    assert sr.get("unreadable") is True and "error" in sr, sr
+    ok = extract_pdf_text(norms, max_pages=3)
+    print(f"   norms max_pages=3: pages_truncated={ok['pages_truncated']} "
+          f"text_truncated={ok['text_truncated']} unreadable={ok['unreadable']}")
+    assert ok["pages_truncated"] and ok["text_truncated"] and not ok["unreadable"]
+    assert download_pdf("http://127.0.0.1/x.pdf")["error"].startswith("Refused")
+    assert download_pdf("http://169.254.169.254/")["error"].startswith("Refused")

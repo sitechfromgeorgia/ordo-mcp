@@ -1,0 +1,400 @@
+---<style type="text/css">
+    *:focus {
+        outline: none;
+    }
+
+    #app_dialog .claim {
+        padding: 0.8em;
+        margin-bottom: 1em;
+        -moz-box-shadow: 5px 3px 10px #CCCCCC;
+        -webkit-box-shadow: 5px 3px 10px #CCCCCC;
+        box-shadow: 5px 3px 10px #CCCCCC;
+    }
+
+    .label {
+        font-size: 0.84em;
+        color: #c9001b;
+        margin: 0 1em 0.3em 0;
+    }
+
+    .data {
+        padding: 0 0 1em 0;
+        line-height: 1.5em;
+    }
+
+    th {
+        background-color: #C5DBEC;
+        font-weight: normal
+    }
+</style>
+<div id="app_dialog" title="საჩივარი #">
+
+    <div class="PrintArea" id="print_area">
+
+        <div id="print_only" style="text-align:center;display:none">საჩივარი #</div>
+
+        <div class="claim ui-corner-all">
+
+            <form id="next_stat_form" name="next_stat_form" action="engine/controller.php">
+                <table cellpadding="0">
+                    <tr>
+                        <td>
+                            <div class="label">საჩივრის მიმდინარე სტატუსი</div>
+                            <div class="data"><img src="images/davebi_statuses/st.png"> </div>
+                        </td>
+                        <td valign="top">
+                            
+                        </td>
+                    </tr>
+                </table>
+                <textarea placeholder="დააზუსტეთ..." id="next_stat_text" name="next_stat_text" style="width:94%" rows="4"></textarea>
+                <input readonly="readonly" style="width:100px" type="text" name="next_status_date" id="next_status_date" value="">
+            </form>
+            
+            <table width="100%" cellpadding="0">
+                <tr>
+                    <td>
+                        <div class="label">მომჩივანი</div>
+                        <div class="data"><strong></strong> ()<br /><span style="color:#555">, , , </span></div>
+                    </td>
+                    <td valign="top">
+                        <div class="label">სადავო&nbsp;შესყიდვის&nbsp;#</div>
+                        <div class="data"><a target="blank" href="http://tenders.procurement.gov.ge/public/?go=&lang=ge"><strong></strong>&nbsp;<img src="images/link.png" title="გადასვლა სადავო შესყიდვაზე"></a></div>
+                    </td>
+                    
+                </tr>
+            </table>
+
+            <table width="100%" cellpadding="0">
+                <tr>
+                    <td>
+                        <div class="label">შემსყიდველი ორგანიზაცია</div>
+                        <div class="data"><strong></strong> ()<br /><span style="color:#555">, , , </span>
+                        </div>
+                    </td>
+                    
+                </tr>
+            </table>
+
+            <div class="label">დაინტერესებული მხარე</div>
+            <div class="data">
+                <ul>
+                    <li class="color-1">არ არის მითითებული</li>
+                </ul>
+
+                
+
+                
+
+            </div>
+
+            <div class="label">შესყიდვის კატეგორია (CPV)</div>
+            <div class="data"></div>
+
+            <div class="label">შესყიდვის სავარაუდო ღირებულება</div>
+            
+            <div class="data"> ლ</div>
+
+            <!-- <div class="label">გასაჩივრებულია</div>
+            <div class="data">- - -</div> -->
+
+
+            
+
+            <div style="margin-bottom:1em">
+                
+            </div>
+
+            <table cellpadding="0">
+                <tr>
+                    <td>
+                        <div class="label">საჩივრის წარმომდგენი</div>
+                        <div class="data"> </div>
+                    </td>
+                    <td>
+                        <div class="label">პირადი ნომერი</div>
+                        <div class="data"></div>
+                    </td>
+                    <td>
+                        <div class="label">ტელეფონის ნომერი</div>
+                        <div class="data"></div>
+                    </td>
+                </tr>
+            </table>
+
+        </div>
+
+        <div class="claim ui-corner-all" style="overflow:auto">
+            <p class="color-2 small">მიმაგრებული ფაილები</p>
+            <table cellpadding="3" width="100%">
+                <colgroup>
+                    <col width="32" />
+                    <col width="32" />
+                    <col />
+                    <col width="120" />
+                    <col width="80" />
+                </colgroup>
+                <tbody>
+                    <tr>
+                        <td colspan="5">(ფაილები არ არის)</td>
+                    </tr>
+                </tbody>
+            </table>
+
+
+            <div style="padding:1em">
+                
+            </div>
+        </div>
+
+        <div class="claim ui-corner-all">
+            <div class="label">სტატუსების ისტორია</div>
+            <table width="100%" cellpadding="6" cellspacing="0">
+                <colgroup>
+                    <col width="130">
+                    <col width="210">
+                    <col>
+                </colgroup>
+                
+            </table>
+        </div>
+
+    </div>
+
+</div>
+
+<script type="text/javascript">
+    $(document).ready(function () {
+
+        claim_type_id = '1';
+
+        $('#process_hour').timepicker({
+            showPeriodLabels: false,
+            hourText: 'საათი',
+            minuteText: 'წუთი',
+            hours: {
+                starts: 10,
+                ends: 19
+            },
+            defaultTime: ''
+        });
+
+        $('#next_stat_text').val('').hide();
+        $('#next_status_date').val('').hide();
+
+        $('#app_dialog').dialog({
+            bgiframe: true,
+            draggable: false,
+            resizable: false,
+            modal: true,
+            autoOpen: true,
+            width: 900,
+            height: $('#container').height() - 18,
+            buttons: {
+                'ბეჭდვა': function () {
+                    $("div.PrintArea").printArea({
+                        mode: "popup",
+                        popClose: true,
+                        popWd: 900,
+                        popHt: 800
+                    });
+                },
+                'დახურვა': function () {
+                    $(this).dialog('close');
+                    $('#A999999999').addClass('selected-claim');
+                }
+            },
+            close: function () {
+                $(this).dialog('destroy').remove();
+
+            },
+            open: function () {
+                $('#file_upload_btn').button({
+                    icons: {
+                        primary: "ui-icon-disk"
+                    }
+                });
+                $('.file_delete_btn').click(function () {
+                    var s = this.id.split('ED');
+                    JQConfirm('ფაილის წაშლა', function () {
+                        $.getJSON('engine/controller.php', {
+                            action: 'remove_file',
+                            fd: s[1],
+                            app_id: '999999999'
+                        }, function (res) {
+                            $('#app_dialog').dialog('close');
+                            ShowApp(res.app_id, claim_type_id);
+                        });
+                    })
+                });
+
+                $('#add_dava_file').submit(function () {
+                    $(this).ajaxSubmit({
+                        beforeSubmit: validate_dava_file_upload_form,
+                        success: fileUploadResponse,
+                        dataType: 'json',
+                        timeout: 120000
+                    });
+                    return false;
+                });
+                $("#add_dava_file").validate({
+                    meta: "validate"
+                });
+
+                $('#apply_status').button()
+                $('#apply_status').button("disable");
+
+                $('#apply_involved').button()
+                $('#apply_involved').button("disable");
+                $('.remove_involved_btn').button({
+                    text: false,
+                    icons: {
+                        primary: "ui-icon-trash"
+                    }
+                }).click(function () {
+                    var s = this.id.split('RI');
+                    JQConfirm('დაინტერესებული მხარის წაშლა', function () {
+                        $.get('engine/controller.php', {
+                            action: 'delete_involved',
+                            app_involved_org_id: s[1]
+                        }, function (res) {
+                            $('#app_dialog').dialog('close');
+                            ShowApp(999999999, 1);
+                });
+            }, '')
+    })
+    $('#next_stat_combo').change(function () {
+        if ($('#next_stat_combo option:selected').val() != '') {
+            $('#apply_status').button("enable");
+            if ($('#next_stat_combo option:selected').val() == '30') {
+                $('#next_stat_text').val('').show();
+                $('#next_status_date').val('').show();
+            } else {
+                $('#next_stat_text').val('').hide();
+                $('#next_status_date').val('').hide();
+            }
+        } else {
+            $('#apply_status').button("disable");
+            $('#next_stat_text').val('').hide();
+            $('#next_status_date').val('').hide();
+        }
+    });
+
+    $('#add_involved_combo').change(function () {
+        if ($('#add_involved_combo option:selected').val() != '') {
+            $('#apply_involved').button("enable");
+        } else {
+            $('#apply_involved').button("disable");
+        }
+    });
+
+    $('#next_status_date').datepicker({
+        dateFormat: 'dd.mm.yy',
+        duration: 'fast',
+        firstDay: 1
+    });
+
+    $('#process_date').datepicker({
+        dateFormat: 'dd.mm.yy',
+        duration: 'fast',
+        firstDay: 1
+    });
+
+    $("#add_process_date_form").validate({
+        meta: "validate"
+    });
+
+    $('#apply_process_date').button().click(function () {
+        JQConfirm('დავის განხილვის დროის ჩანიშვნა', function () {
+            $('#add_process_date_form').ajaxSubmit({
+                type: 'POST',
+                data: {
+                    action: 'add_process_date',
+                    app_id: '999999999'
+                },
+                success: function (responseText, statusText) {
+                    if (responseText.error_code != 0) {
+                        $.jGrowl(responseText.error_txt);
+                    } else {
+                        $('#app_dialog').dialog('close');
+                        ShowApp(responseText.app_id, claim_type_id);
+                    }
+                },
+                dataType: 'json',
+                beforeSubmit: validate_dava_file_upload_form
+            })
+
+        }, '')
+    });
+
+    $('#apply_status').click(function () {
+        JQConfirm('ახალი სტატუსის მინიჭება', function () {
+            $('#next_stat_form').ajaxSubmit({
+                type: 'POST',
+                data: {
+                    action: 'status',
+                    app_id: '999999999'
+                },
+                success: function (responseText, statusText) {
+                    if (responseText.error_code != 0) {
+                        $.jGrowl(responseText.error_txt);
+                    } else {
+                        $('#app_dialog').dialog('close');
+                        $.get('engine/controller.php', {
+                            action: 'search_app',
+                            page: 'current'
+                        }, function (res) {
+                            $('#app_list').html(res);
+                        });
+                        ShowApp(responseText.app_id, claim_type_id);
+                    }
+                },
+                dataType: 'json'
+            })
+
+        }, '')
+    });
+
+    $('#apply_involved').click(function () {
+        JQConfirm('დაინტერესებული მხარის დამატება', function () {
+
+            $('#add_involved_form').ajaxSubmit({
+                type: 'POST',
+                data: {
+                    action: 'add_involved',
+                    app_id: '999999999'
+                },
+                success: function (responseText, statusText) {
+                    if (responseText.error_code != 0) {
+                        $.jGrowl(responseText.error_txt);
+                    } else {
+                        $('#app_dialog').dialog('close');
+                        ShowApp(responseText.app_id, claim_type_id);
+                    }
+                },
+                dataType: 'json'
+            })
+
+        }, '')
+    });
+            }
+        });
+
+    GeoKBD.map('next_stat_form');
+
+    });
+
+    function validate_dava_file_upload_form(formData, jqForm, options) {
+        return jqForm.valid();
+    }
+
+    function fileUploadResponse(responseText, statusText) {
+        if (responseText.error_code != 0) {
+            $.jGrowl(responseText.error_msg);
+        } else {
+            $.jGrowl('ფაილი მიმაგრებულია');
+            $('#app_dialog').dialog('close');
+            ShowApp('999999999', '1');
+        }
+    }
+</script>
