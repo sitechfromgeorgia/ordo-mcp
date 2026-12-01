@@ -751,8 +751,9 @@ Verified 2026-12-01 (matsne help page `/ka/node/206` + live pages); the earlier 
   CONSOLIDATED text; laws look the same as signed out. Still unverified: the wrapper's own form POST end to end
   (`--login` diagnostics, 2026-12-01: `POST /ka/user` → 302 `/ka` setting `SSESS…`, `Drupal.visitor.login_history`,
   `XZCookie`, `TS…`; the HOME PAGE `/ka` has NO `<body>` state class, which the wrapper had misread as
-  `login_unconfirmed` - it now confirms such a login with one `GET /ka/user`; a successful end-to-end run is
-  still pending), the page a wrong password gets, and the
+  `login_unconfirmed` - it now confirms such a login with one `GET /ka/user`. VERIFIED end to end 2026-12-01:
+  `--login` → OK, act 4578118 consolidated; a fresh process with no env credentials → `session_source:
+  saved_file`, `--auth-check` RESULT OK with an `article_diff` of the paid act), the page a wrong password gets, and the
   notice for an account without a right to the act — those offline fixtures are synthetic
 - Accounts are personal: each user configures their own; do not ship or share one account
 - **Access Denied documents** (e.g. 6382847, 6427001) answer the generic denial page on every endpoint, also for
