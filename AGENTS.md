@@ -51,7 +51,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 372 tests in 14 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 374 tests in 14 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -749,8 +749,10 @@ Verified 2026-12-01 (matsne help page `/ka/node/206` + live pages); the earlier 
   `/tree/{id}/31`, PDF `/download/{id}/31/ge/pdf`); `?publication=30` and `=0` serve exactly that version
   (notice "ყურადღება! ვერსია … არ წარმოადგენს დოკუმენტის ბოლო რედაქციას"); `linked/{id}/document` returns the
   CONSOLIDATED text; laws look the same as signed out. Still unverified: the wrapper's own form POST end to end
-  (one live attempt from opencode on 2026-12-01 ended `login_unconfirmed`, cause unknown; `python matsne_api.py
-  --login`, run by the account owner, now prints the facts to tell the causes apart), the page a wrong password gets, and the
+  (`--login` diagnostics, 2026-12-01: `POST /ka/user` → 302 `/ka` setting `SSESS…`, `Drupal.visitor.login_history`,
+  `XZCookie`, `TS…`; the HOME PAGE `/ka` has NO `<body>` state class, which the wrapper had misread as
+  `login_unconfirmed` - it now confirms such a login with one `GET /ka/user`; a successful end-to-end run is
+  still pending), the page a wrong password gets, and the
   notice for an account without a right to the act — those offline fixtures are synthetic
 - Accounts are personal: each user configures their own; do not ship or share one account
 - **Access Denied documents** (e.g. 6382847, 6427001) answer the generic denial page on every endpoint, also for

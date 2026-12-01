@@ -608,6 +608,19 @@ class MatsneAPI:
             return self._login_fail("blocked_by_firewall")
         if self._has_session() and self._page_session(final) == "in":
             return self._login_ok()
+        if self._has_session() and self._page_session(final) == "" and not _LOGIN_FORM.search(final):
+            # Seen live 2026-12-01: a successful login redirects to the home page /ka, whose <body> has NO
+            # logged-in / not-logged-in class.  Confirm with ONE GET of /ka/user (never a second POST):
+            # a signed-out visitor always gets the login form there.
+            probe = self._request(f"{self.BASE}/ka/user")
+            signed_in = self._user_page_signed_in(probe)
+            diag["confirm_probe"] = {
+                "path": "/ka/user", "signed_in": signed_in,
+                "page_state": {"in": "signed-in", "out": "signed-out"}.get(
+                    self._page_session(probe if isinstance(probe, str) else ""), "unknown"),
+                "login_form_present": bool(_LOGIN_FORM.search(probe if isinstance(probe, str) else ""))}
+            if signed_in:
+                return self._login_ok()
         if isinstance(diag.get("final_status"), int) and diag["final_status"] >= 500:
             return self._login_fail("network_error", f"matsne answered HTTP {diag['final_status']}; "
                                     + self._login_facts())
@@ -638,6 +651,16 @@ class MatsneAPI:
             a["session_loaded_at"] = time.time()
         self._pub_cache.clear()  # the "current publication" of a paid act differs once signed in
         return True
+
+    @staticmethod
+    def _user_page_signed_in(page) -> bool:
+        """Is this answer to GET /ka/user a signed-in page?  A real matsne page (not an error, not the
+        firewall's Access Denied page) that is not marked signed-out and has NO login form - a signed-out
+        visitor always gets the form there.  (The <body> state class is not on every page: the home page
+        a login redirects to has none.)"""
+        if not isinstance(page, str) or page.startswith("ERROR") or "Access Denied" in page[:3000]:
+            return False
+        return "<body" in page and MatsneAPI._page_session(page) != "out" and not _LOGIN_FORM.search(page)
 
     def _drop_session_cookies(self) -> None:
         for name in [k for k in self._cookies if _SESSION_COOKIE.match(k)]:
@@ -701,7 +724,7 @@ class MatsneAPI:
         page = self._request(f"{self.BASE}/ka/user")
         page = page if isinstance(page, str) else ""
         state, form = self._page_session(page), bool(_LOGIN_FORM.search(page))
-        if not page.startswith("ERROR") and state == "in" and not form:
+        if self._user_page_signed_in(page):
             s["state"] = "ok"
             return self._login_ok(source="saved_file")
         self._drop_session_cookies()
@@ -3479,7 +3502,7 @@ def _cli_login(make_api=None, ask=None, ask_secret=None, out=print, check_doc: i
     out("  Diagnostics (no secrets - safe to paste):")
     for key in ("cookies_before_post", "session_cookie_received", "session_cookie_held", "final_status",
                 "final_page_title", "final_page_state", "login_form_present", "site_message",
-                "access_denied_page", "captcha_marker"):
+                "access_denied_page", "captcha_marker", "confirm_probe"):
         if key in diag:
             out(f"    {key}: {diag[key]}")
     for i, step in enumerate(diag.get("redirect_chain", []), 1):

@@ -492,6 +492,68 @@ def test_failed_login_prints_the_diagnostic_facts_and_no_secrets(monkeypatch):
     assert diag["redirect_chain"][0]["status"] == 302 and diag["session_cookie_held"] is False
 
 
+def _front_page():
+    """SYNTHETIC home page /ka: a signed-in page WITHOUT the <body> state class (seen live 2026-12-01)."""
+    page = re.sub(r'(<body\b[^>]*class="[^"]*?)\blogged-in\b', r'\1', LOGIN_OK, count=1)
+    assert MatsneAPI._page_session(page) == "" and "<body" in page
+    return page
+
+
+def live_trace(world, token="tok-live"):
+    """The answers of the live login of 2026-12-01 (cookie names as printed by --login; values invented)."""
+    world.sessions.add(token)
+    return [(302, [("Set-Cookie", "XZCookie=x1; path=/"), ("Set-Cookie", f"{SESS}=tok-first; path=/; secure"),
+                   ("Set-Cookie", "Drupal.visitor.login_history=h; path=/"), ("Set-Cookie", "TS0163b0d2=t1; path=/"),
+                   ("Location", "https://matsne.gov.ge/ka")], ""),
+            (200, [("Set-Cookie", f"{SESS}={token}; path=/; secure"), ("Set-Cookie", "fav_notification=1; path=/")],
+             _front_page())]
+
+
+def test_login_redirecting_to_the_home_page_is_confirmed_with_one_get(monkeypatch):
+    """Live 2026-12-01: POST /ka/user -> 302 /ka (session cookie set) -> 200 home page without a body
+    state class.  That was reported as login_unconfirmed; it is a successful login."""
+    no_env(monkeypatch)
+    world = World()
+    lines, made = [], []
+
+    def make_api(**kw):
+        made.append(RealPost(live_trace(world), world=world, **kw))
+        return made[-1]
+    rc = matsne_api._cli_login(make_api=make_api, ask=lambda _: USER, ask_secret=lambda _: PASS, out=lines.append)
+    text = "\n".join(lines)
+    assert rc == 0 and "RESULT: OK" in text and "consolidated text served" in text, text
+    api = made[0]
+    assert len(api.opener.requests) == 2 and api.opener.requests[0]["method"] == "POST"  # one POST
+    assert api.login_diagnostics()["confirm_probe"] == {"path": "/ka/user", "signed_in": True,
+                                                       "page_state": "signed-in", "login_form_present": False}
+    data = json.loads(Path(matsne_api.session_file_path()).read_text(encoding="utf-8"))
+    assert data["cookies"] == {SESS: "tok-live"}                         # only the session cookie
+    server = Site(world=world)
+    assert server.get_full_text(DOC)["authenticated"] is True and server.posts == []
+    # the same redirect, but /ka/user still shows the login form -> really not signed in
+    world2 = World()
+    api2 = RealPost(live_trace(world2), world=world2, username=USER, password=PASS)
+    world2.sessions.clear()
+    assert api2.account_status(check=True)["error_code"] == "login_unconfirmed"
+    assert api2.login_diagnostics()["confirm_probe"]["login_form_present"] is True and len(api2.opener.requests) == 2
+
+
+def test_saved_session_check_accepts_a_user_page_without_the_body_class(monkeypatch):
+    no_env(monkeypatch)
+    world = World()
+    assert _login(world)[0] == 0
+
+    class NoBodyClass(Site):
+        def _request(self, url, **kw):
+            page = super()._request(url, **kw)
+            return _front_page() if url.endswith("/ka/user") and page == LOGIN_OK else page
+    server = NoBodyClass(world=world)
+    assert server.get_full_text(DOC)["authenticated"] is True
+    world.sessions.clear()
+    server2 = NoBodyClass(world=world)                                   # signed out: the form is back
+    assert server2.get_full_text(DOC)["login_error"]["error_code"] == "saved_session_expired"
+
+
 def test_login_cli_cancel_sends_nothing():
     lines, made = [], []
     rc = matsne_api._cli_login(make_api=lambda **kw: made.append(1), ask=lambda _: USER,

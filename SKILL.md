@@ -195,7 +195,10 @@ View pages carry everything needed for "which text applied when":
   keeping "deleted" as a value. Each hop goes to `_login_trace` (method, status, masked path - digits → `N`, query
   values dropped - and cookie NAMES); `_login_diagnose` adds cookies held before the POST, session cookie
   received / held, final status / title (a profile page title is withheld) / body state / login form / site
-  message (scrubbed) / Access Denied / CAPTCHA marker. `--login` prints all of it on failure; the error text of
+  message (scrubbed) / Access Denied / CAPTCHA marker. Live 2026-12-01: a successful login answers 302 → `/ka` (home
+  page) and that page has NO `<body>` state class - so a login whose final page state is unknown, with a session
+  cookie and no form, is confirmed by ONE `GET /ka/user` (`_user_page_signed_in`: no login form, not signed-out,
+  not Access Denied; recorded as `confirm_probe`). The saved-session check uses the same rule. `--login` prints all of it on failure; the error text of
   `login_unconfirmed` carries a one-line summary.
 - **Login:** the Drupal form `POST /ka/user` (`name`, `pass`, `form_build_id`, `form_id=user_login`, `op`), lazily on
   the first paywalled / denied view page (`_auth_refetch` inside `get_document_html`) or via
