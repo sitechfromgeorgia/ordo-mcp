@@ -186,6 +186,111 @@ def login_command(action: str = "--login") -> str:
     return f'uv --directory {chr(34) + d + chr(34) if " " in d else d} run python matsne_api.py {action}'
 
 
+# ── remembered credentials ("Remember password" in the sign-in window) ─────
+# Stored ONLY in the operating system's credential store - on Windows the Credential Manager
+# (generic credential, encrypted by Windows for this user, persisted on this machine).  Never in a
+# file, the repo, a log or a result.  Other systems: not supported (the checkbox is disabled).
+# ORDO_CREDENTIAL_STORE=off disables reading and writing (the offline tests set it).
+CREDENTIAL_TARGET = "ordo-mcp/matsne.gov.ge"
+CREDENTIAL_STORE_ENV = "ORDO_CREDENTIAL_STORE"
+_CRED_BACKEND_OVERRIDE = None  # tests put a fake store here
+
+
+class _WinCredentialStore:
+    """Windows Credential Manager through advapi32 (ctypes, stdlib)."""
+    name = "windows_credential_manager"
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes as wt
+        self.ctypes = ctypes
+
+        class CREDENTIAL(ctypes.Structure):
+            _fields_ = [("Flags", wt.DWORD), ("Type", wt.DWORD), ("TargetName", wt.LPWSTR),
+                        ("Comment", wt.LPWSTR), ("LastWritten", wt.FILETIME),
+                        ("CredentialBlobSize", wt.DWORD), ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                        ("Persist", wt.DWORD), ("AttributeCount", wt.DWORD), ("Attributes", ctypes.c_void_p),
+                        ("TargetAlias", wt.LPWSTR), ("UserName", wt.LPWSTR)]
+        self.CREDENTIAL = CREDENTIAL
+        self.api = ctypes.WinDLL("advapi32", use_last_error=True)
+        self.api.CredReadW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.POINTER(ctypes.POINTER(CREDENTIAL))]
+        self.api.CredReadW.restype = wt.BOOL
+        self.api.CredWriteW.argtypes = [ctypes.POINTER(CREDENTIAL), wt.DWORD]
+        self.api.CredWriteW.restype = wt.BOOL
+        self.api.CredDeleteW.argtypes = [wt.LPCWSTR, wt.DWORD, wt.DWORD]
+        self.api.CredDeleteW.restype = wt.BOOL
+        self.api.CredFree.argtypes = [ctypes.c_void_p]
+
+    def read(self) -> Optional[tuple]:
+        ctypes = self.ctypes
+        p = ctypes.POINTER(self.CREDENTIAL)()
+        if not self.api.CredReadW(CREDENTIAL_TARGET, 1, 0, ctypes.byref(p)):
+            return None
+        try:
+            c = p.contents
+            blob = ctypes.string_at(c.CredentialBlob, c.CredentialBlobSize) if c.CredentialBlobSize else b""
+            return (c.UserName or "", blob.decode("utf-16-le", "replace"))
+        finally:
+            self.api.CredFree(p)
+
+    def write(self, user: str, pw: str) -> bool:
+        ctypes = self.ctypes
+        data = pw.encode("utf-16-le")
+        buf = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+        c = self.CREDENTIAL()
+        c.Type, c.Persist = 1, 2  # CRED_TYPE_GENERIC, CRED_PERSIST_LOCAL_MACHINE (this user, this computer)
+        c.TargetName, c.UserName = CREDENTIAL_TARGET, user
+        c.Comment = "Ordo MCP server: matsne.gov.ge account (remembered in the sign-in window)"
+        c.CredentialBlobSize, c.CredentialBlob = len(data), ctypes.cast(buf, ctypes.POINTER(ctypes.c_ubyte))
+        ok = bool(self.api.CredWriteW(ctypes.byref(c), 0))
+        ctypes.memset(buf, 0, len(data))
+        return ok
+
+    def delete(self) -> bool:
+        return bool(self.api.CredDeleteW(CREDENTIAL_TARGET, 1, 0))
+
+
+def _cred_store():
+    """The credential store in use, or None (not Windows / disabled / unavailable)."""
+    if os.environ.get(CREDENTIAL_STORE_ENV, "").strip().lower() in ("off", "0", "false", "no"):
+        return None
+    if _CRED_BACKEND_OVERRIDE is not None:
+        return _CRED_BACKEND_OVERRIDE
+    if os.name != "nt":
+        return None
+    try:
+        return _WinCredentialStore()
+    except Exception:
+        return None
+
+
+def remembered_credentials() -> Optional[tuple]:
+    """(username, password) remembered in the OS credential store, or None.  Never log or return them."""
+    store = _cred_store()
+    try:
+        got = store.read() if store else None
+    except Exception:
+        return None
+    return got if got and got[0] and got[1] else None
+
+
+def remember_credentials(user: str, pw: str) -> bool:
+    store = _cred_store()
+    try:
+        return bool(store and store.write(user, pw))
+    except Exception:
+        return False
+
+
+def forget_credentials() -> bool:
+    """Delete the remembered credentials; True when there were some."""
+    store = _cred_store()
+    try:
+        return bool(store and store.delete())
+    except Exception:
+        return False
+
+
 def _paywall_offer() -> str:
     return (f"OFFER the user matsne's paid mode (only with their OWN paid matsne.gov.ge subscription). If they "
             f"agree, call matsne_login_window: it opens a sign-in form on their screen; they type the username "
@@ -377,9 +482,28 @@ class MatsneAPI:
                                "retried later, never worked around",
     }
 
+    def _credential_source(self) -> str:
+        """Where the login credentials come from: "arguments" | "environment" |
+        "windows_credential_manager" (remembered in the sign-in window) | "" (none)."""
+        if self._username is not None or self._password is not None:
+            return "arguments"
+        if os.environ.get(MATSNE_USER_ENV, "").strip() or os.environ.get(MATSNE_PASS_ENV, ""):
+            return "environment"
+        return getattr(_cred_store(), "name", "credential_store") if remembered_credentials() else ""
+
     def _credentials(self) -> tuple:
-        user = self._username if self._username is not None else os.environ.get(MATSNE_USER_ENV, "")
-        pw = self._password if self._password is not None else os.environ.get(MATSNE_PASS_ENV, "")
+        """Read at login time, never kept on the instance: constructor arguments, else the
+        MATSNE_USERNAME / MATSNE_PASSWORD environment variables, else the credentials remembered
+        in the OS credential store by the sign-in window."""
+        source = self._credential_source()
+        if source == "arguments":
+            user, pw = self._username, self._password
+            user = user if user is not None else os.environ.get(MATSNE_USER_ENV, "")
+            pw = pw if pw is not None else os.environ.get(MATSNE_PASS_ENV, "")
+        elif source == "environment":
+            user, pw = os.environ.get(MATSNE_USER_ENV, ""), os.environ.get(MATSNE_PASS_ENV, "")
+        else:
+            user, pw = remembered_credentials() or ("", "")
         return (user or "").strip(), pw or ""
 
     def auth_configured(self) -> bool:
@@ -579,7 +703,7 @@ class MatsneAPI:
         form = _LOGIN_FORM.search(page)
         if not form:
             if self._has_session() and self._page_session(page) == "in":
-                return self._login_ok()  # the session we hold is still valid
+                return self._login_ok(self._credential_source() or "environment")  # the session we hold is still valid
             return self._login_fail("layout_changed")
         form_html = form.group(0)
         if _CAPTCHA_RE.search(form_html):
@@ -610,7 +734,7 @@ class MatsneAPI:
         if "Access Denied" in final[:3000]:
             return self._login_fail("blocked_by_firewall")
         if self._has_session() and self._page_session(final) == "in":
-            return self._login_ok()
+            return self._login_ok(self._credential_source() or "environment")
         if self._has_session() and self._page_session(final) == "" and not _LOGIN_FORM.search(final):
             # Seen live 2026-12-01: a successful login redirects to the home page /ka, whose <body> has NO
             # logged-in / not-logged-in class.  Confirm with ONE GET of /ka/user (never a second POST):
@@ -623,7 +747,7 @@ class MatsneAPI:
                     self._page_session(probe if isinstance(probe, str) else ""), "unknown"),
                 "login_form_present": bool(_LOGIN_FORM.search(probe if isinstance(probe, str) else ""))}
             if signed_in:
-                return self._login_ok()
+                return self._login_ok(self._credential_source() or "environment")
         if isinstance(diag.get("final_status"), int) and diag["final_status"] >= 500:
             return self._login_fail("network_error", f"matsne answered HTTP {diag['final_status']}; "
                                     + self._login_facts())
@@ -647,7 +771,7 @@ class MatsneAPI:
     def _login_ok(self, source: str = "environment") -> bool:
         a = self._auth
         a.update(state="ok", error_code="", error="", failures=0, source=source)
-        if source == "environment":
+        if source != "saved_file":
             a["logged_in_at"] = time.time()
             a["logins"] += 1
         else:
@@ -827,7 +951,10 @@ class MatsneAPI:
             saved["saved_at"] = s["saved_at"]
         if s["error"] and s["state"] != "ok":
             saved["error"] = s["error"]
+        source = self._credential_source() if (user and pw) else ""
         out = {"configured": bool(user and pw), "authenticated": self.authenticated, "state": a["state"],
+               "credential_source": source or None,
+               "remembered_password": source == "windows_credential_manager",
                "saved_session": saved, "login_command": login_command(),
                "environment_variables": [MATSNE_USER_ENV, MATSNE_PASS_ENV],
                "unlocks": ("consolidated (codified) versions of SUBORDINATE normative acts - ministerial "
@@ -847,7 +974,7 @@ class MatsneAPI:
         if a["logged_in_at"]:
             out["logged_in_at"] = datetime.fromtimestamp(a["logged_in_at"], timezone.utc).isoformat(timespec="seconds")
         if not self.authenticated:
-            failed = (f"The automatic login with {MATSNE_USER_ENV} / {MATSNE_PASS_ENV} failed ({a['error_code']}); "
+            failed = (f"The automatic login (credentials from {source}) failed ({a['error_code']}); "
                       f"it is NOT retried (check=true will not help) - use the sign-in window instead. "
                       if a["state"] == "failed" and out["configured"] else "")
             out["how_to_enable"] = (
@@ -3525,14 +3652,24 @@ def _cli_login(make_api=None, ask=None, ask_secret=None, out=print, check_doc: i
     return 1
 
 
-def _login_attempt_text(user: str, pw: str, make_api=None) -> tuple:
+def _login_attempt_text(user: str, pw: str, make_api=None, remember: Optional[bool] = None) -> tuple:
     """One sign-in with values typed into the login WINDOW: (exit code, the result text from the
     RESULT line on).  Same path as `--login` (one POST, session cookie saved, diagnostics on failure);
-    the text never contains the password or the username."""
+    the text never contains the password or the username.
+
+    remember: True = after a SUCCESSFUL sign-in keep username + password in the OS credential store
+    (Windows Credential Manager), so the server can sign in again by itself when the session ends;
+    False = delete any remembered ones; None = leave the store alone.  Never on a failed sign-in."""
     lines: list = []
     rc = _cli_login(make_api=make_api, ask=lambda _: user, ask_secret=lambda _: pw, out=lines.append,
                     check_doc=0)
     start = next((i for i, line in enumerate(lines) if line.startswith("RESULT")), 0)
+    if rc == 0 and remember is True:
+        lines.append("პაროლი დამახსოვრებულია (Windows Credential Manager) / password remembered"
+                     if remember_credentials(user, pw) else
+                     "პაროლის დამახსოვრება ვერ მოხერხდა / could not remember the password")
+    elif rc == 0 and remember is False and forget_credentials():
+        lines.append("დამახსოვრებული პაროლი წაიშალა / remembered password deleted")
     text = "\n".join(lines[start:])
     return rc, MatsneAPI._scrub(text, pw, user)
 
@@ -3556,10 +3693,11 @@ def _gui_login(make_api=None) -> int:
     tk.Label(root, text="matsne.gov.ge — შესვლა / Sign in", font=("Segoe UI", 13, "bold")).grid(
         row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(12, 4))
     tk.Label(root, justify="left", wraplength=440, text=(
-        "შეიყვანეთ თქვენი ფასიანი matsne.gov.ge ანგარიში. პაროლი არსად ინახება და ჩატში არ იგზავნება — "
-        "ინახება მხოლოდ სესია. ჯერ გამოდით matsne.gov.ge-დან ბრაუზერში.\n"
-        "Your own paid matsne.gov.ge account. The password is never stored or sent to the chat - only the "
-        "session is saved. Sign out of matsne.gov.ge in your browser first.")).grid(
+        "შეიყვანეთ თქვენი ფასიანი matsne.gov.ge ანგარიში. პაროლი ჩატში არ იგზავნება; ინახება სესია, პაროლი კი "
+        "მხოლოდ თუ „დაიმახსოვრე“ მონიშნეთ (Windows-ის დაშიფრულ საცავში). ჯერ გამოდით matsne.gov.ge-დან ბრაუზერში.\n"
+        "Your own paid matsne.gov.ge account. The password is never sent to the chat; the session is saved, the "
+        "password only if you tick 'Remember' (encrypted Windows store). Sign out of matsne.gov.ge in your "
+        "browser first.")).grid(
         row=1, column=0, columnspan=2, sticky="w", **pad)
     tk.Label(root, text="მომხმარებელი / username").grid(row=2, column=0, sticky="w", **pad)
     user_box = tk.Entry(root, width=34)
@@ -3567,12 +3705,25 @@ def _gui_login(make_api=None) -> int:
     tk.Label(root, text="პაროლი / password").grid(row=3, column=0, sticky="w", **pad)
     pass_box = tk.Entry(root, width=34, show="•")
     pass_box.grid(row=3, column=1, sticky="we", **pad)
+    remembered = remembered_credentials()
+    store_ok = _cred_store() is not None
+    remember_var = tk.BooleanVar(value=bool(remembered))
+    tk.Checkbutton(root, variable=remember_var, state="normal" if store_ok else "disabled", justify="left", text=(
+        "დაიმახსოვრე პაროლი — სესიის დასრულებისას სერვერი თავად შევა ხელახლა\n"
+        "Remember password - the server signs in again by itself when the session ends"
+        if store_ok else "პაროლის დამახსოვრება მხოლოდ Windows-ზეა / remembering needs Windows")).grid(
+        row=4, column=0, columnspan=2, sticky="w", **pad)
+    if remembered:  # prefilled from the encrypted store: the user only clicks Sign in
+        user_box.insert(0, remembered[0])
+        pass_box.insert(0, remembered[1])
+        remembered = None
     status = tk.Label(root, text="", justify="left", wraplength=440, anchor="w")
-    status.grid(row=5, column=0, columnspan=2, sticky="we", padx=12, pady=(4, 0))
+    status.grid(row=6, column=0, columnspan=2, sticky="we", padx=12, pady=(4, 10))
     buttons = tk.Frame(root)
-    buttons.grid(row=4, column=0, columnspan=2, sticky="e", padx=12, pady=8)
+    buttons.grid(row=5, column=0, columnspan=2, sticky="e", padx=12, pady=8)
     results: "queue.Queue" = queue.Queue()
     state = {"busy": False, "done": False, "rc": 2}
+    close_after = 10  # seconds after a successful sign-in
 
     def submit(_event=None):
         if state["busy"] or state["done"]:
@@ -3585,7 +3736,16 @@ def _gui_login(make_api=None) -> int:
         state["busy"] = True
         sign_in.config(state="disabled")
         status.config(text="მიმდინარეობს შესვლა… / signing in…", fg="#333333")
-        threading.Thread(target=lambda: results.put(_login_attempt_text(user, pw, make_api)), daemon=True).start()
+        remember = bool(remember_var.get()) if store_ok else None
+        threading.Thread(target=lambda: results.put(_login_attempt_text(user, pw, make_api, remember)),
+                         daemon=True).start()
+
+    def countdown(left):
+        if left <= 0:
+            root.destroy()
+            return
+        cancel.config(text=f"დახურვა / Close ({left})")
+        root.after(1000, countdown, left - 1)
 
     def poll():
         try:
@@ -3596,10 +3756,13 @@ def _gui_login(make_api=None) -> int:
         state.update(busy=False, rc=rc)
         if rc == 0:
             state["done"] = True
-            status.config(fg="#006400", text="✓ შესვლა წარმატებულია. ფანჯარა შეგიძლიათ დახუროთ და ჩატში გააგრძელოთ.\n"
-                                             "Signed in. You can close this window and continue in the chat.")
-            sign_in.grid_remove()
-            cancel.config(text="დახურვა / Close")
+            extra = "\n".join(line for line in text.splitlines() if "remember" in line)
+            status.config(fg="#006400", text=(
+                f"✓ შესვლა წარმატებულია. ფანჯარა {close_after} წამში დაიხურება — გააგრძელეთ ჩატში.\n"
+                f"Signed in. This window closes in {close_after} s - continue in the chat."
+                + ("\n" + extra if extra else "")))
+            sign_in.pack_forget()
+            countdown(close_after)
         else:
             sign_in.config(state="normal")
             status.config(fg="#b00020", text="შესვლა ვერ მოხერხდა / sign-in failed.\n" + text[:900])
@@ -3667,9 +3830,12 @@ def open_login_window(popen=None, wait: float = 4.0) -> dict:
 
 
 def _cli_logout(make_api=None, out=print) -> int:
-    """`python matsne_api.py --logout` - end the saved session on matsne (best effort, one request)
-    and delete the session file."""
+    """`python matsne_api.py --logout` - end the saved session on matsne (best effort, one request),
+    delete the session file and forget the password remembered by the sign-in window."""
     path = session_file_path()
+    forgot = forget_credentials()  # a sign-out must not leave an automatic re-login behind
+    if forgot:
+        out("remembered password deleted / დამახსოვრებული პაროლი წაიშალა (Windows Credential Manager)")
     if not os.path.exists(path):
         out(f"RESULT: no saved session / შენახული სესია არ არის ({path})")
         return 0

@@ -193,6 +193,12 @@ View pages carry everything needed for "which text applied when":
   SEPARATE process (stdin/stdout/stderr = DEVNULL, never the MCP stdio pipes; `CREATE_NO_WINDOW` on Windows), one
   window at a time, returns at once (`opened`; exit within 4 s → `opened: false` + `terminal_command` /
   `alternative`). The agent then calls `account_status(check=True)`. Paywalled results / `how_to_enable` name it first.
+  The window closes itself 10 s after a successful sign-in. **Remember password** (Windows only): after a SUCCESSFUL
+  sign-in, username + password go to the Windows Credential Manager (`_WinCredentialStore`, advapi32 via ctypes,
+  generic credential `ordo-mcp/matsne.gov.ge`, persist LOCAL_MACHINE = this user on this computer); unticked =
+  deleted; never stored on a failure. `_credentials()` order: constructor arguments > `MATSNE_*` env > remembered,
+  so the server re-logs in by itself after the saved session ends (`session_source` / `credential_source` =
+  `windows_credential_manager`). `--logout` forgets them too. `ORDO_CREDENTIAL_STORE=off` disables the store (tests).
 - **Credentials (alternative):** the environment variables `MATSNE_USERNAME` / `MATSNE_PASSWORD` (the user's OWN
   account, set in the MCP client's `env` block), read at login time; never stored on disk, logged or returned.
   With neither a saved session nor these variables nothing changes (anonymous, no `/ka/user` request).

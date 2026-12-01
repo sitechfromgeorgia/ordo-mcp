@@ -51,7 +51,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 378 tests in 14 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 381 tests in 14 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -199,7 +199,9 @@ which survives the window (seen 2026-12-01: ordo still ran the 12:24 code after 
   stored / logged / returned). Neither → anonymous, no extra request. Paywalled anonymous results and
   `account_status().how_to_enable` tell the agent to OFFER the paid mode: tool `matsne_login_window`
   (`open_login_window()` → a separate `--login-gui` tkinter process, never on the MCP stdio pipes) first, then
-  this install's terminal command, then the env variables.
+  this install's terminal command, then the env variables. The window's **Remember password** keeps the account in the
+  Windows Credential Manager (`ordo-mcp/matsne.gov.ge`; never a file) and the server then re-logs in by itself;
+  `--logout` forgets it; `ORDO_CREDENTIAL_STORE=off` disables it. An agent never reads that store.
   `_login_post` follows redirects by hand (≤ 5 hops, GET only, https + matsne host), records `_login_trace`
   (status, masked path, cookie NAMES); `_store_cookies` drops deleted / expired cookies; `_login_diagnose`
   → `login_diagnostics()` is what `--login` prints on failure.

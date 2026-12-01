@@ -38,6 +38,7 @@ from matsne_api import MATSNE_PASS_ENV, MATSNE_USER_ENV, STATE_DIR_ENV, MatsneAP
 
 if __name__ == "__main__":  # plain-script run: never touch the user's real saved session (pytest: conftest.py)
     os.environ[STATE_DIR_ENV] = tempfile.mkdtemp(prefix="ordo-state-")
+    os.environ["ORDO_CREDENTIAL_STORE"] = "off"  # never the real Windows Credential Manager
 
 FIX = Path(__file__).resolve().parent / "fixtures" / "matsne"
 DOC, CIVIL, AMENDING = 4578118, 31702, 7036991  # 7036991 = the act behind version 31 of DOC
@@ -152,6 +153,7 @@ class Site(MatsneAPI):
 def fresh_state(monkeypatch):
     """An empty saved-session directory of its own (also for plain-script runs, where no conftest
     isolates the tests from each other)."""
+    monkeypatch.setitem(os.environ, "ORDO_CREDENTIAL_STORE", "off")
     monkeypatch.setitem(os.environ, STATE_DIR_ENV, tempfile.mkdtemp(prefix="ordo-state-"))
 
 
@@ -631,6 +633,86 @@ def test_failed_env_login_points_to_the_window_and_the_window_session_then_wins(
     after = server.account_status(check=True)
     assert after["authenticated"] is True and after["session_source"] == "saved_file"
     assert len(server.posts) == 1 and "how_to_enable" not in after       # env login never resubmitted
+
+
+# ── "Remember password" (OS credential store; a fake one here) ──────────────
+
+class FakeStore:
+    name = "windows_credential_manager"
+
+    def __init__(self):
+        self.value = None
+
+    def read(self):
+        return self.value
+
+    def write(self, user, pw):
+        self.value = (user, pw)
+        return True
+
+    def delete(self):
+        had, self.value = self.value is not None, None
+        return had
+
+
+def fake_store(monkeypatch):
+    no_env(monkeypatch)
+    monkeypatch.setitem(os.environ, "ORDO_CREDENTIAL_STORE", "")
+    store = FakeStore()
+    monkeypatch.setattr(matsne_api, "_CRED_BACKEND_OVERRIDE", store)
+    return store
+
+
+def test_remembered_password_signs_the_server_in_again_when_the_session_ends(monkeypatch):
+    store = fake_store(monkeypatch)
+    world = World()
+    rc, text = matsne_api._login_attempt_text(USER, "wrong", make_api=lambda **kw: Site(world=world, **kw),
+                                              remember=True)
+    assert rc == 1 and store.value is None                               # never remembered on a failure
+    rc, text = matsne_api._login_attempt_text(USER, PASS, make_api=lambda **kw: Site(world=world, **kw),
+                                              remember=True)
+    assert rc == 0 and store.value == (USER, PASS) and "password remembered" in text
+    assert USER not in text and PASS not in text
+    server = Site(world=world)
+    status = server.account_status()
+    assert status["remembered_password"] is True and status["credential_source"] == "windows_credential_manager"
+    no_secrets(status)
+    assert server.get_full_text(DOC)["authenticated"] is True and server.posts == []   # the saved session first
+    server.signed_in = False                                             # matsne ends the session
+    again = server.get_full_text(DOC)
+    assert again["authenticated"] is True and len(server.posts) == 1     # re-login by itself, no window
+    sent = server.posts[0]
+    assert (sent["name"], sent["pass"]) == (USER, PASS)
+    st = server.account_status()
+    assert st["session_source"] == "windows_credential_manager" and "how_to_enable" not in st
+    no_secrets(st, again)
+
+
+def test_unticking_remember_forgets_and_logout_forgets(monkeypatch):
+    store = fake_store(monkeypatch)
+    world = World()
+    make = lambda **kw: Site(world=world, **kw)
+    assert matsne_api._login_attempt_text(USER, PASS, make_api=make, remember=True)[0] == 0 and store.value
+    rc, text = matsne_api._login_attempt_text(USER, PASS, make_api=make, remember=False)
+    assert rc == 0 and store.value is None and "remembered password deleted" in text
+    assert matsne_api._login_attempt_text(USER, PASS, make_api=make, remember=True)[0] == 0 and store.value
+    lines = []
+    assert matsne_api._cli_logout(make_api=lambda: Site(world=world), out=lines.append) == 0
+    assert store.value is None and any("remembered password deleted" in x for x in lines)
+    assert Site(world=world).account_status()["remembered_password"] is False
+
+
+def test_credential_store_off_switch_and_environment_wins(monkeypatch):
+    store = fake_store(monkeypatch)
+    store.value = ("store-user", "store-pass")
+    assert Site()._credentials() == ("store-user", "store-pass")
+    monkeypatch.setitem(os.environ, MATSNE_USER_ENV, USER)
+    monkeypatch.setitem(os.environ, MATSNE_PASS_ENV, PASS)
+    assert Site()._credentials() == (USER, PASS) and Site()._credential_source() == "environment"
+    monkeypatch.setitem(os.environ, MATSNE_USER_ENV, "")
+    monkeypatch.setitem(os.environ, MATSNE_PASS_ENV, "")
+    monkeypatch.setitem(os.environ, "ORDO_CREDENTIAL_STORE", "off")
+    assert Site()._credentials() == ("", "") and not Site().auth_configured()
 
 
 def test_login_cli_cancel_sends_nothing():

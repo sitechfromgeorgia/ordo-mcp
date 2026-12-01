@@ -12,3 +12,4 @@ import pytest
 @pytest.fixture(autouse=True)
 def _isolated_ordo_state_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("ORDO_STATE_DIR", str(tmp_path / "ordo-state"))
+    monkeypatch.setenv("ORDO_CREDENTIAL_STORE", "off")  # never read / write the real Windows Credential Manager
