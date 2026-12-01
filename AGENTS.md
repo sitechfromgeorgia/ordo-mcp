@@ -113,8 +113,8 @@ Offline test files: `test_parsers`, `test_matsne_search`, `test_matsne_text`, `t
 login / paywall / `changes`), `test_parliament`,
 `test_research`, `test_matsne_reconstruct` (33; parser patterns, statuses / confidence, law ground
 truth, disk cache + incremental refresh, per-call cap, consolidated short-circuit, nothing written in the repo),
-`test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (38; agencies, regulators, SAO report +
-header), `test_registries` (38), `test_person_search`, `test_party_declarations`,
+`test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (38; agencies, regulators,
+SAO report page), `test_registries` (38), `test_person_search`, `test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
 argument must exist on the wrapper method it calls). `tests/_harness.py` is the tiny runner that
 lets each file run without pytest. Fixtures under `tests/fixtures/` are verbatim captured pages /
