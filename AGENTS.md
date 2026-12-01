@@ -54,7 +54,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 416 tests in 15 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 420 tests in 15 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -113,8 +113,8 @@ Offline test files: `test_parsers`, `test_matsne_search`, `test_matsne_text`, `t
 login / paywall / `changes`), `test_parliament`,
 `test_research`, `test_matsne_reconstruct` (33; parser patterns, statuses / confidence, law ground
 truth, disk cache + incremental refresh, per-call cap, consolidated short-circuit, nothing written in the repo),
-`test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (36; agencies +
-regulators), `test_registries` (37), `test_person_search`, `test_party_declarations`,
+`test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (38; agencies, regulators, SAO report +
+header), `test_registries` (38), `test_person_search`, `test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
 argument must exist on the wrapper method it calls). `tests/_harness.py` is the tiny runner that
 lets each file run without pytest. Fixtures under `tests/fixtures/` are verbatim captured pages /
@@ -395,7 +395,9 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   / reports(988) / international_decisions(1080) / laws(1063) / bylaws(1064) /
   international_regulations(993) / world_practice(986) / proactive_info(1065); `get("980/8224")`
 - `StateAuditAPI` (www.sao.ge, ASP.NET Core): `search_reports` (10/page, server-side filters;
-  `filters()` = live option lists; only `total_pages` is known), `get_report(url)`, `documents(section)`
+  `filters()` = live option lists; only `total_pages` is known), `get_report(url)` (labels are read from the
+  report's OWN header only - the page continues with cards of other reports; the page states the period but NOT
+  the audit type, so `audit_type` is None + `audit_type_note`), `documents(section)`
   (presidium_decisions, recommendation_monitoring, municipal_summaries, annual_audit_plan)
 - `OldPdpArchiveAPI` (oldpdp.sao.ge, frozen 2024): press/statements/library; its own search is HTTP
   500, so `search_posts` matches titles locally over <= 30 pages and reports `complete` /
@@ -512,7 +514,8 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   sanctions, blacklists, declarations, reportal, permits): `corporations/search`,
   `getcorporation/{idCode}` → `corporations/{id}` + `company-info/{id}` +
   `corporation-person-info/{id}`, `people/search`, `people/{id}`. Full name required for name search,
-  namesakes flagged, home address dropped; personal numbers returned in full (public data) so the agent
+  namesakes flagged, home address dropped; `owns` is capped at `history_limit` like the role history
+  (`owns_total`, `owns_truncated`); personal numbers returned in full (public data) so the agent
   can confirm identity and cross-check other registries
 - `GeostatRegisterAPI` — br-api.geostat.ge `/api/documents` (filters `identificationNumber`,
   `organizationName`, `activityCode` without section letter, `legalAddressRegion`, `legalForm`,

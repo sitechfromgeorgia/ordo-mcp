@@ -253,7 +253,7 @@ def matsne_get_article(article: str, law: str = "", doc_id: int = 0, part: int |
                               publication=publication, as_of_date=as_of_date, lang=lang)
 
 
-@app.tool(description="""Table of contents of a law: every article key, display label and heading (+ size in characters), parsed exactly like matsne_get_article, so every listed key can be fetched. Use it to find superscript articles ('580^1' = 580¹) or the first/last article of a chapter instead of guessing keys. law = name or abbreviation (civil code, CrPC, ...) or doc_id; publication / as_of_date select a historical version; lang 'ka' or 'en'. keys_with_other_matches names articles for which the page also shows a bracketed not-yet-in-force block (read them with matsne_get_article).""")
+@app.tool(description="""Table of contents of a law: every article key, display label and heading (+ size in characters), parsed exactly like matsne_get_article, so every listed key can be fetched. Use it to find superscript articles ('580^1' = 580¹) or the first/last article of a chapter instead of guessing keys. law = name or abbreviation (civil code, CrPC, ...) or doc_id; publication / as_of_date select a historical version; lang 'ka' or 'en'. keys_with_other_matches names articles for which the page also shows a bracketed not-yet-in-force block (read them with matsne_get_article). SIZE: one row per article, so a large code is a large answer (Civil Code: ~230 KB) - call it once and reuse it.""")
 def matsne_list_articles(doc_id: int = 0, law: str = "", publication: int | None = None,
                          as_of_date: str = "", lang: str = "ka") -> dict:
     return matsne.list_articles(doc_id=doc_id, law=law, publication=publication,
@@ -312,7 +312,7 @@ def matsne_check_status(doc_id: int) -> dict:
     return matsne.check_status(doc_id)
 
 
-@app.tool(description="""Structure tree (chapters/articles with their page anchors `part_N`) of a legislative document. publication=None (default) = the CURRENT consolidated version; give a number from matsne_list_versions for an older one (0 = original text, not available for every document). Returns {publication, Title, Anchor, DocumentPart} - DocumentPart can be an object or an array. The anchors match the live page for the current publication and can be used with matsne_get_back_references / matsne_get_comments (part_N), but a few repealed articles share one anchor; to read an article use matsne_get_article. Errors: {error, blocked?} (blocked = Access Denied page: firewall OR missing id, indistinguishable).""")
+@app.tool(description="""Structure tree (chapters/articles with their page anchors `part_N`) of a legislative document. publication=None (default) = the CURRENT consolidated version; give a number from matsne_list_versions for an older one (0 = original text, not available for every document). Returns {publication, Title, Anchor, DocumentPart} - DocumentPart can be an object or an array. The anchors match the live page for the current publication and can be used with matsne_get_back_references / matsne_get_comments (part_N), but a few repealed articles share one anchor; to read an article use matsne_get_article. SIZE: the whole tree comes back at once (Civil Code: ~280 KB); to find an article prefer matsne_list_articles / matsne_get_article. Errors: {error, blocked?} (blocked = Access Denied page: firewall OR missing id, indistinguishable).""")
 def matsne_get_tree(doc_id: int, publication: int | None = None) -> dict:
     return matsne.get_tree(doc_id, publication=publication)
 
@@ -322,7 +322,7 @@ def matsne_get_back_references(doc_id: int, part_id: str = "0") -> list[dict]:
     return matsne.get_back_references(doc_id, part_id)
 
 
-@app.tool(description="""Visitor comments on a legislative document on matsne.gov.ge. part_id: 'DOCUMENT' (default) = comments on the act as a whole; a number N or 'part_N' = comments on one article/part; '0' or 'index' = NOT comments but the list of parts that have comments (partId, partTitle, count, url). WARNING: comments are unmoderated personal opinions of site visitors, often informal or transliterated - never an official interpretation or legal authority (each has authoritative=false). Commenter e-mail/login/ids are not returned (author = display name + stated interest). Errors: [{error, blocked?}].""")
+@app.tool(description="""Visitor comments on a legislative document on matsne.gov.ge. part_id: 'DOCUMENT' (default) = comments on the act as a whole; a number N or 'part_N' = comments on one article/part; '0' or 'index' = NOT comments but the list of parts that have comments (partId, partTitle, count, url). SIZE: a heavily discussed act returns every comment at once (Civil Code, 'DOCUMENT': ~900 KB) - start with 'index' and then read one part. WARNING: comments are unmoderated personal opinions of site visitors, often informal or transliterated - never an official interpretation or legal authority (each has authoritative=false). Commenter e-mail/login/ids are not returned (author = display name + stated interest). Errors: [{error, blocked?}].""")
 def matsne_get_comments(doc_id: int, part_id: str = "DOCUMENT") -> list[dict]:
     return matsne.get_comments(doc_id, part_id)
 
@@ -425,7 +425,7 @@ def court_search_article(article: str, law: str = "", mode: str = "auto", part: 
                               skip=skip, take=take)
 
 
-@app.tool(description="Get the full text of a common-court decision by its DecisionDocumentId and InstanceId (both come from court_search_decisions results). An unknown id or wrong instance_id returns {error, not_found: true}. Ids are per instance, so use the pair from the search result.")
+@app.tool(description="Get the full text of a common-court decision by decision_document_id and instance_id - the `id` and `instance_id` fields of a court_search_decisions result. An unknown id or wrong instance_id returns {error, not_found: true}. Ids are per instance, so use the pair from the search result.")
 def court_get_decision(decision_document_id: int, instance_id: int) -> dict:
     return ecd.get_decision(decision_document_id, instance_id)
 
@@ -963,10 +963,11 @@ def registry_enforcement_professionals(kind: str = "insolvency_practitioners", n
 
 @app.tool(description="SARAS (audit supervision service) registers: kind='firms' — audit firms by 9-digit id_code and/or name (authority statutory/non-statutory, quality monitoring done, restriction; detail_id for registry_audit_firm); kind='auditors' — statutory auditors by last name (Georgian; workplace, authority, restriction; match name_only). 10 per page with total and last_page." + _REG)
 def registry_auditor_search(kind: str = "firms", id_code: str = "", name: str = "", page: int = 1) -> dict:
+    kind = (kind or "firms").strip().lower()
     if kind == "auditors":
         return auditors.auditors(name, page)
     if kind != "firms":
-        return {"error": "kind must be 'firms' or 'auditors'"}
+        return auditors._err("kind must be 'firms' or 'auditors'")
     return auditors.firms(id_code, name, page)
 
 
@@ -994,7 +995,7 @@ def companyinfo_company_search(name: str = "", id_code: str = "", status: str = 
     return companyinfo.search_companies(name=name, id_code=id_code, status=status, page=page)
 
 
-@app.tool(description="companyinfo.ge full company card by identification code (or company_id): status, form, address, email, CURRENT directors/partners with roles and shares, role history newest first — up to history_limit current AND up to history_limit FORMER distinct person+role entries, with totals (role_history_total, _current_distinct, _former_distinct, _truncated) — shareholders, companies it owns, reorganisations, business-registry size/activity, sanctions, procurement black/warning list, linked officials and their asset declarations, mining licences, construction permits, financial-report years. found=false for an unknown code/id. Best single call for counterparty due diligence; personal numbers are returned in full — use them to cross-check people in registry_liens, registry_movable_pledges, companyinfo_people_search." + _REG)
+@app.tool(description="companyinfo.ge full company card by identification code (or company_id): status, form, address, email, CURRENT directors/partners with roles and shares, role history newest first — up to history_limit current AND up to history_limit FORMER distinct person+role entries, with totals (role_history_total, _current_distinct, _former_distinct, _truncated) — shareholders, companies it owns (`owns`, also capped at history_limit: owns_total / owns_truncated), reorganisations, business-registry size/activity, sanctions, procurement black/warning list, linked officials and their asset declarations, mining licences, construction permits, financial-report years. found=false for an unknown code/id. Best single call for counterparty due diligence; personal numbers are returned in full — use them to cross-check people in registry_liens, registry_movable_pledges, companyinfo_people_search." + _REG)
 def companyinfo_company(id_code: str = "", company_id: int = 0, history_limit: int = 40) -> dict:
     return companyinfo.company(id_code=id_code, company_id=company_id, history_limit=history_limit)
 
@@ -1378,7 +1379,7 @@ def sao_report_filters(audit: bool = True) -> dict:
     return sao.filters(audit=audit)
 
 
-@app.tool(description="""One State Audit Office report (url from sao_report_search). Returns the summary text, the recommendations text (addressed to the audited entity; non-binding, with implementation monitored by the SAO), the full-report pdf_url and other documents such as recommendation letters. The PDF is the authoritative text: read it with pdf_get_text / pdf_search before quoting findings. pdf_url null = the report page has no PDF (not an error).""")
+@app.tool(description="""One State Audit Office report (url from sao_report_search). Returns the summary text, the recommendations text (addressed to the audited entity; non-binding, with implementation monitored by the SAO), the full-report pdf_url and other documents such as recommendation letters. The PDF is the authoritative text: read it with pdf_get_text / pdf_search before quoting findings. pdf_url null = the report page has no PDF (not an error). audit_type is null here: the report page does not state it - take it from the sao_report_search row.""")
 def sao_report_get(url: str) -> dict:
     return sao.get_report(url)
 

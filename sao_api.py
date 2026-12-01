@@ -656,9 +656,13 @@ class StateAuditAPI(_StrictBase):
         dm = re.search(r'class="[^"]*report-date[^"]*"[^>]*>([^<]+)<', view)
         sm = re.search(r'section-header--secondary[^"]*"[^>]*>\s*<span class="float-left"[^>]*>([^<]*)<',
                        view)
+        # Only the report's OWN header: the page continues with tabs and then cards of OTHER
+        # reports, whose "ტიპი:" / "პერიოდი:" labels must never be attributed to this one.
+        tab = view.find('id="report_review_tab"', tm.end())
+        header = view[:tab] if tab > 0 else view[:tm.end() + 2000]
         labels = {}
         for lab, val in re.findall(r"<span>([^<:]+):</span>\s*<span>(.*?)</span>",
-                                   _html_lib.unescape(view[:tm.end() + 2000]), re.S):
+                                   _html_lib.unescape(header), re.S):
             labels[lab.strip()] = _clean(val)
         main = re.search(r'<a\b[^>]*class="[^"]*report-download[^"]*"[^>]*>', view)
         pdf_url = None
@@ -683,14 +687,19 @@ class StateAuditAPI(_StrictBase):
         for d in _pdf_links(recs, self.BASE + "/"):
             if d["url"] not in {x["url"] for x in documents}:
                 documents.append(d)
-        return self._item(
+        out = self._item(
             id=self._report_id(url), title=_clean(tm.group(1)),
             date=_norm_date(dm.group(1)) if dm else "", url=url, pdf_url=pdf_url,
             doc_type="audit report", sector=_clean(sm.group(1)) if sm else "",
-            audited_period=labels.get("პერიოდი", ""), audit_type=labels.get("ტიპი", ""),
+            audited_period=labels.get("პერიოდი", ""), audit_type=labels.get("ტიპი") or None,
             text=_text(review), recommendations=_text(recs), documents=documents,
             recommendations_binding="non-binding recommendations to the audited entity",
         )
+        if out["audit_type"] is None:
+            out["audit_type_note"] = ("the report page does not state the audit type (financial / "
+                                      "compliance / performance): it is shown only on the search row "
+                                      "(search_reports / sao_report_search)")
+        return out
 
     # ── PDF lists (Presidium decisions etc.) ──────────────────
     def _doc_page(self, section: str, page: int) -> dict:

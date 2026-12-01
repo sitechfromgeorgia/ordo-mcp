@@ -436,6 +436,37 @@ def test_regulators_validate_inputs():
         assert "error" in api.search(page=0)
 
 
+# ── State Audit Office: a report page states the period, not the audit type ─────────
+
+_SAO_HEAD = ('<div class="report-view"><span class="report-title">ანგარიში X</span>'
+             '<span class="bottom-subtitle"><span>პერიოდი:</span><span> 2025 </span></span>%s'
+             '<a id="report_review_tab" href="#report_review">მიმოხილვა</a>'
+             '<div id="report_review"><div class="article-content"><p>ტექსტი</p></div></div>'
+             # a card of ANOTHER report further down the same page
+             '<span class="bottom-subtitle"><span>ტიპი:</span><span>შესაბამისობის აუდიტი</span></span>'
+             '<span class="bottom-subtitle"><span>პერიოდი:</span><span>2023</span></span></div>')
+
+
+def _sao(page):
+    from sao_api import StateAuditAPI
+    api = StateAuditAPI()
+    api._fetch = lambda url, *a, **kw: page
+    return api.get_report("https://www.sao.ge/ka/ანგარიშები/x20261016055911801ka.html")
+
+
+def test_sao_report_never_takes_the_audit_type_of_a_related_report():
+    res = _sao(_SAO_HEAD % "")
+    assert "error" not in res, res
+    assert res["audited_period"] == "2025"                 # its own header, not the card's 2023
+    assert res["audit_type"] is None and "search row" in res["audit_type_note"]
+
+
+def test_sao_report_reads_its_own_audit_type_when_the_header_has_one():
+    own = '<span class="bottom-subtitle"><span>ტიპი:</span><span>ფინანსური აუდიტი</span></span>'
+    res = _sao(_SAO_HEAD % own)
+    assert res["audit_type"] == "ფინანსური აუდიტი" and "audit_type_note" not in res
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from _harness import run

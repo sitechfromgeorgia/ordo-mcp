@@ -1790,6 +1790,8 @@ class CompanyInfoAPI(_RegistryBase):
         history = cur_rows[:limit] + former_rows[:limit]
         history.sort(key=lambda r: str(r["date"] or ""), reverse=True)
         owned = self._api(f"corporation-person-info/{cid}")
+        owns_all = owned.get("ownership") if isinstance(owned, dict) else None
+        owns = owns_all[:limit] if isinstance(owns_all, list) else owns_all
         reports = [{"year": r.get("year"), "categories": r.get("categories"),
                     "files": [{k: f.get(k) for k in ("period", "kind", "language", "submittedAt")}
                               for f in r.get("files") or []]} for r in c.get("financialReports") or []]
@@ -1803,7 +1805,8 @@ class CompanyInfoAPI(_RegistryBase):
             role_history_former_distinct=len(former_rows),
             role_history_truncated=len(cur_rows) > limit or len(former_rows) > limit,
             shareholders=c.get("shareHolders"),
-            owns=(owned.get("ownership") if isinstance(owned, dict) else None),
+            owns=owns, owns_total=(len(owns_all) if isinstance(owns_all, list) else None),
+            owns_truncated=(isinstance(owns_all, list) and len(owns_all) > limit),
             reorganisations=(info.get("reorganisations") if isinstance(info, dict) else None),
             business_registry=c.get("businessRegistry"),
             sanctions=c.get("sanctionPersons") or [], indirect_sanctions=c.get("indirectSanctionPersons") or [],

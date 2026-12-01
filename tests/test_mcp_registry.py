@@ -200,6 +200,17 @@ def test_matsne_has_today_never_false_no():
     assert "error" in out and "published_today" not in out
 
 
+def test_auditor_search_kind_defaults_and_errors_carry_the_warning(monkeypatch):
+    calls = []
+    monkeypatch.setattr(mcp_server.auditors, "firms", lambda *a: calls.append(("firms", a)) or {"ok": 1})
+    monkeypatch.setattr(mcp_server.auditors, "auditors", lambda *a: calls.append(("auditors", a)) or {"ok": 2})
+    assert mcp_server.registry_auditor_search(kind="") == {"ok": 1}          # empty = the default
+    assert mcp_server.registry_auditor_search(kind=" Auditors ", name="x") == {"ok": 2}
+    assert [c[0] for c in calls] == ["firms", "auditors"]
+    bad = mcp_server.registry_auditor_search(kind="people")
+    assert "kind must be" in bad["error"] and bad.get("warning")
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from _harness import run

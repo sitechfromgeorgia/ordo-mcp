@@ -681,7 +681,8 @@ class SupremePracticeAPI(_BaseAPI):
             items = [it for it in items if self._match(query, it)]
         notes = ["Links are NOT probed: every item has available=None (not checked). "
                  "Early-year digest PDFs (2000–2007 and a few later) are often dead upstream; "
-                 "call check_available(url) before relying on a PDF."]
+                 "check a link with get(url, verify=True) (MCP: supreme_practice_get with "
+                 "verify=true) before relying on a PDF."]
         extra = {}
         if year:
             y = int(year)
@@ -892,8 +893,9 @@ class SupremePracticeAPI(_BaseAPI):
         ftype = _file_type(url)
         if ftype != "html":
             out = {"url": url, "type": ftype, "text": None, "available": None,
-                   "note": "Binary document — extract text with the PDF tool "
-                           "(pdf_text.py). Use check_available(url) to verify it is live."}
+                   "note": "Binary document — its text is not returned here: read it with the PDF "
+                           "tools (MCP: pdf_get_text / pdf_search on this url). Call this again "
+                           "with verify=True to check that the link is live."}
             alt = _alt_url(url)
             if alt:
                 out["alt_url"] = alt

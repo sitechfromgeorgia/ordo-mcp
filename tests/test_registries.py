@@ -592,6 +592,17 @@ def test_geostat_spacing_below_api_limit():
     assert 60 / GeostatRegisterAPI().rate_limit <= 150
 
 
+def test_companyinfo_owns_is_capped_like_the_role_history(monkeypatch):
+    owns = [{"name": f"შპს {i}"} for i in range(5)]
+    routes = {"getcorporation/": 7, "corporations/": {"corporation": {"idCode": BOG, "name": "X"}},
+              "company-info/": {}, "corporation-person-info/": {"ownership": owns}}
+    api, _ = _ci(monkeypatch, routes)
+    res = api.company(id_code=BOG, history_limit=2)
+    assert res["owns"] == owns[:2] and res["owns_total"] == 5 and res["owns_truncated"] is True
+    full = api.company(id_code=BOG)
+    assert len(full["owns"]) == 5 and full["owns_truncated"] is False
+
+
 if __name__ == "__main__":
     from _harness import run
     run(globals())
