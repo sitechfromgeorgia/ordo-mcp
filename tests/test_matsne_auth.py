@@ -554,6 +554,64 @@ def test_saved_session_check_accepts_a_user_page_without_the_body_class(monkeypa
     assert server2.get_full_text(DOC)["login_error"]["error_code"] == "saved_session_expired"
 
 
+# ── the sign-in WINDOW (`--login-gui`, MCP tool matsne_login_window) ──────────
+
+class FakeProc:
+    def __init__(self, exit_code=None):
+        self.exit_code = exit_code
+
+    def poll(self):
+        return self.exit_code
+
+    def wait(self, timeout=None):
+        if self.exit_code is None:
+            import subprocess
+            raise subprocess.TimeoutExpired("x", timeout)
+        return self.exit_code
+
+
+def test_login_window_text_comes_from_the_same_login_and_has_no_secrets(monkeypatch):
+    no_env(monkeypatch)
+    world = World()
+    rc, text = matsne_api._login_attempt_text(USER, PASS, make_api=lambda **kw: Site(world=world, **kw))
+    assert rc == 0 and text.startswith("RESULT: OK") and USER not in text and PASS not in text
+    assert json.loads(Path(matsne_api.session_file_path()).read_text(encoding="utf-8"))["cookies"] == {SESS: "session-token-1"}
+    assert Site(world=world).get_full_text(DOC)["authenticated"] is True   # the server picks it up
+    rc, text = matsne_api._login_attempt_text(USER, "wrong", make_api=lambda **kw: Site(**kw))
+    assert rc == 1 and "bad_credentials" in text and "wrong" not in text and USER not in text
+
+
+def test_login_window_is_a_separate_process_off_the_mcp_pipes(monkeypatch):
+    import subprocess
+    monkeypatch.setitem(matsne_api._LOGIN_WINDOW, "proc", None)
+    calls = []
+
+    def popen(args, **kw):
+        calls.append((args, kw))
+        return FakeProc(None)                                            # still open after `wait`
+    res = matsne_api.open_login_window(popen=popen, wait=0.01)
+    assert res["opened"] is True and "never into the chat" in res["message"] and "check=true" in res["message"]
+    args, kw = calls[0]
+    assert args[-1] == "--login-gui" and args[-2].endswith("matsne_api.py")
+    assert kw["stdin"] is kw["stdout"] is kw["stderr"] is subprocess.DEVNULL   # never the MCP stdio pipes
+    again = matsne_api.open_login_window(popen=popen, wait=0.01)
+    assert again["already_open"] is True and len(calls) == 1             # one window at a time
+    monkeypatch.setitem(matsne_api._LOGIN_WINDOW, "proc", None)
+    headless = matsne_api.open_login_window(popen=lambda a, **k: FakeProc(3), wait=0.01)
+    assert headless["opened"] is False and "no window" in headless["error"]
+    assert headless["terminal_command"] == matsne_api.login_command() and MATSNE_USER_ENV in headless["alternative"]
+
+
+def test_paywall_offer_names_the_login_window(monkeypatch):
+    no_env(monkeypatch)
+    doc = Site().get_full_text(DOC)
+    assert "matsne_login_window" in doc["access_warning"]
+    assert "matsne_login_window" in Site().account_status()["how_to_enable"]
+    import mcp_server
+    tool = {t.name: t for t in __import__("asyncio").run(mcp_server.app.list_tools())}["matsne_login_window"]
+    assert "never ask" in tool.description and "INTO THAT WINDOW" in tool.description
+
+
 def test_login_cli_cancel_sends_nothing():
     lines, made = [], []
     rc = matsne_api._cli_login(make_api=lambda **kw: made.append(1), ask=lambda _: USER,

@@ -14,7 +14,7 @@ description: >
 ## Overview
 
 Every module is a stdlib-only wrapper (except `pdf_text.py`, which needs `pypdfium2`) over sites that have no
-official API. `mcp_server.py` exposes them as **145 tools, 3 prompts and 6 resources**. Run it with
+official API. `mcp_server.py` exposes them as **146 tools, 3 prompts and 6 resources**. Run it with
 `uv run mcp_server.py`. Everything below was reverse-engineered; endpoints can change, so every wrapper
 returns `{"error": ...}` (never a silent empty result) when a page does not parse. **An `error` is never "no
 results".** Offline tests: `uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests`.
@@ -186,6 +186,13 @@ View pages carry everything needed for "which text applied when":
   `error_code: saved_session_expired` + the exact re-login command, cookies dropped, that file version (mtime)
   never tried again; a NEW file (the user re-ran `--login`) is picked up without a restart. A session that ends
   while in use is reported the same way, once. Then the environment login below is the fallback.
+- **Sign-in window (no terminal):** `python matsne_api.py --login-gui` (`_gui_login`, tkinter, stdlib) - the same
+  one sign-in as `--login` (`_login_attempt_text` wraps `_cli_login`; text from the RESULT line, scrubbed) in a small
+  window: password field masked and cleared after each attempt, Sign in disabled while running (one POST per click),
+  exit code 3 = no display / no tkinter. MCP tool `matsne_login_window` → `open_login_window()`: starts it as a
+  SEPARATE process (stdin/stdout/stderr = DEVNULL, never the MCP stdio pipes; `CREATE_NO_WINDOW` on Windows), one
+  window at a time, returns at once (`opened`; exit within 4 s → `opened: false` + `terminal_command` /
+  `alternative`). The agent then calls `account_status(check=True)`. Paywalled results / `how_to_enable` name it first.
 - **Credentials (alternative):** the environment variables `MATSNE_USERNAME` / `MATSNE_PASSWORD` (the user's OWN
   account, set in the MCP client's `env` block), read at login time; never stored on disk, logged or returned.
   With neither a saved session nor these variables nothing changes (anonymous, no `/ka/user` request).
@@ -679,7 +686,7 @@ MCP tools: `pdf_get_text`, `pdf_search`.
 
 # MCP server (`mcp_server.py`)
 
-**145 tools** (19 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 23 registry, 4 companyinfo,
+**146 tools** (20 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 23 registry, 4 companyinfo,
 5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find),
 **3 prompts** (`legal_memo`, `case_analysis`, `law_change_review`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
 `supreme://case/{case_id}/{palata}`, `constitutional://act/{legal_id}`, `echr://case/{itemid}`). Server instructions and `_RULES` tell agents: sources with URLs; apply the law as of the facts; check status; weigh by

@@ -51,7 +51,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 374 tests in 14 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 377 tests in 14 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -80,6 +80,7 @@ python matsne_api.py                        # live test: matsne legislation
 python matsne_api.py --login                # USER ONLY, interactive: one sign-in, saves the session cookie (never the
                                             # password) outside the repo; prints non-secret diagnostics on failure.
                                             # An agent never runs it, types or asks for the password
+python matsne_api.py --login-gui            # USER ONLY: the same sign-in in a window (tool matsne_login_window opens it)
 python matsne_api.py --logout               # end the saved session on matsne + delete the file
 python matsne_api.py --auth-check           # live test: signed-in (paid) access; uses the --login session or
                                             # MATSNE_USERNAME / MATSNE_PASSWORD in the USER's own shell - prints no secrets
@@ -147,7 +148,8 @@ key is `mcp`, not `mcpServers`; the first start resolves dependencies, so keep a
 }
 ```
 
-Optional paid matsne account (the user's OWN): recommended, the user runs
+Optional paid matsne account (the user's OWN): easiest, the agent calls `matsne_login_window` (with the user's
+consent) and the user signs in in the window on their screen; or the user runs
 `uv --directory PATH_TO_REPO run python matsne_api.py --login` once in a terminal (no restart, no password in any
 config; the session file `%APPDATA%\ordo-mcp\matsne_session.json` / `~/.config/ordo-mcp/` is a credential while the
 session lives). Alternative: add `"env": {"MATSNE_USERNAME": "…", "MATSNE_PASSWORD": "…"}`
@@ -192,7 +194,9 @@ after pushing `master`, run `git pull` there or opencode keeps serving the old t
   (`_activate_saved_session`; signed out → `saved_session_expired` + `login_command()`, never looped; a new
   file is picked up without restart); (2) `MATSNE_USERNAME` / `MATSNE_PASSWORD` (read at login time, never
   stored / logged / returned). Neither → anonymous, no extra request. Paywalled anonymous results and
-  `account_status().how_to_enable` tell the agent to OFFER the paid mode with this install's command.
+  `account_status().how_to_enable` tell the agent to OFFER the paid mode: tool `matsne_login_window`
+  (`open_login_window()` → a separate `--login-gui` tkinter process, never on the MCP stdio pipes) first, then
+  this install's terminal command, then the env variables.
   `_login_post` follows redirects by hand (≤ 5 hops, GET only, https + matsne host), records `_login_trace`
   (status, masked path, cookie NAMES); `_store_cookies` drops deleted / expired cookies; `_login_diagnose`
   → `login_diagnostics()` is what `--login` prints on failure.
@@ -506,7 +510,7 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **145 tools**, by prefix: 19 `matsne_*`; 8 `court_*` (decisions, article, get, classifiers,
+- **146 tools**, by prefix: 20 `matsne_*` (incl. `matsne_login_window`); 8 `court_*` (decisions, article, get, classifiers,
   verify_act, notices_search, notice_types, hearings_search) + 2 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`

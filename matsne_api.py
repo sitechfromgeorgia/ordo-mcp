@@ -187,11 +187,12 @@ def login_command(action: str = "--login") -> str:
 
 
 def _paywall_offer() -> str:
-    return (f"OFFER the user matsne's paid mode: a user with their OWN paid matsne.gov.ge subscription signs "
-            f"in once, in a terminal on the computer that runs this server, with: {login_command()}  - the "
-            f"password is typed only in that terminal, never in the chat (never ask for it). The server then "
-            f"uses the saved session on the next request, no restart needed. Alternative: {MATSNE_USER_ENV} / "
-            f"{MATSNE_PASS_ENV} in the MCP client configuration. See matsne_account_status.")
+    return (f"OFFER the user matsne's paid mode (only with their OWN paid matsne.gov.ge subscription). If they "
+            f"agree, call matsne_login_window: it opens a sign-in form on their screen; they type the username "
+            f"and password THERE - never in the chat (never ask for it) - and only the session is saved; the "
+            f"server uses it on the next request, no restart. Without a screen (remote server): the terminal "
+            f"command {login_command()} , or {MATSNE_USER_ENV} / {MATSNE_PASS_ENV} in the MCP client "
+            f"configuration. See matsne_account_status.")
 
 
 PAYWALL_AUTH = ("The server IS signed in to matsne, so this account has no right to view this act's "
@@ -688,8 +689,8 @@ class MatsneAPI:
         s = self._saved
         return (f"the matsne session saved by `--login`{' on ' + s['saved_at'] if s['saved_at'] else ''} is no "
                 f"longer signed in (matsne ended it: it timed out, the account signed out, or signed in "
-                f"elsewhere). Ask the user to run again, in a terminal on this computer: {login_command()}  - the "
-                f"password is typed only in that terminal, never in the chat")
+                f"elsewhere). Offer to sign in again: call matsne_login_window (a sign-in form on the user's screen), or "
+                f"the user runs {login_command()} in a terminal - the password is typed only there, never in the chat")
 
     def _mark_saved_expired(self) -> None:
         self._saved.update(state="expired", error=self._saved_expired_hint())
@@ -846,13 +847,14 @@ class MatsneAPI:
         if not self.authenticated and a["error_code"] != "misconfigured" and (
                 a["error_code"] == "saved_session_expired" or (not out["configured"] and not present)):
             out["how_to_enable"] = (
-                f"OFFER the user matsne's paid mode (only useful with their OWN paid matsne.gov.ge subscription): "
-                f"they run, in a terminal on the computer that runs this server: {login_command()}  - it asks the "
-                f"username and the password there (the password is never shown, never stored, never typed into "
-                f"the chat - do not ask for it) and saves only the session cookie; the server picks it up on the "
-                f"next request without a restart. Before that, sign out of matsne.gov.ge in every browser. "
-                f"Alternative: add {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} to the `env` / `environment` block of "
-                f"this server in the MCP client configuration and restart it.")
+                f"OFFER the user matsne's paid mode (only useful with their OWN paid matsne.gov.ge subscription). "
+                f"If they agree, call matsne_login_window: a sign-in form opens on their screen; they type the "
+                f"username and password THERE (never typed into the chat - do not ask for it); only the session "
+                f"cookie is saved and the server picks it up on the next request without a restart. Ask them to "
+                f"sign out of matsne.gov.ge in their browsers first. Without a screen (remote server): the terminal "
+                f"command {login_command()} . Alternative: add {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} to the `env` / "
+                f"`environment` block of this server in the MCP client configuration and restart it (the password "
+                f"then sits in that file in plain text).")
         return out
 
     # ── Public API Endpoints ───────────────────────────────────
@@ -3517,6 +3519,147 @@ def _cli_login(make_api=None, ask=None, ask_secret=None, out=print, check_doc: i
     return 1
 
 
+def _login_attempt_text(user: str, pw: str, make_api=None) -> tuple:
+    """One sign-in with values typed into the login WINDOW: (exit code, the result text from the
+    RESULT line on).  Same path as `--login` (one POST, session cookie saved, diagnostics on failure);
+    the text never contains the password or the username."""
+    lines: list = []
+    rc = _cli_login(make_api=make_api, ask=lambda _: user, ask_secret=lambda _: pw, out=lines.append,
+                    check_doc=0)
+    start = next((i for i, line in enumerate(lines) if line.startswith("RESULT")), 0)
+    text = "\n".join(lines[start:])
+    return rc, MatsneAPI._scrub(text, pw, user)
+
+
+def _gui_login(make_api=None) -> int:
+    """`python matsne_api.py --login-gui` - the same one-time sign-in as `--login`, in a small window
+    (tkinter, stdlib) on the user's screen: for users who do not use a terminal.  Opened by the MCP tool
+    `matsne_login_window`.  The password is typed only into this window, is never shown, stored or
+    printed; only the session cookie is saved.  Exit code 3 = no window can be shown (no tkinter /
+    no display)."""
+    try:
+        import queue
+        import threading
+        import tkinter as tk
+        root = tk.Tk()
+    except Exception:
+        return 3
+    root.title("Ordo — matsne.gov.ge")
+    root.resizable(False, False)
+    pad = {"padx": 12, "pady": 4}
+    tk.Label(root, text="matsne.gov.ge — შესვლა / Sign in", font=("Segoe UI", 13, "bold")).grid(
+        row=0, column=0, columnspan=2, sticky="w", padx=12, pady=(12, 4))
+    tk.Label(root, justify="left", wraplength=440, text=(
+        "შეიყვანეთ თქვენი ფასიანი matsne.gov.ge ანგარიში. პაროლი არსად ინახება და ჩატში არ იგზავნება — "
+        "ინახება მხოლოდ სესია. ჯერ გამოდით matsne.gov.ge-დან ბრაუზერში.\n"
+        "Your own paid matsne.gov.ge account. The password is never stored or sent to the chat - only the "
+        "session is saved. Sign out of matsne.gov.ge in your browser first.")).grid(
+        row=1, column=0, columnspan=2, sticky="w", **pad)
+    tk.Label(root, text="მომხმარებელი / username").grid(row=2, column=0, sticky="w", **pad)
+    user_box = tk.Entry(root, width=34)
+    user_box.grid(row=2, column=1, sticky="we", **pad)
+    tk.Label(root, text="პაროლი / password").grid(row=3, column=0, sticky="w", **pad)
+    pass_box = tk.Entry(root, width=34, show="•")
+    pass_box.grid(row=3, column=1, sticky="we", **pad)
+    status = tk.Label(root, text="", justify="left", wraplength=440, anchor="w")
+    status.grid(row=5, column=0, columnspan=2, sticky="we", padx=12, pady=(4, 0))
+    buttons = tk.Frame(root)
+    buttons.grid(row=4, column=0, columnspan=2, sticky="e", padx=12, pady=8)
+    results: "queue.Queue" = queue.Queue()
+    state = {"busy": False, "done": False, "rc": 2}
+
+    def submit(_event=None):
+        if state["busy"] or state["done"]:
+            return
+        user, pw = user_box.get().strip(), pass_box.get()
+        pass_box.delete(0, "end")          # the window keeps no copy of the password
+        if not user or not pw:
+            status.config(text="შეიყვანეთ ორივე ველი / enter both fields", fg="#b00020")
+            return
+        state["busy"] = True
+        sign_in.config(state="disabled")
+        status.config(text="მიმდინარეობს შესვლა… / signing in…", fg="#333333")
+        threading.Thread(target=lambda: results.put(_login_attempt_text(user, pw, make_api)), daemon=True).start()
+
+    def poll():
+        try:
+            rc, text = results.get_nowait()
+        except queue.Empty:
+            root.after(150, poll)
+            return
+        state.update(busy=False, rc=rc)
+        if rc == 0:
+            state["done"] = True
+            status.config(fg="#006400", text="✓ შესვლა წარმატებულია. ფანჯარა შეგიძლიათ დახუროთ და ჩატში გააგრძელოთ.\n"
+                                             "Signed in. You can close this window and continue in the chat.")
+            sign_in.grid_remove()
+            cancel.config(text="დახურვა / Close")
+        else:
+            sign_in.config(state="normal")
+            status.config(fg="#b00020", text="შესვლა ვერ მოხერხდა / sign-in failed.\n" + text[:900])
+            root.after(150, poll)  # keep listening for a new attempt
+
+    sign_in = tk.Button(buttons, text="შესვლა / Sign in", width=16, command=submit)
+    sign_in.pack(side="left", padx=4)
+    cancel = tk.Button(buttons, text="გაუქმება / Cancel", width=16, command=root.destroy)
+    cancel.pack(side="left", padx=4)
+    root.bind("<Return>", submit)
+    root.bind("<Escape>", lambda _e: root.destroy())
+    root.after(150, poll)
+    root.attributes("-topmost", True)  # appear in front of the chat window
+    root.after(1500, lambda: root.attributes("-topmost", False))
+    root.lift()
+    root.focus_force()
+    user_box.focus_set()
+    root.mainloop()
+    return 0 if state["done"] else (state["rc"] if state["rc"] != 0 else 2)
+
+
+_LOGIN_WINDOW: dict = {"proc": None}
+
+
+def open_login_window(popen=None, wait: float = 4.0) -> dict:
+    """Open the sign-in window (`--login-gui`) on the screen of the computer that runs this process,
+    WITHOUT blocking: returns at once with what happened.  Used by the MCP tool `matsne_login_window`.
+
+    The window is a separate process whose stdin / stdout / stderr are NOT the MCP stdio pipes.  At most
+    one window at a time.  If it cannot be shown (no tkinter / no display: exits within `wait` seconds),
+    the result says so and gives the terminal command and the configuration alternative."""
+    import subprocess
+    import sys
+    popen = popen or subprocess.Popen
+    fallback = {"terminal_command": login_command(),
+                "alternative": f"{MATSNE_USER_ENV} / {MATSNE_PASS_ENV} in the MCP client configuration "
+                               f"(env / environment block), then restart the client"}
+    proc = _LOGIN_WINDOW["proc"]
+    if proc is not None and proc.poll() is None:
+        return {"opened": True, "already_open": True,
+                "message": "The matsne sign-in window is already open on the user's screen - ask the user to "
+                           "use it (it may be behind other windows)."}
+    kwargs = {"cwd": _REPO_DIR, "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+              "stderr": subprocess.DEVNULL, "close_fds": True}
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = popen([sys.executable, os.path.join(_REPO_DIR, "matsne_api.py"), "--login-gui"], **kwargs)
+    except OSError as e:
+        return {"opened": False, "error": f"the sign-in window could not be started ({type(e).__name__})", **fallback}
+    _LOGIN_WINDOW["proc"] = proc
+    try:
+        code = proc.wait(timeout=wait)
+    except subprocess.TimeoutExpired:
+        return {"opened": True,
+                "message": ("A matsne.gov.ge sign-in window is now open on the user's screen. Tell the user to type "
+                            "their OWN matsne username and password INTO THAT WINDOW (never into the chat) and to "
+                            "say when it shows 'signed in'. Then call matsne_account_status(check=true): it should "
+                            "say authenticated=true, session_source=saved_file. No restart is needed.")}
+    _LOGIN_WINDOW["proc"] = None
+    if code == 3:
+        return {"opened": False, "error": "no window can be shown on this computer (no display or no tkinter - "
+                "e.g. the server runs on a remote machine)", **fallback}
+    return {"opened": False, "error": f"the sign-in window closed at once (exit code {code})", **fallback}
+
+
 def _cli_logout(make_api=None, out=print) -> int:
     """`python matsne_api.py --logout` - end the saved session on matsne (best effort, one request)
     and delete the session file."""
@@ -3543,6 +3686,8 @@ def _cli_logout(make_api=None, out=print) -> int:
 
 if __name__ == "__main__":
     import sys
+    if "--login-gui" in sys.argv:
+        sys.exit(_gui_login())
     if "--login" in sys.argv:
         _utf8_stdout()
         sys.exit(_cli_login())
