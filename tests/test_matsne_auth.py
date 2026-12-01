@@ -612,6 +612,27 @@ def test_paywall_offer_names_the_login_window(monkeypatch):
     assert "never ask" in tool.description and "INTO THAT WINDOW" in tool.description
 
 
+def test_failed_env_login_points_to_the_window_and_the_window_session_then_wins(monkeypatch):
+    """Live 2026-12-01 in opencode: the MATSNE_* login ended login_unconfirmed and the agent offered a
+    useless check=true retry.  Now how_to_enable names the window, and a window sign-in is picked up
+    even though the env login stays failed (fatal, never resubmitted)."""
+    no_env(monkeypatch)
+    monkeypatch.setitem(os.environ, MATSNE_USER_ENV, USER)
+    monkeypatch.setitem(os.environ, MATSNE_PASS_ENV, PASS)
+    world = World()
+    server = Site(world=world)
+    server.post_answer = PAYWALLED                                       # unconfirmed
+    status = server.account_status(check=True)
+    assert status["error_code"] == "login_unconfirmed" and "matsne_login_window" in status["error"]
+    how = status["how_to_enable"]
+    assert "NOT retried" in how and "call matsne_login_window NOW" in how
+    rc, _ = matsne_api._login_attempt_text(USER, PASS, make_api=lambda **kw: Site(world=world, **kw))
+    assert rc == 0                                                       # the user signs in in the window
+    after = server.account_status(check=True)
+    assert after["authenticated"] is True and after["session_source"] == "saved_file"
+    assert len(server.posts) == 1 and "how_to_enable" not in after       # env login never resubmitted
+
+
 def test_login_cli_cancel_sends_nothing():
     lines, made = [], []
     rc = matsne_api._cli_login(make_api=lambda **kw: made.append(1), ask=lambda _: USER,

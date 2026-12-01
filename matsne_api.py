@@ -353,8 +353,9 @@ class MatsneAPI:
     RELOGIN_MIN_INTERVAL = 300.0  # never sign in again sooner than this after a successful login
     _LOGIN_HINTS = {
         "bad_credentials": "matsne rejected the username / password - fix MATSNE_USERNAME / MATSNE_PASSWORD "
-                           "in the MCP client configuration and restart the server (no further attempts "
-                           "are made, so the account cannot be locked by retries)",
+                           "in the MCP client configuration and restart the server, or sign in with the "
+                           "matsne_login_window form (no further automatic attempts are made, so the account "
+                           "cannot be locked by retries)",
         "captcha_required": "matsne asks for a CAPTCHA on login - it is not worked around; the user must "
                             "sign in in a browser, then restart the server",
         "account_blocked": "matsne reports the account as blocked / temporarily locked - the user must "
@@ -362,7 +363,8 @@ class MatsneAPI:
         "login_unconfirmed": "the login form was submitted but the answer does not look like a signed-in "
                              "page - not retried. A likely cause: the same matsne account is signed in "
                              "somewhere else (a browser) and matsne refused a second session - sign out "
-                             "there and restart the server. `python matsne_api.py --login` in a terminal "
+                             "there and restart the server, or sign in with the matsne_login_window form. "
+                             "`python matsne_api.py --login` in a terminal "
                              "prints the full (non-secret) diagnostics of a login attempt",
         "session_limit": "matsne refused the login because of its limit on simultaneous sessions - sign "
                          "out of the account in the browser / other device; retried later",
@@ -844,11 +846,15 @@ class MatsneAPI:
             out.update(error_code=a["error_code"], error=a["error"])
         if a["logged_in_at"]:
             out["logged_in_at"] = datetime.fromtimestamp(a["logged_in_at"], timezone.utc).isoformat(timespec="seconds")
-        if not self.authenticated and a["error_code"] != "misconfigured" and (
-                a["error_code"] == "saved_session_expired" or (not out["configured"] and not present)):
+        if not self.authenticated:
+            failed = (f"The automatic login with {MATSNE_USER_ENV} / {MATSNE_PASS_ENV} failed ({a['error_code']}); "
+                      f"it is NOT retried (check=true will not help) - use the sign-in window instead. "
+                      if a["state"] == "failed" and out["configured"] else "")
             out["how_to_enable"] = (
-                f"OFFER the user matsne's paid mode (only useful with their OWN paid matsne.gov.ge subscription). "
-                f"If they agree, call matsne_login_window: a sign-in form opens on their screen; they type the "
+                failed +
+                f"Paid mode needs the user's OWN paid matsne.gov.ge subscription. If the user asked for paid access / "
+                f"to sign in, call matsne_login_window NOW (that request is the consent); otherwise OFFER it first. "
+                f"matsne_login_window opens a sign-in form on the user's screen; they type the "
                 f"username and password THERE (never typed into the chat - do not ask for it); only the session "
                 f"cookie is saved and the server picks it up on the next request without a restart. Ask them to "
                 f"sign out of matsne.gov.ge in their browsers first. Without a screen (remote server): the terminal "
