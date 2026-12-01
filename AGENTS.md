@@ -51,7 +51,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 341 tests in 13 files —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 360 tests in 14 files —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -77,6 +77,8 @@ uv run python -c "from mcp_server import *" # verify imports
 
 # live (real internet)
 python matsne_api.py                        # live test: matsne legislation
+python matsne_api.py --auth-check           # live test: signed-in (paid) access; needs MATSNE_USERNAME / MATSNE_PASSWORD
+                                            # in the USER's own shell - prints no secrets; never set them yourself
 python court_api.py                         # live test: ecd + supreme + grand chamber
 python court_registers_api.py               # live test: court notices, insolvency, hearings
 python higher_courts_api.py                 # live test: constcourt + echr (HUDOC) + HUDOC-EXEC
@@ -99,7 +101,8 @@ uv run mcp_server.py                        # start MCP server (stdio transport)
 On Windows the `__main__` tests print Georgian. Most of them reconfigure stdout to UTF-8; if one
 raises `UnicodeEncodeError` (e.g. `matsne_api.py`), run `$env:PYTHONIOENCODING="utf-8"; python <file>`.
 
-Offline test files: `test_parsers`, `test_matsne_search`, `test_matsne_text`, `test_parliament`,
+Offline test files: `test_parsers`, `test_matsne_search`, `test_matsne_text`, `test_matsne_auth` (19;
+login / paywall / `changes`), `test_parliament`,
 `test_research`, `test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (36; agencies +
 regulators), `test_registries` (37), `test_person_search`, `test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
@@ -140,6 +143,10 @@ key is `mcp`, not `mcpServers`; the first start resolves dependencies, so keep a
 }
 ```
 
+Optional paid matsne account (the user's OWN): add `"env": {"MATSNE_USERNAME": "…", "MATSNE_PASSWORD": "…"}`
+to the Claude Desktop entry, or `"environment": {…}` to the opencode entry. Never put credentials in the
+repo, a test, a log or a chat message; an agent must not type or ask for the password.
+
 The owner's opencode runs a separate clone (`C:\Users\Louie\ordo-mcp`), not this working directory:
 after pushing `master`, run `git pull` there or opencode keeps serving the old tool set.
 
@@ -168,6 +175,20 @@ after pushing `master`, run `git pull` there or opencode keeps serving the old t
   `get_document` pages its text (`max_chars` / `offset` / `next_offset`) and has `include_*` flags;
   `list_articles` / `get_articles` (ranges, 30 cap) share the same splitter, so every listed key can
   be fetched. `compare_versions.modified` is a key list, the diffs are in `diffs` (`max_articles`)
+- **Paid access / login (optional):** matsne sells the consolidated versions of SUBORDINATE acts (orders,
+  resolutions); signed out it answers EVERY `?publication=N` of such an act with the ORIGINAL text (HTTP 200)
+  plus the notice "… კონსოლიდირებული ვარიანტის ნახვა ფასიანია". `_access_fields()` puts `authenticated` on
+  every text-bearing result and `paywalled` / `text_version: "original"` / `access_warning` on a paywalled
+  one; `compare_versions` refuses a paywalled act (`error_code: "paywalled"`). Credentials come ONLY from
+  `MATSNE_USERNAME` / `MATSNE_PASSWORD` (read at login time, never stored / logged / returned).
+  `get_document_html` → `_auth_refetch` signs in lazily (first paywalled or denied page), `_login` submits
+  the Drupal form ONCE; `LOGIN_FATAL` codes (bad_credentials, captcha_required, account_blocked, …) are never
+  resubmitted in the process, network errors twice at most (5 min apart), an expired session (signed-out
+  `<body class="not-logged-in">` while state `ok`) is renewed once, not within 5 min of the last login.
+  A login CAPTCHA is reported, never worked around. `account_status()` = tool `matsne_account_status`
+- **`changes()`** (tool `matsne_law_changes`): versions picked by index or date (default previous → current);
+  modes `article_diff` (key lists + per-article diff, new `text`, `amended_by`), `amending_acts_only` (paywalled:
+  the amending acts' own text, which is free), `text_diff`, `no_change`, `no_versions`
 - `check_status` statuses: active / active_until (future expiry) / expired / unknown; `checked_on` =
   Georgia date. Publication feed: `published_on()`, `has_today()`, `today_documents()` use the
   PUBLICATION date and the Georgia date (UTC+4), not the signing date
@@ -470,7 +491,7 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **143 tools**, by prefix: 17 `matsne_*`; 8 `court_*` (decisions, article, get, classifiers,
+- **145 tools**, by prefix: 19 `matsne_*`; 8 `court_*` (decisions, article, get, classifiers,
   verify_act, notices_search, notice_types, hearings_search) + 2 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`
@@ -696,10 +717,23 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
 
 ## PRO access
 
-- **Internal JSON API** bypasses Matsne.gov.ge's PRO/subscription paywall for **most** documents — you can retrieve full text and metadata for PRO-only docs via the API wrapper even when the website blocks them
-- **Exception:** Some PRO documents returned by `suggest`/`search` return `Access Denied` from the internal API too (e.g., 6382847, 6427001) — typically recent internal government reports or administrative orders
-- The `suggest` endpoint (keyword search) finds PRO documents by title/ID even when their content is inaccessible
-- **Strategy:** if `get_document()` fails with `Access Denied`, the doc still exists and can remain in results with metadata only (no text available)
+Verified 2026-12-01 (matsne help page `/ka/node/206` + live pages); the earlier note that the JSON API
+"bypasses the paywall" was wrong.
+
+- **Free for everybody:** every document's original text; consolidated current and historical versions of
+  LAWS and codes (`?publication=N`, `linked/{id}/document`); version lists, amending-act lists, the amending
+  acts themselves; the article diff (`compare_versions`, `changes`)
+- **Paid (39 GEL/month per user, or 4 GEL per act):** consolidated versions of SUBORDINATE normative acts.
+  Signed out, the view page AND `linked/{id}/document` return the ORIGINAL text for any publication, HTTP 200,
+  with only a notice in the page — e.g. MoF Order №996 (1167887): 402 amending acts, anonymous text = 2011.
+  The wrapper flags this (`paywalled`) instead of passing the original off as current; nothing bypasses it
+- **With the user's own account** (`MATSNE_USERNAME` / `MATSNE_PASSWORD`): the server signs in and reads what
+  that subscription covers. NOT verified live (no account was available to the developer agent): the signed-in
+  page layout, and whether `linked/` returns consolidated text when signed in — the offline fixtures for the
+  signed-in pages are synthetic; `python matsne_api.py --auth-check` is the live check, run by the account owner
+- Accounts are personal: each user configures their own; do not ship or share one account
+- **Access Denied documents** (e.g. 6382847, 6427001) answer the generic denial page on every endpoint; `suggest`
+  still lists them. Whether an account opens them is unknown — keep them in results with metadata only
 
 ## Reference
 

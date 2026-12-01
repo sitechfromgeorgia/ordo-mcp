@@ -58,13 +58,15 @@ Please walk me through each step and check as we go.
 
 **Ordo** (ლათ. „წესრიგი“) არის **MCP (Model Context Protocol) სერვერი**, რომელიც AI ასისტენტს (Claude Desktop, VS Code, Cursor, Windsurf) აძლევს საშუალებას, ერთ სივრცეში მოძებნოს, წაიკითხოს და გადაამოწმოს ქართული სამართლის წყაროები: [matsne.gov.ge](https://matsne.gov.ge)-ის კანონმდებლობა რედაქციებით, საერთო სასამართლოების, უზენაესისა და საკონსტიტუციო სასამართლოს პრაქტიკა, ECHR (HUDOC), პარლამენტის კანონპროექტები, ადმინისტრაციული ორგანოები და მარეგულირებლები, სახელმწიფო აუდიტის სამსახური და პერსონალურ მონაცემთა დაცვის სამსახური, ანტიკორუფციული რეესტრები, საქპატენტი, საჯარო რეესტრები, სასამართლო შეტყობინებები და გადახდისუუნარობის საქმეები. ასევე — საპროცესო ვადებისა და სახელმწიფო ბაჟის გამოთვლა კანონის ცოცხალი ტექსტიდან და ციტატების გადამოწმება.
 
-**ინსტრუმენტების სრული სია** (143 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
+**ინსტრუმენტების სრული სია** (145 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
 
 - ყოველ სასამართლო/ორგანოს შედეგს აქვს `authority_level` (7 ECHR → 6 საკონსტიტუციო → 5 უზენაესის დიდი პალატა → 4 უზენაესი → 3 სააპელაციო → 2 პირველი ინსტანცია → 1 ადმინისტრაციული ორგანოები და რეესტრები).
 - **შეცდომა არ ნიშნავს „შედეგი არ არის“.** ინსტრუმენტები ცალკე აბრუნებენ `error`-ს; AI-მ უნდა თქვას, რა ვერ შესრულდა.
 - ვადები და ბაჟი **არასდროს მეხსიერებიდან** — მხოლოდ `deadline_*` და `fee_*` ინსტრუმენტებით, გაფრთხილებით.
 - პერსონალური მონაცემები (რეესტრები, სასამართლო შეტყობინებები, დეკლარაციები, შემოწირულობები): სახელის დამთხვევა არ არის პიროვნების იდენტიფიკაცია — მხოლოდ `id_confirmed` ჩანაწერი შეიძლება მიეწეროს პირს.
-- არ არის მოცემული CAPTCHA-თი დაცული ან ავტორიზაციის მომთხოვნი წყაროები.
+- არ არის მოცემული CAPTCHA-თი დაცული ან ავტორიზაციის მომთხოვნი წყაროები (ერთადერთი გამონაკლისი — მომხმარებლის საკუთარი მაცნეს ანგარიში, იხ. ქვემოთ).
+- **„კანონი შეიცვალა — რა შეიცვალა?“** — `matsne_law_changes`: ერთი გამოძახებით აბრუნებს პერიოდში მიღებულ ცვლილების აქტებს, შეცვლილ მუხლებს, განსხვავებას და ახალ რედაქციას.
+- **მაცნეს ფასიანი გამოწერა (არასავალდებულო).** კანონებისა და კოდექსების კონსოლიდირებული ტექსტი ყველასთვის ღიაა. **კანონქვემდებარე აქტების** (ბრძანება, დადგენილება) კონსოლიდირებული ვერსია მაცნეზე ფასიანია: გამოწერის გარეშე მაცნე აბრუნებს აქტის **პირველად ტექსტს**, და Ordo ამას ნიშნავს (`paywalled: true` + გაფრთხილება), ხოლო ცვლილებებს ცვლილების აქტების ტექსტით აჩვენებს. თუ გაქვთ **საკუთარი** ფასიანი ანგარიში, MCP კლიენტის კონფიგურაციაში დაამატეთ გარემოს ცვლადები `MATSNE_USERNAME` და `MATSNE_PASSWORD` (იხ. „Paid matsne account“ ქვემოთ) — მაშინ Ordo თქვენი ანგარიშით შევა და კონსოლიდირებულ ვერსიებს წაიკითხავს. პაროლი არასდროს იწერება ჩატში, ლოგში ან პასუხში. ანგარიში პერსონალურია: ყველა მომხმარებელი საკუთარს აყენებს.
 
 ინსტალაცია — იხ. „Install" ქვემოთ (`uv run mcp_server.py`; Claude Desktop-ის კონფიგურაცია იგივეა).
 
@@ -85,9 +87,9 @@ How the tools behave:
 - Deadlines and state fees are computed from the live text of the law (quoted, with a warning) and never come from stored numbers.
 - Person data: a name match is not an identity match. Registry-type tools tag hits `id_confirmed` or `name_only`, and every such result carries a personal-data warning.
 
-### Tools (143)
+### Tools (145)
 
-#### Legislation — matsne.gov.ge (17)
+#### Legislation — matsne.gov.ge (19)
 
 | Tool | Purpose |
 |---|---|
@@ -99,6 +101,8 @@ How the tools behave:
 | `matsne_get_articles` | Several articles of one law in one call (list or range, max 30) |
 | `matsne_list_versions` | All consolidated versions and the amending acts |
 | `matsne_compare_versions` | Article-level diff between two versions |
+| `matsne_law_changes` | "The act was amended — what changed?" in one call: amending acts in a period + per-article diff and new wording (or the amending acts' text when the consolidated version is paid) |
+| `matsne_account_status` | Whether the server is signed in with the user's own (paid) matsne account |
 | `matsne_check_status` | In force or not, expiry, latest amendments |
 | `matsne_get_tree` | Structure tree (chapters, articles, anchors) |
 | `matsne_get_back_references` | Documents citing an act or one of its parts |
@@ -299,7 +303,7 @@ Sakpatenti's robots.txt disallows automated access to its search path. Ordo perf
 |---|---|
 | `person_find` | One call across registries, court notices, hearings and political donations. Name mode (first + last name) or number mode (11-digit personal number / 9-digit ID code). Name hits are `name_only` candidates with `candidate_identities`; number hits are `id_confirmed`. Lists `missing_sources` when a registry failed. Asset declarations and Sakpatenti are opt-in only |
 
-Total: 17 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 24 + 9 + 1 = 143.
+Total: 19 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 24 + 9 + 1 = 145.
 
 #### Prompts (3)
 
@@ -347,6 +351,42 @@ For [opencode](https://opencode.ai), add this to `~/.config/opencode/opencode.js
 }
 ```
 
+#### Paid matsne account (optional)
+
+Laws and codes are consolidated for everybody and need no account. matsne.gov.ge sells the **consolidated versions of subordinate acts** (ministerial orders, government resolutions): without an account it serves their *original* text, which Ordo flags (`paywalled: true`, `access_warning`) and for which `matsne_law_changes` returns the amending acts' own text. If you have **your own** paid matsne account, give it to the server through environment variables — never in the chat:
+
+```json
+{
+  "mcpServers": {
+    "ordo": {
+      "command": "uv",
+      "args": ["--directory", "/path/to/ordo-mcp", "run", "mcp_server.py"],
+      "env": { "MATSNE_USERNAME": "your-matsne-user", "MATSNE_PASSWORD": "your-matsne-password" }
+    }
+  }
+}
+```
+
+In opencode the block is called `environment`:
+
+```json
+"ordo": {
+  "type": "local",
+  "command": ["uv", "--directory", "/path/to/ordo-mcp", "run", "mcp_server.py"],
+  "environment": { "MATSNE_USERNAME": "your-matsne-user", "MATSNE_PASSWORD": "your-matsne-password" },
+  "enabled": true,
+  "timeout": 60000
+}
+```
+
+The server signs in on first need, keeps the session in memory only, and never writes the credentials to disk, logs or tool output. A rejected login is reported once (`matsne_account_status`) and never retried, so the account cannot be locked; a CAPTCHA is reported, not worked around. Each user configures their own account — sharing one account between people may breach matsne's terms. Check it from a terminal (prints no secrets):
+
+```sh
+# PowerShell:  $env:MATSNE_USERNAME="..."; $env:MATSNE_PASSWORD="..."
+# bash:        export MATSNE_USERNAME=... MATSNE_PASSWORD=...
+uv run python matsne_api.py --auth-check
+```
+
 On Windows use a path such as `C:\\Users\\you\\ordo-mcp`. Restart Claude Desktop; the Ordo tools should appear. Run the server with `uv run mcp_server.py`, not `python mcp_server.py` (the dependencies are managed by `uv`).
 
 ### Example prompts
@@ -374,7 +414,7 @@ On Windows use a path such as `C:\\Users\\you\\ordo-mcp`. Restart Claude Desktop
 ### Development and tests
 
 ```sh
-# offline suite (no network): 341 tests + 7 smoke checks
+# offline suite (no network): 360 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py

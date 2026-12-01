@@ -14,7 +14,7 @@ description: >
 ## Overview
 
 Every module is a stdlib-only wrapper (except `pdf_text.py`, which needs `pypdfium2`) over sites that have no
-official API. `mcp_server.py` exposes them as **143 tools, 3 prompts and 6 resources**. Run it with
+official API. `mcp_server.py` exposes them as **145 tools, 3 prompts and 6 resources**. Run it with
 `uv run mcp_server.py`. Everything below was reverse-engineered; endpoints can change, so every wrapper
 returns `{"error": ...}` (never a silent empty result) when a page does not parse. **An `error` is never "no
 results".** Offline tests: `uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests`.
@@ -138,6 +138,15 @@ View pages carry everything needed for "which text applied when":
 - **`compare_versions(doc_id, from_publication, to_publication, article, max_articles)`**: COMPLETE `added` /
   `removed` / `modified` key lists, `modified_count`, unified diffs in `diffs` for the first `max_articles` (default
   30; 0 = all) with `diffs_shown` / `diffs_omitted` / `truncated`; pending bracketed amendments are not compared.
+  A paid act (see "Paid access") is refused with `error_code: "paywalled"` instead of a false "nothing changed".
+- **`changes(doc_id, law, from_date, to_date, from_publication, to_publication, article, max_articles, max_chars,
+  max_amending_acts)`** (tool `matsne_law_changes`): "the act was amended - what changed?" in one call. Versions
+  are picked by index or by date (the text ON `from_date` vs the text ON `to_date`; default = previous version →
+  current). Always returns `from`, `to`, `amending_acts` (in between), `summary`, `caveat` and a `mode`:
+  `article_diff` (complete `added` / `removed` / `modified` + per article `change`, `diff`, `text` = consolidated
+  wording in the "to" version, `amended_by` = new amendment footnotes, `url`), `amending_acts_only` (paid act not
+  served: the newest `max_amending_acts` amending acts' own TEXT + `access_warning`), `text_diff` (no articles),
+  `no_change`, `no_versions`.
 - **`check_status(doc_id)`**: `in_force` true/false/null; `status` `active` | `active_until` (a FUTURE expiry date)
   | `expired` | `unknown` (page unavailable: bot-block, PRO-restricted or non-existent id); `checked_on` = Georgia date
   (UTC+4); `back_references_count` = distinct citing documents (`back_references_basis`).
@@ -151,6 +160,36 @@ View pages carry everything needed for "which text applied when":
   (= CIVIL procedure), APC, GAC; other names go through `suggest()`.
 - **Publication feed:** `published_on(date_from, date_to)` pages through ALL results (max 2000; `complete=false` +
   note if capped); `has_today()` / `today_documents()` use the publication filter and the Georgia date.
+
+## Paid access (optional signed-in session)
+
+- **What is paid** (matsne help page `/ka/node/206`, verified 2026-12-01): laws and codes are consolidated for
+  everybody. For SUBORDINATE normative acts (ministerial orders, government resolutions …) a signed-out visitor
+  gets the ORIGINAL text for EVERY `?publication=N` (HTTP 200, no error), with the notice "თქვენ უყურებთ დოკუმენტის
+  პირველად სახეს … კონსოლიდირებული ვარიანტის ნახვა ფასიანია" in the `<!-- document alerts -->` block; the version
+  sidebar marks publication 0 as active and `linked/{id}/document` also returns the original text. Example: MoF
+  Order №996 (1167887) has 402 amending acts and anonymously still shows its 2011 text. The version list, the
+  amending-act list and every amending act's own text stay free. Prices: 39 GEL/month per user, 4 GEL per act.
+- **Detection:** `_paywall(html)` (the notice) or a requested publication > 0 answered with active publication 0.
+  Every text-bearing result carries `authenticated`; a paywalled one adds `paywalled: true`, `text_version:
+  "original"`, `access_warning`, `matsne_notice` (+ `login_error` when a configured login failed).
+- **Credentials:** only the environment variables `MATSNE_USERNAME` / `MATSNE_PASSWORD` (the user's OWN account,
+  set in the MCP client's `env` block), read at login time; never stored on disk, logged or returned. Without
+  them nothing changes.
+- **Login:** the Drupal form `POST /ka/user` (`name`, `pass`, `form_build_id`, `form_id=user_login`, `op`), lazily on
+  the first paywalled / denied view page (`_auth_refetch` inside `get_document_html`) or via
+  `account_status(check=True)`. Signed-in vs signed-out is read from the `<body>` class (`logged-in` /
+  `not-logged-in`). ONE submission per attempt, redirects followed by hand on the same host only. `bad_credentials`,
+  `captcha_required`, `account_blocked`, `login_unconfirmed`, `layout_changed`, `misconfigured` are FATAL for the
+  process (never resubmitted → no lock-out; Drupal blocks an account after 5 failures); `network_error` /
+  `blocked_by_firewall` are retried after 5 min, twice at most. An expired session (signed-out page while state
+  `ok`) triggers one re-login, never sooner than 5 min after the last one. A CAPTCHA is reported, not solved.
+- **`account_status(check=False)`** (tool `matsne_account_status`): `configured`, `authenticated`, `state`
+  (`anonymous` | `ok` | `failed` | `expired`), `error_code`, `error`, `logged_in_at`.
+- **Live check:** the user sets the two variables in their own terminal and runs `python matsne_api.py
+  --auth-check [doc_id]` - it prints states and counts only. The signed-in page layout (and the notice shown to an
+  account without a right to the act) could not be captured without an account: the offline fixtures for those are
+  synthetic.
 
 ## Tree, back references, comments, linked
 
@@ -177,8 +216,9 @@ View pages carry everything needed for "which text applied when":
   historical versions then, `?publication=N` exists only on the view page); `/ka/document/recent` is consistently
   blocked; direct `/ka/search?text=` URLs are blocked. The JSON endpoints (suggest, search with `is-ajax=1`, tree,
   backReferences, comment read, linked, annotation search) work reliably. No explicit rate limit was observed.
-- PRO documents: the internal API returns text for most of them; a few (e.g. 6382847, 6427001) are Access Denied
-  there too — then only metadata/suggest rows exist.
+- A few documents (e.g. 6382847, 6427001) answer the generic Access Denied page on every endpoint — only their
+  metadata / suggest rows exist. Whether a signed-in account can open them is unverified (the page is the same one
+  the firewall sends). This is unrelated to the paid consolidated versions above, which answer HTTP 200.
 - Pre-2010 publications: unquoted attributes, numeric entities, U+FFFD indent junk, no anchors (parsed; a U+FFFD
   inside text = source corruption). Word conditional comments are stripped.
 - Pitfalls: `DocumentPart` object-or-array; titles can contain `<b>` (keyword highlight) — strip HTML; the homepage
@@ -191,10 +231,11 @@ View pages carry everything needed for "which text applied when":
 `highlights.*` under `/ka/document/highlight/` and `/ka/annotation/api/`; `voiceServer`
 `https://speech.matsne.gov.ge:443/voice/big`.
 
-## MCP tools (17)
+## MCP tools (19)
 
 `matsne_suggest`, `matsne_search`, `matsne_get_document`, `matsne_get_article`, `matsne_list_articles`,
-`matsne_get_articles`, `matsne_list_versions`, `matsne_compare_versions`, `matsne_check_status`, `matsne_get_tree`,
+`matsne_get_articles`, `matsne_list_versions`, `matsne_compare_versions`, `matsne_law_changes`,
+`matsne_account_status`, `matsne_check_status`, `matsne_get_tree`,
 `matsne_get_back_references`, `matsne_get_comments`, `matsne_get_linked`, `matsne_search_by_keyword`,
 `matsne_has_today`, `matsne_today_documents`, `matsne_published`. Resources: `matsne://document/{doc_id}`
 (first 20,000 chars, no tree/comments/back-references), `matsne://today`.
@@ -608,7 +649,7 @@ MCP tools: `pdf_get_text`, `pdf_search`.
 
 # MCP server (`mcp_server.py`)
 
-**143 tools** (17 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 23 registry, 4 companyinfo,
+**145 tools** (19 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 23 registry, 4 companyinfo,
 5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find),
 **3 prompts** (`legal_memo`, `case_analysis`, `law_change_review`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
 `supreme://case/{case_id}/{palata}`, `constitutional://act/{legal_id}`, `echr://case/{itemid}`). Server instructions and `_RULES` tell agents: sources with URLs; apply the law as of the facts; check status; weigh by

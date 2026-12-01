@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import mcp_server  # noqa: E402
 
 # Real final numbers (update together with AGENTS.md when tools are added / removed).
-EXPECTED_TOOLS = 143
+EXPECTED_TOOLS = 145
 EXPECTED_PROMPTS = 3
 EXPECTED_RESOURCES = 6          # concrete resources + resource templates
 

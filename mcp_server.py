@@ -157,7 +157,12 @@ app = FastMCP(
         "LEGISLATION: cite articles via matsne_get_article (not by reading whole codes); when the "
         "facts happened in the past pass as_of_date so you apply the version then in force; "
         "confirm an act is in force with matsne_check_status; parliament_* tools show pending "
-        "bills that may change the law soon. "
+        "bills that may change the law soon. 'What changed in this act?' = matsne_law_changes (one "
+        "call: amending acts + per-article diff + new wording). PAID ACCESS: matsne sells the "
+        "consolidated versions of SUBORDINATE acts (orders, resolutions); when a matsne_* result "
+        "says paywalled=true its text is the ORIGINAL one - relay access_warning, never present it "
+        "as the wording in force; matsne_account_status tells whether the user's own matsne account "
+        "is configured (never ask for a password in chat). "
         "VERIFY EVERY QUOTE: before quoting any law or decision in an answer run verify_citation "
         "(or verify_citations for several quotes of one source). Use matched_text when the verdict "
         "is close; mismatch, partial or not_found means DO NOT use the quote. research_article "
@@ -263,6 +268,22 @@ def matsne_list_versions(doc_id: int) -> dict:
 def matsne_compare_versions(doc_id: int, from_publication: int, to_publication: int | None = None,
                             article: str = "", max_articles: int = 30) -> dict:
     return matsne.compare_versions(doc_id, from_publication, to_publication, article, max_articles)
+
+
+@app.tool(description="""'This act was amended - what changed?' in ONE call (use it instead of reading every amending act). Give doc_id or law (name / abbreviation) and optionally a period: from_date / to_date (DD/MM/YYYY or YYYY-MM-DD; the text as it stood ON from_date is compared with the text ON to_date, default now) or from_publication / to_publication (indexes from matsne_list_versions). With no period it explains the LATEST amendment (previous version -> current). Returns from / to versions, amending_acts (number, adoption and publication dates, title, url), summary, caveat and a `mode`: 'article_diff' = complete lists added / removed / modified of article keys plus, per changed article (first max_articles, default 20; article='<key>' for one), change, heading, a unified diff, `text` = the article's consolidated wording in the 'to' version, amended_by (the new amendment footnotes) and url; 'amending_acts_only' = matsne did not serve the consolidated versions (paid access: consolidated versions of SUBORDINATE acts - orders, resolutions - need the user's own matsne subscription), so the TEXT of the newest max_amending_acts amending acts is returned instead, with access_warning - relay it and do not claim to know the consolidated wording; 'text_diff' = a document without articles, one diff of the body; 'no_change' / 'no_versions' = nothing was amended in the period. max_chars caps each text / diff (0 = no cap). Version dates are adoption dates of the amending acts, not entry into force (caveat). `authenticated` says whether the server was signed in to matsne.""")
+def matsne_law_changes(doc_id: int = 0, law: str = "", from_date: str = "", to_date: str = "",
+                       from_publication: int | None = None, to_publication: int | None = None,
+                       article: str = "", max_articles: int = 20, max_chars: int = 4000,
+                       max_amending_acts: int = 5) -> dict:
+    return matsne.changes(doc_id=doc_id, law=law, from_date=from_date, to_date=to_date,
+                          from_publication=from_publication, to_publication=to_publication,
+                          article=article, max_articles=max_articles, max_chars=max_chars,
+                          max_amending_acts=max_amending_acts)
+
+
+@app.tool(description="""Is this server signed in to matsne.gov.ge with the user's OWN (paid) account? Laws and codes are consolidated for everybody; the account matters for SUBORDINATE normative acts (ministerial orders, government resolutions), whose consolidated versions matsne sells - without it matsne serves their ORIGINAL text and the matsne_* results say paywalled=true with an access_warning. Returns {configured (both environment variables set), authenticated, state: anonymous | ok | failed | expired, error_code?, error?, logged_in_at?, environment_variables, unlocks, how_to_enable?}. check=true signs in now (one attempt; never repeated after a rejected login, a CAPTCHA or a blocked account, so the account cannot be locked); check=false only reports. Credentials are read from the MATSNE_USERNAME / MATSNE_PASSWORD environment variables of the MCP client configuration and are never returned - never ask the user to type a password into the chat; tell them to put it in their client configuration.""")
+def matsne_account_status(check: bool = False) -> dict:
+    return matsne.account_status(check=check)
 
 
 @app.tool(description="""'Is this still good law?' for a legislative act: in_force (true / false / null), status ('active', 'active_until' = matsne lists a FUTURE expiry date, see expires_on; 'expired'; 'unknown' = page unavailable, which can mean bot-block, PRO-restricted or a non-existent id), expiry_date, checked_on (today's date in Georgia, UTC+4, used for the comparison), latest version, the most recent amending acts and how many documents cite it (back_references_count = distinct citing documents, see back_references_basis; null on failure). Check this before relying on any act.""")

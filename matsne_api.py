@@ -29,6 +29,7 @@ import bisect
 import difflib
 import html as html_lib
 import json
+import os
 import re
 import time
 import urllib.request
@@ -134,6 +135,29 @@ _DATE_YMD = re.compile(r'^(\d{4})([/.\-])(\d{1,2})\2(\d{1,2})$')
 _PUB_TREE_RE = r'tree[\\/]+{doc_id}[\\/]+(\d+)'  # in the view page JS: "tree":"\/ka\/document\/tree\/16426\/296"
 SUGGEST_CAP = 50  # the suggest endpoint returns at most this many rows
 PUBLISHED_ON_CAP = 2000
+# ── optional signed-in (paid subscription) access ───────────────────────────
+# The user's OWN matsne account, read from the environment at login time. Never stored in the
+# repo, never logged, never echoed in a result or an error message.
+MATSNE_USER_ENV = "MATSNE_USERNAME"
+MATSNE_PASS_ENV = "MATSNE_PASSWORD"
+_SESSION_COOKIE = re.compile(r'^S?SESS[0-9a-zA-Z]{8,}$')  # Drupal session cookie (SSESS… over https)
+# Drupal prints the visitor's state as a <body> class on every full page: "not-logged-in" / "logged-in"
+_BODY_STATE = re.compile(r'<body\b[^>]*\bclass="[^"]*?(?<![\w-])(not-logged-in|logged-in)(?![\w-])')
+_LOGIN_FORM = re.compile(r'<form\b[^>]*\bid="user-login"[^>]*>.*?</form>', re.S)
+_CAPTCHA_RE = re.compile(r'captcha|cf-turnstile', re.I)
+# the notice block above the document body ("თქვენ უყურებთ დოკუმენტის პირველად სახეს … ფასიანია")
+_ALERTS_RE = re.compile(r'<!--\s*document alerts\s*-->(.*?)<div class="document" id="maindoc"', re.S)
+_PAYWALL_RE = re.compile(r'ფასიანი|შეიძინ|ყიდვა|is paid|buy the right', re.I)
+PAYWALL_NOTE = (
+    "matsne served the ORIGINAL (first-published) text of this act, NOT its consolidated version: the "
+    "consolidated versions of subordinate normative acts (orders, resolutions) are a paid matsne "
+    "service. The amending acts listed for this document are NOT applied to this text - never present "
+    "it as the wording in force. Call matsne_law_changes to get the amending acts and their text. ")
+PAYWALL_ANON = (
+    f"A user with their own paid matsne.gov.ge account can set {MATSNE_USER_ENV} / {MATSNE_PASS_ENV} in "
+    f"the MCP client configuration to read consolidated versions (see matsne_account_status).")
+PAYWALL_AUTH = ("The server IS signed in to matsne, so this account has no right to view this act's "
+                "consolidated version (subscription expired or not covering it).")
 _COMMENT_NOTE = ("matsne user comment — unmoderated personal opinion by a site visitor, often informal "
                  "or transliterated; NOT an official interpretation and not authoritative")
 
@@ -165,17 +189,28 @@ class MatsneAPI:
     VOICE_BASE = "https://speech.matsne.gov.ge:443"
     UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"
 
-    def __init__(self, lang: str = "ka", rate_limit: float = 0.3):
+    def __init__(self, lang: str = "ka", rate_limit: float = 0.3,
+                 username: Optional[str] = None, password: Optional[str] = None):
         """
         Args:
             lang: Language prefix ('ka' for Georgian, 'en' for English)
             rate_limit: Minimum seconds between requests (default 0.3s)
+            username / password: optional matsne account (the user's OWN paid subscription).
+                Default None = read MATSNE_USERNAME / MATSNE_PASSWORD from the environment at
+                login time; with neither, the wrapper is anonymous exactly as before.
         """
         self.lang = lang
         self.rate_limit = rate_limit
         self._cookies = {}
         self._last_request_time = 0
         self._pub_cache: dict = {}  # doc_id -> (time, current publication) read from view pages
+        self._username = username
+        self._password = password
+        self._auth = {"state": "anonymous", "error_code": "", "error": "", "logged_in_at": 0.0,
+                      "last_attempt": 0.0, "failures": 0, "logins": 0}
+
+    def __repr__(self) -> str:  # never show the instance dict (it may hold credentials)
+        return f"<MatsneAPI lang={self.lang!r} auth={self._auth['state']}>"
 
     def _wait_rate_limit(self):
         """Enforce rate limiting between requests."""
@@ -184,13 +219,7 @@ class MatsneAPI:
             time.sleep(self.rate_limit - elapsed)
         self._last_request_time = time.time()
 
-    def _request(self, url: str, method: str = "GET",
-                 data: Optional[dict] = None,
-                 accept_json: bool = False,
-                 retries: int = 2) -> str:
-        """Make HTTP request with proper headers, cookies, and retry logic."""
-        self._wait_rate_limit()
-
+    def _headers(self, accept_json: bool = False) -> dict:
         headers = {
             "User-Agent": self.UA,
             "Accept": "application/json" if accept_json else "text/html,application/xhtml+xml",
@@ -198,12 +227,24 @@ class MatsneAPI:
         }
         if accept_json:
             headers["X-Requested-With"] = "XMLHttpRequest"
-
-        # Add cookies
         if self._cookies:
-            cookie_str = "; ".join(f"{k}={v}" for k, v in self._cookies.items())
-            headers["Cookie"] = cookie_str
+            headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in self._cookies.items())
+        return headers
 
+    def _store_cookies(self, response_headers) -> None:
+        for header in response_headers.get_all("Set-Cookie") or []:
+            m = re.match(r'([^=]+)=([^;]+)', header.strip())
+            if m:
+                self._cookies[m.group(1)] = m.group(2)
+
+    def _request(self, url: str, method: str = "GET",
+                 data: Optional[dict] = None,
+                 accept_json: bool = False,
+                 retries: int = 2) -> str:
+        """Make HTTP request with proper headers, cookies, and retry logic."""
+        self._wait_rate_limit()
+
+        headers = self._headers(accept_json)
         body = None
         if data:
             body = urllib.parse.urlencode(data).encode("utf-8")
@@ -213,17 +254,286 @@ class MatsneAPI:
             try:
                 req = urllib.request.Request(url, data=body, headers=headers, method=method)
                 with urllib.request.urlopen(req, timeout=30) as resp:
-                    # Save cookies
-                    for header in resp.headers.get_all("Set-Cookie") or []:
-                        m = re.match(r'([^=]+)=([^;]+)', header.strip())
-                        if m:
-                            self._cookies[m.group(1)] = m.group(2)
+                    self._store_cookies(resp.headers)
                     return resp.read().decode("utf-8")
             except Exception as e:
                 if attempt < retries:
                     time.sleep(1 * (attempt + 1))  # exponential backoff
                     continue
                 return f"ERROR: {e}"
+
+    # ── Signed-in session (optional; the user's own paid matsne account) ────
+    #
+    # What the subscription is for (matsne help page /ka/node/206, checked 2026-12-01): laws and
+    # codes are consolidated for everybody, but for SUBORDINATE normative acts (ministerial orders,
+    # government resolutions …) a signed-out visitor gets the ORIGINAL text for every
+    # ?publication=N, with a notice that the consolidated version is paid.  A signed-in account
+    # that bought access sees the consolidated versions.
+    #
+    # Login is the site's ordinary Drupal form (POST /ka/user: name, pass, form_build_id,
+    # form_id=user_login, op).  It is attempted lazily (first paywalled / denied page), never in a
+    # loop: wrong credentials, a CAPTCHA or a blocked account stop all further attempts for the
+    # life of the process, so an account cannot be locked by retries.
+
+    LOGIN_FATAL = ("bad_credentials", "captcha_required", "account_blocked", "login_unconfirmed",
+                   "layout_changed", "misconfigured")
+    LOGIN_MAX_FAILURES = 2        # consecutive non-fatal failures (network / firewall) before giving up
+    LOGIN_RETRY_COOLDOWN = 300.0  # seconds between attempts after a non-fatal failure
+    RELOGIN_MIN_INTERVAL = 300.0  # never sign in again sooner than this after a successful login
+    _LOGIN_HINTS = {
+        "bad_credentials": "matsne rejected the username / password - fix MATSNE_USERNAME / MATSNE_PASSWORD "
+                           "in the MCP client configuration and restart the server (no further attempts "
+                           "are made, so the account cannot be locked by retries)",
+        "captcha_required": "matsne asks for a CAPTCHA on login - it is not worked around; the user must "
+                            "sign in in a browser, then restart the server",
+        "account_blocked": "matsne reports the account as blocked / temporarily locked - the user must "
+                           "resolve it on matsne.gov.ge",
+        "login_unconfirmed": "the login form was submitted but the answer does not look like a signed-in "
+                             "page - not retried",
+        "layout_changed": "matsne's login page no longer has the expected form - the wrapper needs an update",
+        "misconfigured": f"set BOTH {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} (only one of them is set)",
+        "network_error": "matsne could not be reached for the login - retried later",
+        "blocked_by_firewall": "matsne's firewall answered the login with its Access Denied page - "
+                               "retried later, never worked around",
+    }
+
+    def _credentials(self) -> tuple:
+        user = self._username if self._username is not None else os.environ.get(MATSNE_USER_ENV, "")
+        pw = self._password if self._password is not None else os.environ.get(MATSNE_PASS_ENV, "")
+        return (user or "").strip(), pw or ""
+
+    def auth_configured(self) -> bool:
+        user, pw = self._credentials()
+        return bool(user and pw)
+
+    @property
+    def authenticated(self) -> bool:
+        """True while this instance holds a signed-in matsne session."""
+        return self._auth["state"] == "ok"
+
+    def _has_session(self) -> bool:
+        return any(_SESSION_COOKIE.match(k) for k in self._cookies)
+
+    @staticmethod
+    def _page_session(html: str) -> str:
+        """Who a full matsne page was rendered for: "in" (signed-in visitor), "out" (signed-out
+        visitor) or "" (not a full page / no <body> state class: unknown)."""
+        m = _BODY_STATE.search(html[:60000]) if isinstance(html, str) else None
+        return "" if not m else "out" if m.group(1) == "not-logged-in" else "in"
+
+    @staticmethod
+    def _scrub(text: str, *secrets: str) -> str:
+        for s in secrets:
+            if s:
+                text = text.replace(s, "***").replace(urllib.parse.quote(s), "***") \
+                           .replace(urllib.parse.quote_plus(s), "***").replace(html_lib.escape(s), "***")
+        return text
+
+    def _login_fail(self, code: str, detail: str = "") -> bool:
+        a = self._auth
+        a["failures"] += 1
+        a.update(state="failed", error_code=code,
+                 error=self._LOGIN_HINTS.get(code, code) + (f" ({detail})" if detail else ""))
+        return False
+
+    def _login_post(self, url: str, fields: dict) -> str:
+        """POST the login form ONCE (no retry) and return the final page.
+
+        Redirects are followed by hand so the session cookie set on the 302 answer is kept and
+        sent with the next request; a redirect to any other host is refused.  Returns the body,
+        or "ERROR: …" (the exception text never contains the form data).
+        """
+        api = self
+        host = urllib.parse.urlsplit(self.BASE).hostname
+
+        class _Redirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, req, fp, code, msg, headers, newurl):
+                api._store_cookies(headers)
+                target = urllib.parse.urlsplit(newurl)
+                if target.scheme != "https" or target.hostname != host:
+                    return None  # -> HTTPError: never carry the session to another host
+                return urllib.request.Request(newurl, headers=api._headers(), method="GET")
+
+        self._wait_rate_limit()
+        headers = self._headers()
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        headers["Referer"] = url
+        try:
+            req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode("utf-8"),
+                                         headers=headers, method="POST")
+            with urllib.request.build_opener(_Redirect).open(req, timeout=30) as resp:
+                self._store_cookies(resp.headers)
+                return resp.read().decode("utf-8", "replace")
+        except Exception as e:
+            return f"ERROR: {type(e).__name__}: {e}"
+
+    @staticmethod
+    def _login_message(html: str) -> str:
+        """Text of the site's error message box on the login page ("" when none)."""
+        m = re.search(r'<div\b[^>]*class="[^"]*(?:alert-danger|messages\s+error|alert-error)[^"]*"[^>]*>(.*?)</div>',
+                      html or "", re.S)
+        return MatsneAPI._norm_ws(MatsneAPI._fragment_to_text(m.group(1)))[:300] if m else ""
+
+    def _login(self) -> bool:
+        """Sign in with the configured account.  True = this instance now holds a session.
+
+        At most ONE form submission per call; never called in a loop (see LOGIN_FATAL,
+        LOGIN_MAX_FAILURES, LOGIN_RETRY_COOLDOWN).
+        """
+        a = self._auth
+        user, pw = self._credentials()
+        if not user and not pw:
+            return False
+        if not (user and pw):
+            a.update(state="failed", error_code="misconfigured", error=self._LOGIN_HINTS["misconfigured"])
+            return False
+        now = time.time()
+        if a["state"] == "failed":
+            if a["error_code"] in self.LOGIN_FATAL or a["failures"] >= self.LOGIN_MAX_FAILURES:
+                return False
+            if now - a["last_attempt"] < self.LOGIN_RETRY_COOLDOWN:
+                return False
+        if a["logged_in_at"] and now - a["logged_in_at"] < self.RELOGIN_MIN_INTERVAL:
+            return False
+        a["last_attempt"] = now
+
+        page = self._request(f"{self.BASE}/ka/user")
+        if not isinstance(page, str) or page.startswith("ERROR"):
+            return self._login_fail("network_error")
+        if "Access Denied" in page[:3000]:
+            return self._login_fail("blocked_by_firewall")
+        form = _LOGIN_FORM.search(page)
+        if not form:
+            if self._has_session() and self._page_session(page) == "in":
+                return self._login_ok()  # the session we hold is still valid
+            return self._login_fail("layout_changed")
+        form_html = form.group(0)
+        if _CAPTCHA_RE.search(form_html):
+            return self._login_fail("captcha_required")
+        action = re.search(r'<form\b[^>]*\baction="([^"]*)"', form_html)
+        fields = {}
+        for tag in re.findall(r'<input\b[^>]*type="hidden"[^>]*>', form_html):
+            name, value = re.search(r'\bname="([^"]*)"', tag), re.search(r'\bvalue="([^"]*)"', tag)
+            if name:
+                fields[name.group(1)] = html_lib.unescape(value.group(1)) if value else ""
+        op = re.search(r'<button\b[^>]*\bname="op"[^>]*\bvalue="([^"]*)"', form_html)
+        fields.setdefault("form_id", "user_login")
+        fields["op"] = html_lib.unescape(op.group(1)) if op else "შესვლა"
+        fields["name"], fields["pass"] = user, pw
+        url = urllib.parse.urljoin(f"{self.BASE}/ka/user", html_lib.unescape(action.group(1)) if action else "")
+        if urllib.parse.urlsplit(url).hostname != urllib.parse.urlsplit(self.BASE).hostname \
+                or not url.startswith("https://"):
+            return self._login_fail("layout_changed", "the login form posts to another host")
+
+        final = self._login_post(url, fields)
+        fields.clear()
+        if final.startswith("ERROR"):
+            return self._login_fail("network_error", self._scrub(final[7:200], pw, user))
+        if "Access Denied" in final[:3000]:
+            return self._login_fail("blocked_by_firewall")
+        if self._has_session() and self._page_session(final) == "in":
+            return self._login_ok()
+        message = self._scrub(self._login_message(final), pw, user)
+        again = _LOGIN_FORM.search(final)
+        if _CAPTCHA_RE.search(message) or (again and _CAPTCHA_RE.search(again.group(0))):
+            code = "captcha_required"
+        elif re.search(r'block|locked|temporar|დაბლოკ|დროებით|more than \d+ failed', message, re.I):
+            code = "account_blocked"
+        elif again:
+            code = "bad_credentials"
+        else:
+            code = "login_unconfirmed"
+        return self._login_fail(code, f"matsne said: {message}" if message else "")
+
+    def _login_ok(self) -> bool:
+        a = self._auth
+        a.update(state="ok", error_code="", error="", logged_in_at=time.time(), failures=0)
+        a["logins"] += 1
+        self._pub_cache.clear()  # the "current publication" of a paid act differs once signed in
+        return True
+
+    def _auth_refetch(self, url: str, html: str) -> str:
+        """Called with every fetched view page: sign in when it would help, then fetch again.
+
+        * signed in, but the page is a signed-out page -> the session expired: ONE re-login
+        * not signed in, credentials configured, and the page is paywalled / denied -> first login
+        Anything else (no credentials, login failed earlier) returns the page untouched.
+        """
+        if not isinstance(html, str) or html.startswith("ERROR") or not self.auth_configured():
+            return html
+        if self._auth["state"] == "ok":
+            if self._page_session(html) != "out":
+                return html
+            self._auth.update(state="expired", error_code="session_expired",
+                              error="the matsne session expired and could not be renewed yet")
+            for name in [k for k in self._cookies if _SESSION_COOKIE.match(k)]:
+                del self._cookies[name]
+        elif not (self._paywall(html) or "Access Denied" in html[:5000]):
+            return html
+        return self._request(url) if self._login() else html
+
+    @staticmethod
+    def _paywall(html: str) -> str:
+        """The paid-access notice shown above the body of a view page ("" when there is none)."""
+        m = _ALERTS_RE.search(html or "")
+        if not m:
+            return ""
+        notice = MatsneAPI._norm_ws(MatsneAPI._fragment_to_text(m.group(1)))
+        return notice[:400] if _PAYWALL_RE.search(notice) else ""
+
+    def _access_fields(self, html: str, requested_publication: Optional[int] = None) -> dict:
+        """Result fields every text-bearing answer carries: `authenticated`, and - when matsne
+        served the original text instead of a consolidated version - `paywalled`, `text_version`,
+        `access_warning` (+ `matsne_notice`, the site's own words)."""
+        out: dict = {"authenticated": self.authenticated}
+        notice = self._paywall(html)
+        served = self._active_version(html).get("publication")
+        swapped = (isinstance(requested_publication, int) and not isinstance(requested_publication, bool)
+                   and requested_publication > 0 and served == 0)
+        if notice or swapped:
+            out.update(paywalled=True, text_version="original",
+                       access_warning=PAYWALL_NOTE + (PAYWALL_AUTH if self.authenticated else PAYWALL_ANON))
+            if notice:
+                out["matsne_notice"] = notice
+            if not self.authenticated and self._auth["state"] == "failed":
+                out["login_error"] = {"error_code": self._auth["error_code"], "error": self._auth["error"]}
+        return out
+
+    def account_status(self, check: bool = False) -> dict:
+        """
+        Is this server signed in to matsne.gov.ge with the user's own (paid) account?
+
+        Args:
+            check: True = sign in now if not signed in yet (one form submission at most; never
+                after a rejected login).  False = report the current state without any request.
+
+        Returns {"configured", "authenticated", "state": anonymous | ok | failed | expired,
+                 "error_code"?, "error"?, "logged_in_at"?, "environment_variables", "unlocks", "note"}.
+        The username and password are never returned.
+        """
+        user, pw = self._credentials()
+        if check and user and pw and not self.authenticated:
+            self._login()
+        elif (user or pw) and not (user and pw):
+            self._auth.update(state="failed", error_code="misconfigured", error=self._LOGIN_HINTS["misconfigured"])
+        a = self._auth
+        out = {"configured": bool(user and pw), "authenticated": self.authenticated, "state": a["state"],
+               "environment_variables": [MATSNE_USER_ENV, MATSNE_PASS_ENV],
+               "unlocks": ("consolidated (codified) versions of SUBORDINATE normative acts - ministerial "
+                           "orders, government resolutions and the like - as far as the account's "
+                           "subscription covers them. Laws and codes are consolidated for everyone and "
+                           "need no account."),
+               "note": ("Each user configures their OWN matsne account in their MCP client; results say "
+                        "`authenticated` and, when matsne served only the original text, `paywalled`. "
+                        "The login happens on first need (or with check=true).")}
+        if a["error_code"]:
+            out.update(error_code=a["error_code"], error=a["error"])
+        if a["logged_in_at"]:
+            out["logged_in_at"] = datetime.fromtimestamp(a["logged_in_at"], timezone.utc).isoformat(timespec="seconds")
+        if not out["configured"] and a["error_code"] != "misconfigured":
+            out["how_to_enable"] = (f"add {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} to the `env` / `environment` "
+                                    f"block of this server in the MCP client configuration, then restart it")
+        return out
 
     # ── Public API Endpoints ───────────────────────────────────
 
@@ -1227,7 +1537,7 @@ class MatsneAPI:
         url = f"{self.BASE}/{lang or self.lang}/document/view/{doc_id}"
         if publication is not None:
             url += f"?publication={publication}"
-        html = self._request(url)
+        html = self._auth_refetch(url, self._request(url))  # signs in first when that would help
         if publication is None and not html.startswith("ERROR"):
             self._remember_publication(doc_id, html)  # the page's script names the current publication
         return html
@@ -1456,6 +1766,7 @@ class MatsneAPI:
             }
             if exp.get("expires_on"):
                 result["meta"]["expires_on"] = exp["expires_on"]
+            result.update(self._access_fields(html, publication))
             # Full body text, not parse_document_meta()'s 500-line preview:
             # a code like the Civil Code is ~6,500 lines and was silently cut.
             full_text = self._maindoc_text(html)
@@ -1832,6 +2143,7 @@ class MatsneAPI:
             "expiry_date": meta.expiry_date,
             "versions": self._parse_versions(html, doc_id),
             "amendments": self._parse_amendments(html),
+            **self._access_fields(html),
         }
 
     def version_for_date(self, doc_id: int, as_of_date: str) -> dict:
@@ -2092,6 +2404,7 @@ class MatsneAPI:
             info["status"] = meta.status
             info["publication"] = active.get("publication", publication)
             info["version_date"] = active.get("date", "")
+            info.update(self._access_fields(html, publication))
             if lang == "en":
                 info["lang"] = "en"
                 # the download needs the real publication number — /0/ returns "Access Denied"
@@ -2108,6 +2421,12 @@ class MatsneAPI:
             if not html:
                 return {**info, "error": f"{err}; linked fallback: {linked.get('error', 'empty')}"}, []
             info["source"] = "linked_api"
+            info["authenticated"] = self.authenticated
+            info["consolidation_note"] = (
+                "text taken from matsne's linked API because the view page was unavailable: for a law "
+                "or code this is the current consolidated text, but for a SUBORDINATE act (order, "
+                "resolution) the linked API returns the ORIGINAL text - check matsne_list_versions "
+                "(`paywalled`, amendments) before relying on it")
         else:
             return {**info, "error": err}, []
 
@@ -2339,7 +2658,8 @@ class MatsneAPI:
         err = self._html_error(html)
         if not err:
             text = self._maindoc_text(html)
-            return {"doc_id": doc_id, "publication": publication, "text": text, "source": "view_page"}
+            return {"doc_id": doc_id, "publication": publication, "text": text, "source": "view_page",
+                    **self._access_fields(html, publication)}
         if publication is not None:
             return {"doc_id": doc_id, "publication": publication, "error": err}
         linked = self.get_linked(doc_id, "document")
@@ -2382,6 +2702,14 @@ class MatsneAPI:
             err = self._html_error(html)
             if err:
                 return {"doc_id": doc_id, "error": f"{name} version: {err}"}
+            access = self._access_fields(html, pub)
+            if access.get("paywalled"):
+                # matsne answers EVERY ?publication=N of a paid act with the original text: a diff
+                # of two such pages would falsely say "nothing changed"
+                return {"doc_id": doc_id, "error_code": "paywalled", **access,
+                        "error": (f"{name} version: matsne did not serve this consolidated version (paid "
+                                  f"access) - the versions cannot be compared. Use matsne_law_changes, "
+                                  f"which returns the amending acts instead.")}
             _, arts, _ = self._group_articles(self._split_articles(html))
             if not arts:
                 return {"doc_id": doc_id, "error": (
@@ -2391,7 +2719,7 @@ class MatsneAPI:
         (from_v, old), (to_v, new) = pages["from"], pages["to"]
         keys = [key] if key else sorted(set(old) | set(new),
                                         key=lambda k: [int(x) for x in k.split("^")])
-        result = {"doc_id": doc_id, "from": from_v, "to": to_v,
+        result = {"doc_id": doc_id, "from": from_v, "to": to_v, "authenticated": self.authenticated,
                   "added": [], "removed": [], "modified": [], "modified_count": 0,
                   "diffs": [], "diffs_shown": 0, "diffs_omitted": 0, "truncated": False}
         for k in keys:
@@ -2414,6 +2742,227 @@ class MatsneAPI:
         result["truncated"] = result["diffs_omitted"] > 0
         if key and key not in old and key not in new:
             result["error"] = f"Article {key} not found in either version"
+        return result
+
+    CHANGES_CAVEAT = ("Version dates are the ADOPTION dates of the amending acts, not their entry into "
+                      "force: an amendment may take effect later (or in stages) - read the final / "
+                      "transitional provisions of the amending act when the exact date matters.")
+
+    @staticmethod
+    def _cap(text: str, max_chars: int) -> tuple:
+        """(text cut at a line/word boundary, truncated?) - max_chars 0 = no cap."""
+        if not max_chars or len(text) <= max_chars:
+            return text, False
+        cut = text[:max_chars]
+        edge = max(cut.rfind("\n"), cut.rfind(" "))
+        return (cut[:edge] if edge > max_chars // 2 else cut).rstrip(), True
+
+    def changes(self, doc_id: int = 0, law: str = "", from_date: str = "", to_date: str = "",
+                from_publication: Optional[int] = None, to_publication: Optional[int] = None,
+                article: str = "", max_articles: int = 20, max_chars: int = 4000,
+                max_amending_acts: int = 5) -> dict:
+        """
+        "This act was amended - what changed?" in ONE call.
+
+        Picks two consolidated versions (by publication index or by date; default = the latest
+        amendment: previous version -> current) and returns
+          * `amending_acts`: the acts adopted in between (number, dates, title, url),
+          * `mode: "article_diff"`: for every changed article its change type, a unified diff,
+            the NEW consolidated text (`text`) and `amended_by` (the amendment footnotes that are
+            new in it) - so nobody has to read the amending acts and apply them by hand;
+          * `mode: "amending_acts_only"`: when matsne does not serve the consolidated versions
+            (paid access to a subordinate act, no / insufficient subscription) the TEXT of the
+            amending acts themselves (they are free to read), newest `max_amending_acts`, each
+            capped at `max_chars` - plus `access_warning`;
+          * `mode: "text_diff"`: a document without 'მუხლი' articles - one unified diff of the body.
+
+        Args:
+            doc_id / law: the act (law = name or abbreviation, resolved like get_article)
+            from_date / to_date: DD/MM/YYYY or YYYY-MM-DD.  The state of the text ON from_date is
+                compared with the state ON to_date (default: now), so an amendment adopted on
+                from_date itself is part of the baseline.  A from_date before the first version
+                uses the original text.
+            from_publication / to_publication: version indexes from list_versions (override dates)
+            article: limit an article diff to one article
+            max_articles: cap on detailed article entries (key lists are always complete; 0 = all)
+            max_chars: cap per article text / per diff / per amending-act text (0 = no cap)
+            max_amending_acts: how many amending-act texts to fetch in amending_acts_only mode
+
+        Returns {"doc_id", "title", "status", "url", "authenticated", "from", "to", "mode",
+                 "summary", "amending_acts", "amending_acts_count", "caveat", ...} or {"error"}.
+        """
+        for name, val in (("max_articles", max_articles), ("max_chars", max_chars),
+                          ("max_amending_acts", max_amending_acts)):
+            if isinstance(val, bool) or not isinstance(val, int) or val < 0:
+                return {"error": f"{name} must be an integer >= 0"}
+        key = ""
+        if article and str(article).strip():
+            key = self._article_key(article)
+            if not key:
+                return {"error": f"Unrecognized article number '{article}'"}
+        extra = {}
+        if not doc_id:
+            resolved = self.resolve_law(law)
+            if "error" in resolved:
+                return resolved
+            doc_id = resolved["doc_id"]
+            extra["law_resolved_as"] = resolved.get("title") or str(doc_id)
+        cur_html = self.get_document_html(doc_id)
+        err = self._html_error(cur_html)
+        if err:
+            return {"doc_id": doc_id, "error": err}
+        meta = self.parse_document_meta(cur_html, doc_id)
+        versions = self._parse_versions(cur_html, doc_id)
+        amendments = self._parse_amendments(cur_html)
+        access = self._access_fields(cur_html)
+        base = {"doc_id": doc_id, "title": meta.title, "status": meta.status,
+                "url": f"{self.BASE}/ka/document/view/{doc_id}", **extra,
+                "authenticated": access["authenticated"]}
+        if len(versions) < 2:
+            return {**base, "mode": "no_versions", "amending_acts": [], "amending_acts_count": 0,
+                    "summary": "matsne lists no consolidated versions for this document: it has not been "
+                               "amended (or it is itself an amending / one-off act)."}
+        by_pub = {v["publication"]: v for v in versions}
+
+        def pick(pub, day, label):
+            """-> (version, note, error)"""
+            if pub is not None:
+                ipub = self._as_int(pub)
+                if ipub not in by_pub:
+                    return None, "", (f"{label}_publication {pub!r} is not a version of this document "
+                                      f"(0..{versions[-1]['publication']}, see list_versions)")
+                return by_pub[ipub], "", ""
+            target = self._parse_date(day)
+            if not target:
+                return None, "", f"Unrecognized {label}_date '{day}' - use DD/MM/YYYY or YYYY-MM-DD"
+            eligible = [v for v in versions if self._parse_date(v["date"]) and self._parse_date(v["date"]) <= target]
+            if not eligible:
+                return versions[0], (f"{label}_date {day} precedes the first version "
+                                     f"({versions[0]['date']}): the original text is used"), ""
+            return max(eligible, key=lambda v: v["publication"]), "", ""
+
+        notes = []
+        if to_publication is not None or to_date:
+            to_v, note, perr = pick(to_publication, to_date, "to")
+            if perr:
+                return {**base, "error": perr}
+            if note:
+                notes.append(note)
+        else:
+            to_v = versions[-1]
+        if from_publication is not None or from_date:
+            from_v, note, perr = pick(from_publication, from_date, "from")
+            if perr:
+                return {**base, "error": perr}
+            if note:
+                notes.append(note)
+        else:
+            idx = versions.index(to_v)
+            from_v = versions[idx - 1] if idx > 0 else to_v
+        if from_v["publication"] > to_v["publication"]:
+            return {**base, "error": (f"the 'from' version ({from_v['publication']}, {from_v['date']}) is newer "
+                                      f"than the 'to' version ({to_v['publication']}, {to_v['date']})")}
+        acts = sorted((a for a in amendments if isinstance(a.get("publication"), int)
+                       and from_v["publication"] < a["publication"] <= to_v["publication"]),
+                      key=lambda a: a["publication"])
+        result = {**base, "from": dict(from_v), "to": {**to_v, "is_current": to_v is versions[-1]},
+                  "mode": "", "summary": "", "amending_acts": acts, "amending_acts_count": len(acts),
+                  "caveat": self.CHANGES_CAVEAT}
+        if notes:
+            result["notes"] = notes
+        if from_v["publication"] == to_v["publication"]:
+            result.update(mode="no_change", summary=(
+                f"No amendment between these points: both resolve to version {to_v['publication']} "
+                f"({to_v['date']})."))
+            return result
+
+        def acts_only(access_fields: dict) -> dict:
+            shown = acts[-max_amending_acts:] if max_amending_acts else []
+            for act in shown:
+                html = self.get_document_html(act["amending_doc_id"])
+                aerr = self._html_error(html)
+                if aerr:
+                    act["text_error"] = aerr
+                    continue
+                act["text"], act["text_truncated"] = self._cap(self._maindoc_text(html), max_chars)
+            result.update({k: v for k, v in access_fields.items() if k != "authenticated"})
+            result.update(mode="amending_acts_only", consolidated_text_available=False,
+                          amending_act_texts_shown=len(shown),
+                          amending_act_texts_omitted=len(acts) - len(shown),
+                          summary=(f"{len(acts)} amending act(s) between version {from_v['publication']} "
+                                   f"({from_v['date']}) and version {to_v['publication']} ({to_v['date']}). "
+                                   f"matsne does not serve the consolidated text of this act to this session, "
+                                   f"so the changes are given as the amending acts' own text (newest "
+                                   f"{len(shown)} included); read an omitted one with matsne_get_document."))
+            return result
+
+        if access.get("paywalled"):
+            return acts_only(access)
+        pages = {}
+        for name, ver in (("from", from_v), ("to", to_v)):
+            if name == "to" and ver is versions[-1]:
+                html = cur_html
+            else:
+                html = self.get_document_html(doc_id, ver["publication"])
+                herr = self._html_error(html)
+                if herr:
+                    return {**result, "error": f"{name} version: {herr}"}
+                page_access = self._access_fields(html, ver["publication"])
+                if page_access.get("paywalled"):
+                    return acts_only(page_access)
+            pages[name] = html
+        old = self._group_articles(self._split_articles(pages["from"]))[1]
+        new = self._group_articles(self._split_articles(pages["to"]))[1]
+        if not old or not new:
+            diff = "\n".join(list(difflib.unified_diff(self._maindoc_text(pages["from"]).split("\n"),
+                                                       self._maindoc_text(pages["to"]).split("\n"),
+                                                       lineterm="", n=1))[2:])
+            result["diff"], result["diff_truncated"] = self._cap(diff, max_chars * 5)
+            result.update(mode="text_diff", summary=(
+                f"{len(acts)} amending act(s) between version {from_v['publication']} ({from_v['date']}) and "
+                f"version {to_v['publication']} ({to_v['date']}); the document has no 'მუხლი' article "
+                f"structure, so one diff of the whole body is given"
+                + ("" if diff else " - the two bodies are identical") + "."))
+            return result
+        keys = [key] if key else sorted(set(old) | set(new), key=lambda k: [int(x) for x in k.split("^")])
+        if key and key not in old and key not in new:
+            return {**result, "error": f"Article {key} not found in either version"}
+        added, removed, modified, details = [], [], [], []
+        query = f"?publication={to_v['publication']}"
+        for k in keys:
+            if k in old and k in new and old[k]["text"] == new[k]["text"]:
+                continue
+            kind = "added" if k not in old else "removed" if k not in new else "modified"
+            {"added": added, "removed": removed, "modified": modified}[kind].append(k)
+            if max_articles and len(details) >= max_articles:
+                continue
+            old_lines = old[k]["text"].split("\n") if k in old else []
+            new_lines = new[k]["text"].split("\n") if k in new else []
+            delta = list(difflib.unified_diff(old_lines, new_lines, lineterm="", n=1))[2:]
+            entry = {"article": k, "change": kind, "heading": (new.get(k) or old[k])["label"],
+                     "lines_added": sum(1 for l in delta if l.startswith("+")),
+                     "lines_removed": sum(1 for l in delta if l.startswith("-"))}
+            if kind == "modified":
+                entry["diff"], entry["diff_truncated"] = self._cap("\n".join(delta), max_chars)
+            if kind != "removed":
+                entry["text"], entry["text_truncated"] = self._cap(new[k]["text"], max_chars)
+                before = set(self._article_notes(old[k]["text"])) if k in old else set()
+                entry["amended_by"] = [n for n in self._article_notes(new[k]["text"]) if n not in before]
+                anchor = new[k].get("anchor")
+                entry["url"] = f"{self.BASE}/ka/document/view/{doc_id}{query}" + (f"#{anchor}" if anchor else "")
+            details.append(entry)
+        total = len(added) + len(removed) + len(modified)
+        result.update(mode="article_diff", consolidated_text_available=True,
+                      added=added, removed=removed, modified=modified,
+                      articles=details, articles_shown=len(details), articles_omitted=total - len(details),
+                      truncated=total > len(details),
+                      summary=(f"{len(modified)} article(s) modified, {len(added)} added, {len(removed)} removed "
+                               f"between version {from_v['publication']} ({from_v['date']}) and version "
+                               f"{to_v['publication']} ({to_v['date']}), by {len(acts)} amending act(s). "
+                               f"`text` of each article is its consolidated wording in the 'to' version."))
+        if total > len(details):
+            result["note"] = ("articles_omitted > 0: repeat with article='<key>' (or a larger max_articles) "
+                              "for the remaining keys listed in added / removed / modified")
         return result
 
     def check_status(self, doc_id: int) -> dict:
@@ -2476,6 +3025,7 @@ class MatsneAPI:
             "amendments_count": len(amendments),
             "back_references_count": None if refs_error else len({r.get("id") for r in refs if isinstance(r, dict)}),
             "back_references_basis": self.BACK_REFERENCES_BASIS,
+            **self._access_fields(html),
         })
         if refs_error:
             result["back_references_error"] = refs_error
@@ -2491,7 +3041,51 @@ class MatsneAPI:
 
 # ── CLI Test ───────────────────────────────────────────────────
 
+def _auth_check(doc_id: int = 4578118) -> int:
+    """`python matsne_api.py --auth-check [doc_id]` - live check of the signed-in access.
+
+    Reads MATSNE_USERNAME / MATSNE_PASSWORD from the environment, signs in ONCE and reads a
+    subordinate act whose consolidated versions are paid (default: Government Resolution №257 of
+    31/05/2019).  Prints states and counts only - never the username, the password or a cookie.
+    """
+    import sys
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+    api = MatsneAPI()
+    show = lambda d, keys: {k: d[k] for k in keys if k in d}
+    status = api.account_status(check=True)
+    print("1. account:", show(status, ("configured", "authenticated", "state", "error_code", "error")))
+    versions = api.list_versions(doc_id)
+    if "error" in versions:
+        print("2. document:", versions["error"])
+        return 1
+    print(f"2. document {doc_id}: {len(versions['versions'])} versions, "
+          f"{len(versions['amendments'])} amending acts,", show(versions, ("authenticated", "paywalled")))
+    doc = api.get_full_text(doc_id)
+    print("3. current text:", len(doc.get("text", "")), "chars,",
+          show(doc, ("authenticated", "paywalled", "text_version", "error")))
+    ch = api.changes(doc_id, max_articles=3, max_chars=300, max_amending_acts=1)
+    print("4. latest change:", show(ch, ("mode", "summary", "error")))
+    ok = api.authenticated and not versions.get("paywalled") and ch.get("mode") in ("article_diff", "text_diff")
+    if not status["configured"]:
+        print(f"RESULT: anonymous (set {MATSNE_USER_ENV} and {MATSNE_PASS_ENV} to test a paid account)")
+    elif ok:
+        print("RESULT: OK - signed in and matsne serves the consolidated versions")
+    elif api.authenticated:
+        print("RESULT: signed in, but matsne still serves only the original text of this act "
+              "(the account's subscription does not cover it)")
+    else:
+        print("RESULT: NOT signed in -", status.get("error_code", "unknown"))
+    return 0 if ok or not status["configured"] else 1
+
+
 if __name__ == "__main__":
+    import sys
+    if "--auth-check" in sys.argv:
+        _ids = [int(a) for a in sys.argv[1:] if a.isdigit()]
+        sys.exit(_auth_check(*_ids[:1]))
     api = MatsneAPI()
 
     print("=" * 60)
