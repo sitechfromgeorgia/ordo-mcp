@@ -1,0 +1,35 @@
+{
+ "result": {
+  "data": [
+   {
+    "id": 21465,
+    "firstName": "სახელი",
+    "lastName": "გვარი",
+    "count": 44
+   },
+   {
+    "id": 21346,
+    "firstName": "სახელი",
+    "lastName": "გვარი",
+    "count": 7
+   },
+   {
+    "id": 30001,
+    "firstName": "სხვა",
+    "lastName": "ავტორი",
+    "count": 7
+   },
+   {
+    "id": 30002,
+    "firstName": "ერთი",
+    "lastName": "იდეა",
+    "count": 1
+   }
+  ],
+  "page": {
+   "total": 4,
+   "number": 0,
+   "size": 2147483647
+  }
+ }
+}

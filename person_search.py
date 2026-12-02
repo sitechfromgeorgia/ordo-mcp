@@ -70,6 +70,13 @@ PERSON_SOURCES = {
                  "label": "Notary directory (api.my.gov.ge)"},
     "auditors": {"modes": ["name"], "host": "saras.gov.ge", "opt_in": False,
                  "label": "Statutory auditors register (saras.gov.ge)"},
+    "certified_accountants": {"modes": ["name"], "host": "saras.gov.ge", "opt_in": False,
+                              "label": "Certified accountants register (saras.gov.ge)"},
+    "aml_accountants": {"modes": ["name"], "host": "saras.gov.ge", "opt_in": False,
+                        "label": "AML/CFT register of professional-service accountants (saras.gov.ge)"},
+    "saras_notices": {"modes": ["name"], "host": "saras.gov.ge", "opt_in": False,
+                      "label": "SARAS sanctions / acts served by publication on auditors (saras.gov.ge; "
+                               "current notices only)"},
     "mediators": {"modes": ["name"], "host": "mediators.ge", "opt_in": False,
                   "label": "Mediators Association list (mediators.ge)"},
     "asset_declarations": {"modes": ["name"], "host": "declaration.acb.gov.ge", "opt_in": True,
@@ -87,6 +94,8 @@ _WRAPPER_ARG = {
     "court_notices": "court_notices", "insolvency": "insolvency", "court_hearings": "hearings",
     "lawyers": "lawyers", "notaries": "notaries", "auditors": "auditors", "mediators": "mediators",
     "asset_declarations": "declarations", "sakpatenti": "sakpatenti",
+    "certified_accountants": "saras_registers", "aml_accountants": "saras_registers",
+    "saras_notices": "saras_registers",
 }
 
 # Personal-number field of a hit, per source (only fields that identify the PERSON searched for,
@@ -213,6 +222,26 @@ def _call_auditors(w, q):
                      "name also matches; " + str(res.get("note") or "")).strip()}
 
 
+def _call_certified_accountants(w, q):
+    return w.certified_accountants(first_name=q["first"], last_name=q["last"])
+
+
+def _call_aml_accountants(w, q):
+    return w.aml_accountants(last_name=q["last"], first_name=q["first"])
+
+
+def _call_saras_notices(w, q):
+    res = w.public_notices(name=q["last"])          # rows are "გვარი სახელი" or a firm name
+    if not isinstance(res, dict) or "error" in res or not isinstance(res.get("items"), list):
+        return res
+    first = q["first"].lower()
+    keep = [i for i in res["items"] if isinstance(i, dict) and i.get("subject") == "auditor"
+            and first in str(i.get("name", "")).lower()]
+    return {**res, "items": keep, "total": len(keep),
+            "note": "searched by last name, kept when the first name also matches; "
+                    + str(res.get("not_an_archive") or "")}
+
+
 def _call_mediators(w, q):
     return w.search(name=q["full"])
 
@@ -233,7 +262,8 @@ _CALLS = {
     "political_donations": _call_donations, "court_notices": _call_party, "insolvency": _call_party,
     "court_hearings": _call_party, "lawyers": _call_lawyers, "notaries": _call_notaries,
     "auditors": _call_auditors, "mediators": _call_mediators, "asset_declarations": _call_declarations,
-    "sakpatenti": _call_sakpatenti,
+    "sakpatenti": _call_sakpatenti, "certified_accountants": _call_certified_accountants,
+    "aml_accountants": _call_aml_accountants, "saras_notices": _call_saras_notices,
 }
 
 
@@ -279,13 +309,14 @@ class PersonSearch:
     def __init__(self, *, company_registry=None, property_registry=None, lien_registry=None,
                  pledge_registry=None, companyinfo=None, geostat=None, political_finance=None,
                  court_notices=None, insolvency=None, hearings=None, lawyers=None, notaries=None,
-                 auditors=None, mediators=None, declarations=None, sakpatenti=None):
+                 auditors=None, mediators=None, declarations=None, sakpatenti=None, saras_registers=None):
         self._w = {"company_registry": company_registry, "property_registry": property_registry,
                    "lien_registry": lien_registry, "pledge_registry": pledge_registry,
                    "companyinfo": companyinfo, "geostat": geostat, "political_finance": political_finance,
                    "court_notices": court_notices, "insolvency": insolvency, "hearings": hearings,
                    "lawyers": lawyers, "notaries": notaries, "auditors": auditors, "mediators": mediators,
-                   "declarations": declarations, "sakpatenti": sakpatenti}
+                   "declarations": declarations, "sakpatenti": sakpatenti,
+                   "saras_registers": saras_registers}
 
     @staticmethod
     def _today() -> date:

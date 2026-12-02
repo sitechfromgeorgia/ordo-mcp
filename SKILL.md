@@ -9,12 +9,12 @@ description: >
   endpoints, rate limits, formats and what is deliberately not wrapped.
 ---
 
-# Ordo — Georgian legal ecosystem API Reference
+# Ordo — Georgian public-data API Reference (legal, registries, procurement, municipal)
 
 ## Overview
 
 Every module is a stdlib-only wrapper (except `pdf_text.py`, which needs `pypdfium2`) over sites that have no
-official API. `mcp_server.py` exposes them as **147 tools, 3 prompts and 6 resources**. Run it with
+official API. `mcp_server.py` exposes them as **226 tools, 3 prompts and 6 resources**. Run it with
 `uv run mcp_server.py`. Everything below was reverse-engineered; endpoints can change, so every wrapper
 returns `{"error": ...}` (never a silent empty result) when a page does not parse. **An `error` is never "no
 results".** Offline tests: `uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests`.
@@ -729,11 +729,118 @@ enforcement_professionals, auditor_search, audit_firm, arbitrator_search), `rs_s
 
 ---
 
+# SARAS (`registries_api.AuditorRegistryAPI` + `saras_api.py`)
+
+saras.gov.ge — ASP.NET MVC, server-side GET filters, 10 rows/page, unknown detail id → HTTP 500 (mapped to "not found"). Pacing 1 s. robots.txt allows `*` but names AI agents as disallowed: on-demand single
+lookups only, no bulk helpers. Downloads send the file name as Content-Type (check `%PDF`); sanction / notice PDFs are scans (no text).
+
+| What | Endpoint | Notes |
+|---|---|---|
+| Auditors | `GET /ka/Auditors?LastName&WorkingPlace&CityId&Statutory&NonStatutory&IsIndividual&WorkingProcess&HasQualityControl&page` | checkboxes: send `X=true` only; total + pager |
+| Audit firms | `GET /ka/Companies?IdCode&Name&CityId&Statutory&NonStatutory&HasQaulityControl&WorkingProcess&IsAuthority&page` | `HasQaulityControl` is the site's spelling; `IsAuthority` = PIE audit authority |
+| Auditor tabs | `/ka/Auditors/{PersonalInfo,WorkPlace,Connection,Registration,ProfOrganisation,Quality,Sanctions}/{id}` | addresses reduced to the city |
+| Firm tabs | `/ka/Companies/{Info,EmployedAuditors,Owners,Insurance,Incomes,Employee,Quality,Sanctions}/{id}` | quality modals `/ka/Companies/DealPartners?companyQualityId=N`, `DealPartnersAuthority?companyQualityId=N` (cap 5) |
+| Cities | the `CityId` select of the search form | 60 cities, cached 1 h |
+| Public notices | `GET /ka/Message?SearchName&SearchIDCode&SelectedMessageType=1..4&page`; `/ka/Message/Details/{id}`; `/ka/Message/Download/{fileId}` | 1 fine, 2 warning, 3 letter, 4 order; `SearchIDCode` = substring of the SARAS reg no; ~20 live rows, NOT an archive; served = published + 10 days (Law on Accounting, Reporting and Auditing art. 22¹(4)) |
+| Certified accountants | `GET /ka/CertifiedAccountant?Firstname&Lastname&WorkplaceName&CertificateNumber&page`; `/ka/CertifiedAccountant/DetailsFully/{id}` | no total (last page from the pager) |
+| AML accountants / firms | `GET /ka/Aml?Lastname&Firstname&RegNumber&page`; `GET /ka/AmlFirms?RegNumber&IdentificationNumber&Name&page`; `/ka/AmlFirms/DetailsInfo/{id}` | "ყველა ჩანაწერი : N" = total; `/ka/Aml/DetailsInfo` (private e-mail) is never fetched; firm detail → `id_number_as_published` (`MASK_PERSONAL_NUMBERS` switch) |
+| FAQ | `GET /ka/Faq` | one big page repeating 4 tabs 4 times → 63 Q&A after dedupe; local search; cached 1 h |
+| News | `GET /ka/News/AllNews?str=&page=`; `/ka/News/Detail/{id}` | 6/page, no total; unknown id = HTTP 200 with no title |
+| Documents | `/ka/Home/*`, `/ka/FinAudit` (`/ka/FinAudit/Pdf/{id}`), `/ka/Ifrs` (`/ka/Ifrs/Pdf/{id}`), `/ka/CertificateProgram`, `/ka/ExaminationProcess`, `/ka/ContinuingEducation?year=`, `/ka/Vacancy`, `/ka/PublicInfo` → `/ka/PublicInfo/FilesList/{n}` → `/ka/PublicInfo/ShowFiles/{id}` | 25 sections (`sections()`); ISA / IFRS translations are copyrighted — links only |
+
+To check sanctions call `registry_audit_firm` / `registry_auditor_get` (sanctions) AND `saras_public_notices`; `served_on` drives the appeal deadline, the act itself prevails.
+
+MCP tools: `registry_auditor_search` (filters), `registry_audit_firm` (`sections`), `registry_auditor_get`, `saras_cities`, `saras_public_notices`, `saras_public_notice_get`, `registry_certified_accountants`,
+`registry_certified_accountant_get`, `registry_aml_accountants`, `registry_aml_firm_get`, `saras_faq_search`, `saras_documents`, `saras_news`, `saras_news_get`.
+
+---
+
+# reportal.ge (`reportal_api.py`)
+
+`ReportalAPI` — anonymous content of SARAS's reporting portal; paced 1 s; no robots.txt. The report FILES (financial / management statements, audit reports) need a login or an SMS code and are NOT wrapped.
+
+| What | Endpoint | Notes |
+|---|---|---|
+| SARAS orders | `GET /ka/PublicInfo/PublicOrders?searchName=&searchCode=&reportYear=&actionTypeId=&pageNumber=&pageSize=` | `actionTypeId` 100 deficiency, 200 warning, 300 fine, 400 double fine, 600 five-fold fine (hidden); `pageSize` 10/20/50/100; total in "მოიძებნა : N"; served = published + 10 days |
+| Order PDF | `GET /ka/PublicInfo/DownloadPdf?orderId=N` | text PDF → number, date, fine GEL, legal basis, deadlines, appeal clause; unknown id = 404 |
+| Entity register | `POST /ka/Reports/List` JSON `{orgName, year, catgoryId[], naceCodes[], legalFormId[], emitent, page}` | 20 rows/page, no total; no match / past the end = 14 bytes of CRLF; category 10–40 = I–IV, 50 = PIE, 60–90 = groups; a filter is required; no region / city / auditor filter |
+| Autocomplete | `POST /ka/Reports/Search {"q"}` | JSON, <= 10 rows, >= 3 chars |
+| Entity | `GET /ka/Reports/OrgReports?q=ID`; `GET /ka/Reports/OrgReportsByYear?q=ID&year=Y` | filing years; audit tab (partner, firm, PIE authority) and group structure (deduped; decimal comma) |
+| Profile | `GET /ka/Reports/GetProfileData?q=ID` | slow (20 s timeout → `error_code: timeout`); directors dropped |
+| PIE list | `POST /ka/Pie/List {Page, Sid, Name, PieTypeId[]}` | 10/page, ~147 entities, types 1–9 |
+| Statistics | `GET /ka/Stats/List?year=Y` | filers and published / in-publication reports per category |
+| News / pages / search | `GET /ka/News/List?page=N` (9/page); `/ka/News/<slug>`, `/ka/page/<slug>`; `GET /ka/Base/Search?q=&page=` | site search covers news and pages, not companies |
+| Size category | live matsne 3311504 art. 2(1)(ტ)–(ქ), art. 3(11)–(12) | no thresholds stored; `status` computed / needs_input / not_computed; quotes the norms |
+
+MCP tools: `reportal_sanction_orders`, `reportal_sanction_order`, `reportal_entity_search`, `reportal_entity_suggest`, `reportal_entity`, `reportal_entity_profile`, `reportal_pie_list`, `reportal_pie_types`,
+`reportal_disclosure_stats`, `reportal_filters`, `reportal_size_category`, `reportal_news`, `reportal_page`, `reportal_site_search`, `reportal_documents`.
+
+---
+
+# MSDA municipal platforms (`municipal_api.py`)
+
+Backend `https://api.municipal.gov.ge` (send the calling site's Origin / Referer); paced 1 s; `page.number` in answers is junk (recomputed); API errors are `{"errors":[{"keyword"}]}` also inside HTTP 200.
+Municipality ids (clientId: Tbilisi 41, Kutaisi 110, Rustavi 2748; 64 in all) come from `https://calendar.ms.gov.ge/assets/files/municipalities.json` and are the city filter of calendar / build / idea.
+
+| Platform | Endpoint | Notes |
+|---|---|---|
+| decisions.tbilisi.gov.ge | `POST /ad/public/all` body `{"data":{"typeList":[CONSTRUCTION|OTHER|ADMINISTRATIVE]},"paging":{"page":N,"size":M},"sort":[{"property":"createDate"|"orderDate","direction"}]}`; `GET /ad/public/search?code=&caseNo=` | size uncapped by the server (wrapper 50); unknown `data` keys ignored; ~2,760 rows, not an archive; deemed service 7 days (construction, Spatial Planning Code art. 128(1¹),(1⁴)) / 30 days (Code of Administrative Offences art. 268²(3)) as the site states; the document gate is not wrapped |
+| msda.ge | `POST /msda/web/item/find?page=&size=` `{"data":{"type":T}}`; `GET /msda/web/item/{id}`; `POST /msda/web/item/search {"data":{"term"}}`; files `/storage/download/promise/main/{fileId}` | types LEGALACT, PUBLICINFO, REPORT, NEWS, PRODUCT, SERVICE, VACANCY, PROJECT; search returns all matches (paged locally); service centres read live from a JS chunk |
+| calendar.ms.gov.ge | `POST /guest/calendar/events/find?page&size` `{"data":{"flowStatus":"PUBLISHED","municipalities":[ids],"eventDateRange":{start,end}}}`; `GET /guest/calendar/event/{id}` | `municipalities` required; never POST the event path (view counter); unknown id = HTTP 500; samples: all 414, Kutaisi 17, Rustavi 73 |
+| build.municipal.gov.ge | `POST /build/guest/projects/?size&page&clientId` `{"data":{clientId, status, categoryId, regionIds, address, startDate, endDate, startPrice, endPrice}}`; `GET /build/guest/project/{id}?clientId`; `/project/categories/statistic`, `/regions`, `/customers` | status required; dates filter the END date; prices only for finished; Tbilisi: finished 2,956, in progress 212, planned 3 |
+| idea.municipal.gov.ge | `POST /ideas?clientId` `{"data":{statusIds, categoryId, keyword, id, startDate, endDate}, "paging", "sort"}` | epoch-ms dates, end exclusive; negative status id = overdue; Tbilisi: 1,070 public petitions; `data.employeeId` = author filter |
+| idea.municipal.gov.ge | `POST /idea/employees/count?clientId` `{"data":{statusIds, categoryId}}` | the public "ავტორები" list: `[{id, firstName, lastName, count}]`, all authors in one answer (Tbilisi 701) |
+
+Personal data: calendar and petition rows carry publishers' / authors' personal numbers, birth dates, phones and e-mails upstream — the parsers whitelist fields and return none of it; contractor contacts are dropped. A petition author's name and author id ARE returned (`author`), because the site publishes them (petition page, author page, authors list); `include_personal=True` adds the author's personal number, birth date, phone and e-mail (API-only, not displayed by the site; never the address).
+Not wrappable: parking / taxi / consultant / chargers / letters portals and ms.gov.ge (login, CAPTCHA or personal identifiers); maps.municipal.gov.ge (GIS viewer).
+
+MCP tools: `tbilisi_complaint_decisions`, `tbilisi_complaint_decision_lookup`, `msda_content`, `msda_search`, `msda_item`, `msda_service_centres`, `ms_calendar_municipalities`, `ms_calendar_categories`,
+`ms_calendar_events`, `ms_calendar_search`, `ms_calendar_event`, `ms_infrastructure_projects`, `ms_infrastructure_project`, `ms_infrastructure_filters`, `ms_idea_search`, `ms_idea_authors`, `ms_idea_categories`.
+
+---
+
+# Public procurement (`procurement_api.py`)
+
+**tenders.procurement.gov.ge has `robots.txt: Disallow: /`** — owner-approved (2026-12-03) for single on-demand lookups only: one call = one page, pacing >= 1.5 s (class-level), 1 h cache, no bulk / "all pages" /
+export helpers, a CAPTCHA / login / block is a structured error and is never worked around.
+
+E-procurement (`EProcurementAPI`, base `https://tenders.procurement.gov.ge/public/`): session `GET /public/?lang=ge` (`SPALITE` cookie), AJAX header `X-Requested-With: XMLHttpRequest`, HTML fragments. A search is a
+filter POST followed by `GET ...?action=<list>&page=N`; the pager "N ჩანაწერი (გვერდი: p/P)" gives the exact total. Dates `dd.mm.yyyy` (ISO is silently ignored). No region / city filter exists.
+
+| Module | Endpoint | Page | Notes |
+|---|---|---|---|
+| Tenders | POST `library/controller.php` `action=search_app` (`app_reg_id`, `app_shems_id`, `app_monac_id`, `app_particip_status_id`, `app_status`, `app_agr_status`, `app_type`, `app_basecode`, `app_codes`, `app_donor_id`, `app_date_type`, `app_date_from`, `app_date_tlll`, `app_amount_from/to`, `app_pricelist`) | 4 | end date exclusive (`app_date_tlll` — the site's typo); `app_reg_id` matches digits only |
+| Tender tabs | `action=app_main | app_docs | app_bids | agency_docs | agr_docs&app_id=`, `view_bid`, `app_tdocs`, `show_qa` | – | card, documentation + Q&A, bids + history, commission results, contract + payments; deep link `/public/?go=<app_id>&lang=ge` |
+| CMR (simplified purchases) | POST `library/ssp/ssp_controller.php` `action=ssp_list&search=yez`; `?action=view&ssp_id=` | 5 | filters the CONTRACT date, end inclusive; individual suppliers' personal numbers appear |
+| CON (consolidated-tender contracts) | POST `library/con/con_controller.php` `action=search_con&search=yez&con_type=1`; `?action=application&con_agr_id=` | 4 | sums of contract amounts and payments |
+| SMP (consent requests) | POST `library/smp/smp_controller.php` `action=smp_list&search=yez`; `?action=view&smp_id=` | 5 | status 50 consent, 100 refusal; basis 100 exclusive, 200 emergency, 500 events |
+| ePLAN (annual plans) | POST `library/splan/splan_controller.php` `action=splan_list&search=yez&searchmode=1`; `action=get_plan_details&plan_id=` | 10 | the date filter is broken on the site — use `year` |
+| MRS (market research) | POST `library/qep/qep_controller.php` `action=search_qep&search=yez`; `?action=application&app_id=` | 5 | procedure 1 / 2 / 3 |
+| Organisations | `library/list_org.php?q=&orgtype=1|3&limit=50` → `id|name|code|`; `action=profile&org_id=` | – | name or code, >= 3 chars; contacts dropped |
+| CPV | `library/cpv/cpv_search.php?q=&limit=` → `code|name|id|parent|root|level|leaf|` | – | words only; 273 division ids in `classifiers()` |
+| Files | `library/files.php?mode=app|que|tdoc|ssp|smp|contract&file=N&code=N`, `library/contract.php?go=`, `library/getnbsfile.php?file_path=` | – | anonymous PDFs, readable with `pdf_get_text` |
+
+Other hosts: procurement.gov.ge `GET /ka/News/List?page=&category=&q=` (1 news, 2 market-research notices, 4 / 3 / 5 black / white / warned lists; `q` >= 3 chars searches titles and bodies), entries `/ka/n/...`,
+document pages `/ka/page/<slug>` (32 sections; files `/Files/ShowFiles?id=<GUID>`); drc.gov.ge `/e-library/<slug>` (5 categories), `/posts`, `/post/<slug>`; cpp.procurement.gov.ge JSON
+`/reference-tables/search?q=&per_page=&page=` and `/tables/<uuid>?page=&q=` (export not wrapped). Dead / login (2026-12-03): opendata.spa.ge, charts.procurement.gov.ge, emarket.spa.ge (timeouts), stats.spa.ge
+(503), ctd.cpb.gov.ge (login), `/ka/rss` (404).
+
+Personal data: officials' names, organisation phones / e-mails / contact persons are dropped; CMR individual suppliers come with `supplier_personal_number` + `match` + the registry warning.
+
+MCP tools: `procurement_news`, `procurement_market_research_notices`, `procurement_entry`, `procurement_guidance_sections`, `procurement_guidance`, `drc_library`, `drc_news`, `drc_news_get`,
+`construction_prices_catalogue`, `construction_prices_search`, `construction_prices_table`, `procurement_tender_search`, `procurement_tender_get`, `procurement_tender_bids`, `procurement_bid_history`,
+`procurement_tender_bidder_documents`, `procurement_tender_documents`, `procurement_tender_qa`, `procurement_tender_results`, `procurement_tender_contract`, `procurement_cmr_search`, `procurement_cmr_get`,
+`procurement_con_search`, `procurement_con_get`, `procurement_smp_search`, `procurement_smp_get`, `procurement_plan_search`, `procurement_plan_get`, `procurement_market_research_search`,
+`procurement_market_research_get`, `procurement_org_find`, `procurement_org_profile`, `procurement_cpv_search`, `procurement_classifiers`, `procurement_latest_events`; `registry_procurement_search` now uses the
+server-side `q=` first (`search_mode`).
+
+---
+
 # Person search (`person_search.py`, tool `person_find`)
 
 `PersonSearch(...).find(first_name, last_name, number, sources, timeout)`: **name mode** = first AND last name (letters only; no wildcards/digits/single words); **number mode** = 11-digit personal number or 9-digit ID code;
 exactly one mode per call. Default sources = every non-opt-in source valid for the mode (`PERSON_SOURCES`: company_participations, company_applicants, liens, lien_applications, movable_pledges (number only),
-property_applications (name, last 3 days), companyinfo_people, geostat_directors, geostat_partners, political_donations, court_notices, insolvency, court_hearings, lawyers, notaries, auditors, mediators);
+property_applications (name, last 3 days), companyinfo_people, geostat_directors, geostat_partners, political_donations, court_notices, insolvency, court_hearings, lawyers, notaries, auditors, certified_accountants, aml_accountants, saras_notices, mediators — 22 sources with the two opt-in ones);
 **opt-in** (only when listed in `sources`): `asset_declarations` (paced 5 s) and `sakpatenti` (robots-restricted). One request at a time per host (sources grouped by host, groups in parallel), 45 s per source;
 a failed/late source is in `missing_sources` with `partial: true`. Hits are tagged `match` = `id_confirmed` (queried by number) | `name_only`; name_only hits are never merged; personal numbers in name hits become
 `candidate_identities` (+ `namesakes`) — re-run in number mode with the chosen number. The queried number is echoed masked. `results[source]` = `{host, label, url, total, items, match}`; `skipped_sources` for invalid
@@ -756,7 +863,7 @@ MCP tools: `pdf_get_text`, `pdf_search`.
 
 # MCP server (`mcp_server.py`)
 
-**147 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 23 registry, 4 companyinfo,
+**226 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 28 registry, 7 saras, 15 reportal, 29 procurement + 3 drc + 3 construction_prices, 2 tbilisi_complaint, 4 msda, 5 ms_calendar, 3 ms_infrastructure, 2 ms_idea, 4 companyinfo,
 5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find),
 **3 prompts** (`legal_memo`, `case_analysis`, `law_change_review`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
 `supreme://case/{case_id}/{palata}`, `constitutional://act/{legal_id}`, `echr://case/{itemid}`). Server instructions and `_RULES` tell agents: sources with URLs; apply the law as of the facts; check status; weigh by

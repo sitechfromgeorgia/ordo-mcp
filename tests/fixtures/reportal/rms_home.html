@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ანგარიშგების მართვის სისტემა</title>
+    <link href="/Content/jquery.FloatLabel.css" rel="stylesheet" />
+    <link href="/Content/bootstrap-select.min.css" rel="stylesheet" />
+
+    <link href="/Content/css?v=c13lP6w-q3oq87o1srH33YopVEyO2Rg4qHeBtR5D0Ps1" rel="stylesheet"/>
+
+
+    <link href="/Content/datepicker.css" rel="stylesheet" />
+    <link rel="stylesheet" href="/Content/kendo/2021.2.616/kendo.common.min.css" />
+    <link rel="stylesheet" href="/Content/kendo/2021.2.616/kendo.blueopal.min.css" />
+    <link rel="stylesheet" href="/Content/kendo/2021.2.616/kendo.dataviz.min.css" />
+    <link rel="stylesheet" href="/Content/kendo/2021.2.616/kendo.dataviz.blueopal.min.css" />
+    <link href="/Content/alertify.core.css" rel="stylesheet" />
+
+    <link href="/Content/alertify.default.css" rel="stylesheet" />
+    <link rel="stylesheet" type="text/css" href="/Content/jquery.powertip.css" />
+    <link href="/Content/dropzone.min.css" rel="stylesheet" />
+
+
+    <script src="/Scripts/kendo/2021.2.616/jquery.min.js"></script>
+    <script src="/Scripts/bootstrap.min.js"></script>
+    <script src="/Scripts/kendo/2021.2.616/kendo.all.min.js"></script>
+    <script src="/Scripts/kendo/2021.2.616/kendo.aspnetmvc.min.js"></script>
+    <script src="/Scripts/alertify.min.js"></script>
+    <script src="/Scripts/jquery.validate.js"></script>
+    <script src="/Scripts/jquery.validate.unobtrusive.js"></script>
+    <script src="/Scripts/jquery.unobtrusive-ajax.min.js"></script>
+    <script src="/Scripts/jquery.FloatLabel.js"></script>
+    <script src="/Scripts/bootstrap-select.js"></script>
+    <script type="text/javascript" src="/Scripts/jquery.powertip.min.js"></script>
+    <script src="/Scripts/dropzone.min.js"></script>
+
+</head>
+<body id="main-layout">
+    
+
+
+    
+        
+    
+<div class="container body-content">
+    <div id="new-login-link--mb">
+        <a class="" href="/Account/AuditorLogin?Length=7">აუდიტორი</a>
+    </div>
+    <section id="loginForm">
+<form action="/" class="form-horizontal" method="post" role="form"><input name="__RequestVerificationToken" type="hidden" value="jjNZ0nQwsIYTSVNqI8WTqxbtC63frOHXQ5TeSQC7wxJcxWmMPlkVHPH03I3GcRZcoxyj_LoCSutAAFewMbAOErCjPgXAWzVRBrP__hb9qV01" />            <div class="row">
+                <div id="new-login-link">
+                    <a class="" href="/Account/AuditorLogin?Length=7">აუდიტორი</a>
+                </div>
+                <div class="col-xs-12 col-md-6" id="login-left">
+                    <h2>ანგარიშგების პორტალი</h2>
+                    <h3>სუბიექტის გვერდი</h3>
+
+                    <div class="form-group">
+                        <div class="js-float-label-wrapper">
+                            <label for="Email">მომხმარებელი (პირადი ნომერი)</label>
+
+                            <input class="form-control" data-val="true" data-val-required="The Email field is required." id="Email" name="Email" type="text" value="" />
+                            <span class="field-validation-valid text-danger" data-valmsg-for="Email" data-valmsg-replace="true"></span>
+                        </div>
+                    </div>
+                    <div class="form-group password-field">
+                        <div class="js-float-label-wrapper">
+                            <label for="Password">პაროლი</label>
+
+                            <input class="form-control" data-val="true" data-val-required="The Password field is required." id="Password" name="Password" type="password" />
+                            <span class="field-validation-valid text-danger" data-valmsg-for="Password" data-valmsg-replace="true"></span>
+
+                        </div>
+                        <a id="password-recovery" href='/Account/ForgotPassword'>დაგავიწყდა პაროლი?</a>
+                    </div>
+                    
+
+                    <div class="form-group">
+                        <div class="log-in-btn">
+                            <input type="submit" value="შესვლა" class="btn btn-first-page" />
+                            
+                            <div class="text-danger"></div>
+                        </div>
+                    </div>
+                    <div class="validation-summary-errors text-danger">
+                    </div>
+                    
+                    <div class="files-link-table">
+                        <p class="text-yellow text-size-11" style="display: flex;">
+                            <span><a style="margin-left: -1px;" href="https://saras.gov.ge/ms/">სამსახურთან მეილის გაგზავნა</a><br />
+                            სამუშაო საათები: 9:00-18:00 ორშაბათიდან პარასკევის ჩათვლით</span> 
+                            
+                        </p>
+                        <div class="files-link-title" style="width:400px;">
+                            
+                            <a target="_blank" href="/Content/Files/%e1%83%92%e1%83%90%e1%83%9c%e1%83%90%e1%83%ae%e1%83%9a%e1%83%94%e1%83%91%e1%83%a3%e1%83%9a%e1%83%98 N6 - matsne-4566308-12.pdf">ანგარიშგების წარდგენის წესი</a>
+                        </div>
+                        <div class="files-link-files">
+                            <a href="https://www.saras.gov.ge/Content/files/დანართი 1 - ციფრული ფორმები.xlsx">დანართი 1</a>
+
+                            <a href="https://www.saras.gov.ge/Content/files/დანართი 2 - ციფრული ფორმები.xlsx">დანართი 2</a>
+
+                            <a href="https://saras.gov.ge/ka/PublicInfo/ShowFiles/20" target="_blank">დანართი 3</a>
+                        </div>
+                    </div>
+
+
+                </div>
+                <div class="col-xs-12  col-md-6" id="login-right">
+                    <div id="logo">
+                        <img src="/Content/images/logo-lg.png" />
+                    </div>
+                    <h4>
+                        რეგისტრაცია ახალი <br />მომხმარებლებისათვის
+                    </h4>
+                    <p>
+                        სუბიექტის რეგისტრაციისათვის აუცილებელია სუბიექტის იდენტიფიცირება შემოსავლების სამსახურის ელექტრონული სერვისების მომხმარებლისა და პაროლის საშუალებით.
+                    </p>
+
+                    <rs-login callback="onCallBack" publickey="3d54c70f-022c-47cc-b8e7-f90c0e38feb6"></rs-login>
+                    <div id="postscript" class="d-block d-sm-block d-md-none"><p>ავთენტიფიკაცია მხოლოდ რეგისტრირებული იურიდიული პირებისათვის</p></div>
+                </div>
+
+            </div>
+</form>
+    </section>
+
+
+    <script src="https://eservices.rs.ge/js/OAuth.js"></script>
+
+</div>
+<div id="postscript" class="d-none d-sm-none d-md-block"><p>ავთენტიფიკაცია მხოლოდ რეგისტრირებული იურიდიული პირებისათვის</p></div>
+
+
+
+
+    <script src="/Scripts/bootstrap-datepicker.js"></script>
+
+    <script>
+        $('.datePick input').datepicker({
+            autoclose: true,
+            format: 'dd/mm/yyyy'
+        });
+
+        $('.js-float-label-wrapper').FloatLabel();
+
+
+    </script>
+
+
+
+    
+
+        <script language="javascript">
+
+    function onCallBack(data) {
+
+        if (data.Authenticated) {
+
+            var baseurl = '/Account/AddToken';
+
+            var url = baseurl + '?token=' + data.AuthKey;
+
+            location.href=url;
+        }
+        else {
+            alert("თქვენ ვერ გაიარეთ ავტორიზაცია RS-ზე მიზეზი: " + data.Response);
+        }
+    }
+        </script>
+        
+
+        <script src="/bundles/jqueryval?v=hEGG8cMxk9p0ncdRUOJ-CnKN7NezhnPnWIvn6REucZo1"></script>
+
+    
+
+</body>
+</html>

@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="ka" class="light-style layout-menu-fixed"
+    data-theme="theme-default" data-assets-path="https://cpp.procurement.gov.ge/dashboard-assets">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CPP - სამშენებლო ფასების პორტალი</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link
+        href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700&display=swap"
+        rel="stylesheet">
+
+    <link rel="stylesheet" href="https://cpp.procurement.gov.ge/dashboard-assets/vendor/fonts/tabler-icons.css">
+    <link rel="stylesheet" href="https://cpp.procurement.gov.ge/dashboard-assets/vendor/css/rtl/core.css">
+    <link rel="stylesheet" href="https://cpp.procurement.gov.ge/dashboard-assets/vendor/css/rtl/theme-default.css">
+    <link rel="stylesheet" href="https://cpp.procurement.gov.ge/dashboard-assets/css/demo.css">
+    <link rel="stylesheet" href="https://cpp.procurement.gov.ge/landing-assets/css/landing.css?v=1.0.5">
+
+    <link rel="apple-touch-icon" sizes="180x180" href="https://cpp.procurement.gov.ge/favicon/apple-touch-icon.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="https://cpp.procurement.gov.ge/favicon/favicon-32x32.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="https://cpp.procurement.gov.ge/favicon/favicon-16x16.png">
+    <link rel="manifest" href="https://cpp.procurement.gov.ge/favicon/site.webmanifest">
+    <link rel="mask-icon" href="https://cpp.procurement.gov.ge/favicon/safari-pinned-tab.svg" color="#0f235f">
+    <link rel="shortcut icon" href="https://cpp.procurement.gov.ge/favicon/favicon.ico">
+    <meta name="msapplication-TileColor" content="#0f235f">
+    <meta name="theme-color" content="#0f235f">
+
+
+
+    </head>
+
+<body class="bg-body ">
+            <header class="landing-header">
+    <div class="container-xxl landing-header__bar">
+        <a href="https://cpp.procurement.gov.ge" class="landing-header__brand">
+            <img src="https://cpp.procurement.gov.ge/logo-small.png" alt="CPP - სამშენებლო ფასების პორტალი">
+            <h1>
+                
+                CPP - სამშენებლო ფასების პორტალი</h1>
+        </a>
+
+        <nav class="landing-header__nav" aria-label="Primary navigation">
+            <a href="/landing-assets/files/საქართველოს-მთავრობის-განკარგულება-N2006.pdf" class="landing-header__nav-link"
+                target="_blank">
+                სამართლებრივი აქტები
+            </a>
+        </nav>
+
+        <a href="https://cpp.procurement.gov.ge/dashboard" class="btn btn-primary landing-header__cta">
+            <i class="ti ti-user me-1"></i>
+            ავტორიზაცია
+        </a>
+    </div>
+</header>
+    
+    <main class="landing-main">
+            
+    <div class="min-vh-100 d-flex align-items-stretch">
+        <div class="container-xxl py-5 flex-grow-1">
+            <div class="row justify-content-center">
+                <div class="col-12 col-xl-10">
+                    <div class="card landing-card shadow-sm mb-4">
+                        <div class="card-body">
+                            <form class="search-form" id="reference-search-form"
+                                data-search-endpoint="https://cpp.procurement.gov.ge/reference-tables/search" data-per-page="20">
+                                <div class="search-input">
+                                    <i class="ti ti-search search-icon"></i>
+                                    <input type="text" id="reference-search-input" class="form-control"
+                                        placeholder="საძიებო სიტყვა" aria-label="Reference search" autocomplete="off">
+                                </div>
+                                <button type="submit" class="btn btn-primary btn-icon-only" id="reference-search-button">
+                                    <i class="ti ti-search"></i>
+                                </button>
+                            </form>
+                            <div class="alert alert-danger mt-3 search-error" id="search-error"></div>
+                        </div>
+                    </div>
+
+                    <div class="search-overlay" id="search-results-overlay"></div>
+                    <div class="card landing-card shadow-lg mb-4 d-none" id="search-results-card">
+                        <div
+                            class="card-header bg-transparent border-0 pt-4 pb-1 d-flex justify-content-between align-items-start">
+                            <div>
+                                <h5 class="mb-1">საძიებო შედეგები</h5>
+                                <p class="text-muted mb-0" id="search-results-subtitle"></p>
+                            </div>
+                            <button type="button" class="search-results-close" id="search-results-close"
+                                aria-label="დახურვა">
+                                <i class="ti ti-x"></i>
+                            </button>
+                        </div>
+                        <div class="card-body" id="search-results-scroll">
+                            <div class="text-center text-muted d-none" id="search-results-empty">
+                                საძიებო სიტყვას არ ემთხვევა არცერთი ჩანაწერი.
+                            </div>
+                            <div class="search-results-list" id="search-results-list"></div>
+                            <div id="search-results-sentinel" class="pt-2"></div>
+                        </div>
+                        <div class="card-footer bg-transparent border-top search-loader" id="search-results-loader">
+                            <div class="spinner-border spinner-border-sm me-2" role="status"></div>
+                            <span>იტვირთება...</span>
+                        </div>
+                    </div>
+
+                    <div class="mb-4">
+                        <h4 class="mb-3">ცხრილების კატალოგი</h4>
+                        <p class="text-muted mb-0">აირჩიეთ ცხრილი დასათვალიერებლად ან გამოიყენეთ ძებნა კონკრეტული ჩანაწერის
+                            მოსაძებნად.</p>
+                    </div>
+
+                                            <section class="year-group">
+                            <h3 class="year-group__title">
+                                <span class="year-group__label">2026</span>
+                            </h3>
+                            <div class="row g-4">
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a318dcce-0d80-4a3f-aa5e-04ade9755f4e" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-warning">
+                                                            მიმდინარე
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        27 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">საავტომობილო გადაზიდვის ფასები - დღგ-ს გარეშე (ლარი) მასიური ნაყარი ტვირთებისათვის, მაღალი ტვირთამწეობის მანქანებით გადაზიდვისთვის (HLC Transport — High Load Capacity Transport)</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        განმარტებითი ბარათი: აღნიშნული ფასები მოცემულია მასიური ნაყარი ტვირთების გადაზიდვისთვის, დიდი ტვირთამწეობის მქონე თვითმცლელებისთვის (25 ტონა...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a318d98a-1179-4797-99a6-7725cf8ac132" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-warning">
+                                                            მიმდინარე
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        26 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">საავტომობილო გადაზიდვის ფასები - დღგ-ს გარეშე (ლარი) ნაყარი ტვირთებისათვის, დაბალი ტვირთამწეობის მანქანებით გადაზიდვისთვის (LLC Transport — Low Load Capacity Transport)</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        განმარტებითი ბარათი: აღნიშნული ფასები მოცემულია ნაყარი ტვირთების გადაზიდვისთვის, დიდი ტვირთამწეობის მქონე თვითმცლელებისთვის (10 ტონამდე) შეზ...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a318d588-a7cb-4ea3-9b1e-c0993525b325" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-warning">
+                                                            მიმდინარე
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        27 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">საავტომობილო გადაზიდვის ფასები - დღგ-ს გარეშე (ლარი) I კლასის ტვირთების გადაზიდვისთვის (First-Class Cargo Transportation)</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        განმარტებითი ბარათი: აღნიშნული ფასები მოცემულია I კლასის ტვირთების გადაზიდვისთვის. თუ გადაადგილება ხდება რამდენიმე ტიპის გზაზე, უნდა მოხდეს...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a318a98f-ea0f-46bd-9b24-3f00d042a4bc" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-secondary">
+                                                            IV კვარტალი
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        3049 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">მანქანა-მოწყობილობების სარეკომენდაციო საბაზრო ღირებულება</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        სამშენებლო ნორმების და წესების СНиП IV-2-82 - ის შემთხვევაში გამოიყენება მხოლოდ &quot;GE00&quot; კოდით დაწყებული მანქანა-მექანიზმები, გარდა იმ შემთხვე...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a2ff12e5-79e0-4f4e-a0a2-a23e27a7d68f" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-secondary">
+                                                            IV კვარტალი
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        5278 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">სამშენებლო რესურსების ფასთა მონაცემები</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        საქართველოს მთავრობის 2025 წლის 1 დეკემბრის №2006 განკარგულების საფუძველზე. სსიპ „ლევან სამხარაულის სახელობის სასამართლო ექსპერტიზის ეროვნულ...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a24610f2-a093-44b9-b814-16d89799e6ef" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-secondary">
+                                                            III კვარტალი
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        4922 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">სამშენებლო რესურსების ფასთა მონაცემები</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        საქართველოს მთავრობის 2025 წლის 1 დეკემბრის №2006 განკარგულების საფუძველზე. სსიპ „ლევან სამხარაულის სახელობის სასამართლო ექსპერტიზის ეროვნულ...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a1c7862a-fc91-4d5d-832b-1d0787d99b57" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-secondary">
+                                                            II კვარტალი
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        4023 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">სამშენებლო რესურსების ფასთა მონაცემები</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        საქართველოს მთავრობის 2025 წლის 1 დეკემბრის №2006 განკარგულების საფუძველზე, სსიპ „ლევან სამხარაულის სახელობის სასამართლო ექსპერტიზის ეროვნულ...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a1c764d3-a702-4b7d-9977-7207378dc987" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-secondary">
+                                                            II კვარტალი
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        57 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">მუშის საშუალო თანრიგი სამშენებლო ნორმების და წესების კრებულების მიხედვით</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        სახელმწიფო შესყიდვებისას სამშენებლო სამუშაოების ხარჯთაღრიცხვის შესადგენად ერთეული სამუშაოების სახარჯთაღრიცხვო (საბაზრო) შრომის ანაზღაურების...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a1c76256-435a-4788-aa81-0dd1d7027210" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-secondary">
+                                                            II კვარტალი
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        16 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">1 კაც/ საათის სარეკომენდაციო სახარჯთაღრიცხვო ღირებულება</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        1 კაც/ საათის სარეკომენდაციო სახარჯთაღრიცხვო (საბაზრო) ღირებულება, ხელფასზე საშემოსავლო გადასახადის 20%-ის გათვალისწინებით, მუშის თანრიგისა...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a1e54402-b234-4011-b3cc-0b9394f16446" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-secondary">
+                                                            II კვარტალი
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        3049 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">მანქანა-მოწყობილობების სარეკომენდაციო საბაზრო ღირებულება</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        სამშენებლო ნორმების და წესების СНиП IV-2-82 - ის შემთხვევაში გამოიყენება მხოლოდ &quot;GE00&quot; კოდით დაწყებული მანქანა-მექანიზმები, გარდა იმ შემთხვე...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a2015296-035f-4e04-a1e1-f421a909341a" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-warning">
+                                                            მიმდინარე
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        27 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">საავტომობილო გადაზიდვის ფასები - დღგ-ს გარეშე (ლარი) I კლასის ტვირთების გადაზიდვისთვის (First-Class Cargo Transportation)</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        განმარტებითი ბარათი: აღნიშნული ფასები მოცემულია I კლასის ტვირთების გადაზიდვისთვის. თუ გადაადგილება ხდება რამდენიმე ტიპის გზაზე, უნდა მოხდეს...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a20158ee-493c-402d-9ca5-1cbb7cebafe2" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-warning">
+                                                            მიმდინარე
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        26 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">საავტომობილო გადაზიდვის ფასები - დღგ-ს გარეშე (ლარი) ნაყარი ტვირთებისათვის, დაბალი ტვირთამწეობის მანქანებით გადაზიდვისთვის (LLC Transport — Low Load Capacity Transport)</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        განმარტებითი ბარათი: აღნიშნული ფასები მოცემულია ნაყარი ტვირთების გადაზიდვისთვის, დიდი ტვირთამწეობის მქონე თვითმცლელებისთვის (10 ტონამდე) შეზ...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a2015ae1-3dbd-44d7-992a-ddd2c3d4dbbd" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-warning">
+                                                            მიმდინარე
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        27 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">საავტომობილო გადაზიდვის ფასები - დღგ-ს გარეშე (ლარი) მასიური ნაყარი ტვირთებისათვის, მაღალი ტვირთამწეობის მანქანებით გადაზიდვისთვის (HLC Transport — High Load Capacity Transport)</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        განმარტებითი ბარათი: აღნიშნული ფასები მოცემულია მასიური ნაყარი ტვირთების გადაზიდვისთვის, დიდი ტვირთამწეობის მქონე თვითმცლელებისთვის (25 ტონა...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                            </div>
+                        </section>
+                                            <section class="year-group">
+                            <h3 class="year-group__title">
+                                <span class="year-group__label">2025</span>
+                            </h3>
+                            <div class="row g-4">
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a090d6ed-cb0f-417f-bcc6-8cd635574691" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-info">
+                                                            წლიური
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        57 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">მუშის საშუალო თანრიგი სამშენებლო ნორმების და წესების კრებულების მიხედვით</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        სახელმწიფო შესყიდვებისას სამშენებლო სამუშაოების ხარჯთაღრიცხვის შესადგენად ერთეული სამუშაოების სახარჯთაღრიცხვო (საბაზრო) შრომის ანაზღაურების...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                                    <div class="col-12 col-md-6 col-xl-4">
+                                        <a href="https://cpp.procurement.gov.ge/tables/a090d6ed-d25e-473f-bc93-b01a37cf0369" class="card table-card shadow-sm">
+                                            <div class="card-body">
+                                                <div class="d-flex flex-wrap gap-2 mb-3">
+                                                                                                            <span class="badge bg-label-info">
+                                                            წლიური
+                                                        </span>
+                                                                                                        <span class="badge bg-label-success">
+                                                        16 ჩანაწერი
+                                                    </span>
+                                                </div>
+                                                <h5 class="mb-2">1 კაც/ საათის სარეკომენდაციო სახარჯთაღრიცხვო ღირებულება</h5>
+                                                                                                    <p class="text-muted mb-3">
+                                                        1 კაც/ საათის სარეკომენდაციო სახარჯთაღრიცხვო (საბაზრო) ღირებულება, ხელფასზე საშემოსავლო გადასახადის 20%-ის გათვალისწინებით, მუშის თანრიგისა...
+                                                    </p>
+                                                                                                <div class="d-flex align-items-center text-primary fw-semibold">
+                                                    დეტალურად
+                                                    <i class="ti ti-arrow-right ms-1"></i>
+                                                </div>
+                                            </div>
+                                        </a>
+                                    </div>
+                                                            </div>
+                        </section>
+                                    </div>
+            </div>
+        </div>
+    </div>
+    </main>
+
+            <footer class="landing-footer">
+    <div class="container-xxl landing-footer__inner">
+        <span>
+            © 2026 CPP - სამშენებლო ფასების პორტალი · ყველა უფლება დაცულია
+        </span>
+        <div class="landing-footer__links">
+            <a href="#" class="text-decoration-none">კონფიდენციალურობის პოლიტიკა</a>
+            <a href="#" class="text-decoration-none">მომსახურების პირობები</a>
+        </div>
+    </div>
+</footer>
+    
+    <script src="https://cpp.procurement.gov.ge/landing-assets/js/landing.js?v=1.0.2" defer></script>
+    </body>
+
+</html>

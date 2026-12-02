@@ -56,6 +56,11 @@ from registries_api import (CompanyRegistryAPI, PropertyRegistryAPI, LienRegistr
                             ProcurementListsAPI, CompanyInfoAPI, GeostatRegisterAPI,
                             MediatorRegistryAPI, InsolvencyPractitionerAPI, AuditorRegistryAPI,
                             ArbitratorRosterAPI, RevenueServiceListsAPI)
+from saras_api import SarasGuidanceAPI, SarasRegistersAPI
+from reportal_api import ReportalAPI
+from procurement_api import ProcurementAgencySiteAPI, DrcSiteAPI, ConstructionPricesAPI, EProcurementAPI
+from municipal_api import (TbilisiComplaintDecisionsAPI, MsdaSiteAPI, MunicipalCalendarAPI,
+                           MunicipalInfrastructureAPI, MunicipalPetitionsAPI)
 from court_registers_api import PublicNotificationAPI, InsolvencyAPI, HearingScheduleAPI
 from ip_api import SakpatentiAPI
 from sao_api import DataProtectionAPI, StateAuditAPI, OldPdpArchiveAPI, PdpJournalAPI
@@ -100,6 +105,18 @@ geostat = GeostatRegisterAPI()
 mediators = MediatorRegistryAPI()
 nbe_registers = InsolvencyPractitionerAPI()
 auditors = AuditorRegistryAPI()
+saras_registers = SarasRegistersAPI()
+saras_guidance = SarasGuidanceAPI()
+reportal = ReportalAPI()
+tbilisi_decisions = TbilisiComplaintDecisionsAPI()
+msda = MsdaSiteAPI()
+ms_calendar = MunicipalCalendarAPI()
+ms_infra = MunicipalInfrastructureAPI()
+ms_idea = MunicipalPetitionsAPI()
+proc_site = ProcurementAgencySiteAPI()
+drc_site = DrcSiteAPI()
+cpp = ConstructionPricesAPI()
+eproc = EProcurementAPI()
 arbitrators = ArbitratorRosterAPI()
 rs_lists = RevenueServiceListsAPI()
 court_notices = PublicNotificationAPI()
@@ -119,12 +136,13 @@ person_search = PersonSearch(
     companyinfo=companyinfo, geostat=geostat, political_finance=political_finance,
     court_notices=court_notices, insolvency=insolvency, hearings=hearings,
     lawyers=lawyer_registry, notaries=notaries, auditors=auditors, mediators=mediators,
-    declarations=declarations, sakpatenti=sakpatenti)
+    declarations=declarations, sakpatenti=sakpatenti, saras_registers=saras_registers)
 
 app = FastMCP(
     "ordo",
     instructions=(
-        "Ordo — Georgia's legal ecosystem in one server. SOURCES: legislation (matsne_*: "
+        "Ordo — Georgia's public legal, registry, procurement and municipal data in one server, for "
+        "lawyers, analysts and researchers. SOURCES: legislation (matsne_*: "
         "matsne.gov.ge), common courts (court_*: decisions 2018-01..2020-04, court notices served "
         "by publication, hearing schedule of the Tbilisi City Court, insolvency filings), Supreme "
         "Court (supreme_*: cassation, Grand Chamber, hearing schedule, analytics via "
@@ -135,7 +153,13 @@ app = FastMCP(
         "(comcom_*, nbg_*, gnerc_*, hcoj_*, csb_*), the Personal Data Protection Service and "
         "State Audit Office (pdp_*, sao_*), anti-corruption sources (asset_declaration_*, "
         "political_finance_*, fara_search), the Sakpatenti IP registers (ip_*), public "
-        "registries (registry_*, companyinfo_*, geostat_*, rs_status_lists), deadline and state-fee "
+        "registries (registry_*, companyinfo_*, geostat_*, rs_status_lists), accounting / audit "
+        "supervision (saras_*: notices, FAQ, documents, news; reportal_*: sanction orders, reporting "
+        "entities, audit and group data, public-interest entities, statistics, size-category "
+        "calculator), public procurement (procurement_*: tenders, bids, contracts and payments, "
+        "simplified purchases, consent requests, annual plans, organisations, CPV, guidance; drc_*; "
+        "construction_prices_*), municipal platforms (tbilisi_complaint_*, ms_infrastructure_*, "
+        "ms_idea_*, ms_calendar_*, msda_* - filter by municipality id), deadline and state-fee "
         "calculators (deadline_*, fee_*), PDF reading (pdf_*) and cross-source research "
         "(verify_citation, verify_citations, research_article). person_find fans out a person "
         "search across registries, court notices and political donations in one call. "
@@ -926,7 +950,7 @@ def registry_procurement_list(list_type: str = "black", page: int = 1) -> dict:
     return procurement_lists.list_entries(list_type, page)
 
 
-@app.tool(description="Search a whole procurement supplier list (black / white / warned) for an identification code or company name. Every page is scanned (~80 pages for the black list, cached for an hour); complete=true means the entire list was checked, so 'not found' really means not listed. max_pages > 0 limits the scan (then complete=false).")
+@app.tool(description="Search a procurement supplier list (black / white / warned) for an identification code or company name. A query of 3+ characters uses the site's own server-side search over titles AND entry texts (search_mode='server'; an empty answer is a real 'not listed'); shorter queries, or a failed / ignored server search, scan every page (search_mode='scan', cached 1 h). complete=true means the whole list / result was checked. Hits carry matched_in (title|text: a 'text' hit only mentions the query in its body, e.g. as the procuring body's code) and match (id_confirmed only when the query is the entry's own 9/11-digit code). max_pages > 0 limits either mode.")
 def registry_procurement_search(query: str, list_type: str = "black", max_pages: int = 0) -> dict:
     return procurement_lists.search(query, list_type, max_pages)
 
@@ -961,19 +985,515 @@ def registry_enforcement_professionals(kind: str = "insolvency_practitioners", n
     return nbe_registers.search(name, limit)
 
 
-@app.tool(description="SARAS (audit supervision service) registers: kind='firms' — audit firms by 9-digit id_code and/or name (authority statutory/non-statutory, quality monitoring done, restriction; detail_id for registry_audit_firm); kind='auditors' — statutory auditors by last name (Georgian; workplace, authority, restriction; match name_only). 10 per page with total and last_page." + _REG)
-def registry_auditor_search(kind: str = "firms", id_code: str = "", name: str = "", page: int = 1) -> dict:
+@app.tool(description="SARAS (audit supervision service) registers: kind='firms' — audit firms by 9-digit id_code and/or name (authority statutory/non-statutory, quality monitoring done, restriction; detail_id for registry_audit_firm); kind='auditors' — statutory auditors by last name (Georgian; workplace, authority, restriction; detail_id for registry_auditor_get; match name_only). Server-side filters: city_id (ids from saras_cities), statutory / non_statutory, monitored (quality monitoring done), under_review (study in progress); auditors only: working_place (audit firm name, partial), individual (works individually); firms only: pie_authority (authorised to audit public-interest entities, სდპ). 10 per page with total and last_page." + _REG)
+def registry_auditor_search(kind: str = "firms", id_code: str = "", name: str = "", page: int = 1,
+                            city_id: int = 0, statutory: bool = False, non_statutory: bool = False,
+                            monitored: bool = False, under_review: bool = False, working_place: str = "",
+                            individual: bool = False, pie_authority: bool = False) -> dict:
     kind = (kind or "firms").strip().lower()
+    common = {k: v for k, v in {"city_id": city_id or None, "statutory": statutory, "non_statutory": non_statutory,
+                                "monitored": monitored, "under_review": under_review}.items() if v}
     if kind == "auditors":
-        return auditors.auditors(name, page)
+        if pie_authority:
+            return auditors._err("pie_authority applies to kind='firms' only")
+        extra = {k: v for k, v in {"working_place": working_place, "individual": individual}.items() if v}
+        return auditors.auditors(name, page, **common, **extra)
     if kind != "firms":
         return auditors._err("kind must be 'firms' or 'auditors'")
-    return auditors.firms(id_code, name, page)
+    if working_place or individual:
+        return auditors._err("working_place / individual apply to kind='auditors' only")
+    extra = {"pie_authority": True} if pie_authority else {}
+    return auditors.firms(id_code, name, page, **common, **extra)
 
 
-@app.tool(description="One audit firm's SARAS profile (detail_id from registry_auditor_search): registration data, office contacts and the SANCTIONS list (date, sanction, decision file, appeal)." + _REG)
-def registry_audit_firm(detail_id: int) -> dict:
-    return auditors.firm(detail_id)
+@app.tool(description="City ids for the SARAS city_id filter of registry_auditor_search (read from the live form, cached 1 h)." + _REG)
+def saras_cities() -> dict:
+    return auditors.cities()
+
+
+@app.tool(description="One audit firm's SARAS profile (detail_id from registry_auditor_search). Default sections 'info,sanctions': registration data, office contacts and the SANCTIONS list (date, sanction, decision file = scanned PDF, appeal). Optional sections (comma list or 'all', one request each): employed_auditors (auditors, management role, engagement partner), owners (share %, votes), insurance (professional-liability insurer, period, sum insured), incomes (audit income, 3 years), employees (headcount, 3 years), quality (quality-monitoring results + up to 5 result details: authority granted, restrictive recommendation, liability, note, engagement partners)." + _REG)
+def registry_audit_firm(detail_id: int, sections: str = "") -> dict:
+    return auditors.firm(detail_id, sections or None)
+
+
+@app.tool(description="One statutory auditor's SARAS profile (detail_id from registry_auditor_search kind='auditors'). Default sections 'personal,workplace,connection,sanctions': registration date/number, name, CITY only (street addresses withheld), audit firm(s), management/ownership links to firms (firm_detail_id for registry_audit_firm), sanctions (date, sanction, scanned decision file, appeal). Optional: registration (registered abroad), prof_organisation, quality; 'all' = every section. match name_only." + _REG)
+def registry_auditor_get(detail_id: int, sections: str = "") -> dict:
+    return auditors.auditor(detail_id, sections or None)
+
+
+@app.tool(description="SARAS acts served BY PUBLICATION on auditors / audit firms ('საჯარო გამოქვეყნებები': fine, warning, letter, order). Filters: name (partial; person 'გვარი სახელი' or firm), reg_no (SUBSTRING of the SARAS registration number, e.g. 301977), kind fine|warning|letter|order. Each item: published_on and served_on — deemed served on the 10th calendar day after publication (Law on Accounting, Reporting and Auditing art. 22¹(4); deadlines run from service, the act's own appeal clause prevails). NOT an archive (only the ~20 current notices): absence does not mean no sanction — also check registry_audit_firm / registry_auditor_get sanctions. Files are scanned PDFs (no text). match name_only." + _REG)
+def saras_public_notices(name: str = "", reg_no: str = "", kind: str = "", page: int = 1) -> dict:
+    return saras_registers.public_notices(name, reg_no, kind, page)
+
+
+@app.tool(description="One SARAS published notice (detail_id from saras_public_notices): addressee, SARAS reg no, published_on, served_on, document type and file links (/ka/Message/Download/…, scanned PDFs). An HTTP 500 means the notice was removed (the list is not an archive)." + _REG)
+def saras_public_notice_get(detail_id: int) -> dict:
+    return saras_registers.public_notice(detail_id)
+
+
+@app.tool(description="SARAS register of certified accountants (members of professional organisations, ~980): partial server-side filters first_name, last_name, workplace (employer), certificate_number → certificate no, name, workplace, detail_id (for registry_certified_accountant_get). 10 per page; the site shows no total (last_page from the pager). match name_only." + _REG)
+def registry_certified_accountants(first_name: str = "", last_name: str = "", workplace: str = "",
+                                   certificate_number: str = "", page: int = 1) -> dict:
+    return saras_registers.certified_accountants(first_name, last_name, workplace, certificate_number, page)
+
+
+@app.tool(description="One certified accountant (detail_id from registry_certified_accountants): professional organisation, membership date, certificate issuer / number / date, workplaces (employer ID code, name, address, website, main/secondary; phones withheld), continuing-education history." + _REG)
+def registry_certified_accountant_get(detail_id: int) -> dict:
+    return saras_registers.certified_accountant(detail_id)
+
+
+@app.tool(description="SARAS AML/CFT state registers: kind='accountants' — accountants providing professional services (SARAS-APPS-…, ~250; filters last_name, first_name, reg_number; contact details are not returned); kind='firms' — accounting firms (SARAS-AF-…, ~420; filters reg_number, id_code = 9-digit company code, name; detail_id for registry_aml_firm_get). 10 per page with the site's total." + _REG)
+def registry_aml_accountants(kind: str = "accountants", last_name: str = "", first_name: str = "",
+                             reg_number: str = "", id_code: str = "", name: str = "", page: int = 1) -> dict:
+    kind = (kind or "accountants").strip().lower()
+    if kind == "firms":
+        if last_name or first_name:
+            return saras_registers._err("kind='firms' takes reg_number / id_code / name")
+        return saras_registers.aml_firms(reg_number, id_code, name, page)
+    if kind != "accountants":
+        return saras_registers._err("kind must be 'accountants' or 'firms'")
+    if id_code or name:
+        return saras_registers._err("kind='accountants' takes last_name / first_name / reg_number")
+    return saras_registers.aml_accountants(last_name, first_name, reg_number, page)
+
+
+@app.tool(description="One AML/CFT-registered accounting firm (detail_id from registry_aml_accountants kind='firms'): ID code, legal form, name, legal address, website, managers / representatives and partners > 25% with share and the personal number / ID code as the register publishes it (id_number_as_published — use only to confirm identity for a concrete question)." + _REG)
+def registry_aml_firm_get(detail_id: int) -> dict:
+    return saras_registers.aml_firm(detail_id)
+
+
+@app.tool(description="SARAS official FAQ (63 Q&A; topics audit, reporting, accountants, aml_cft): local search — every word of query must occur in the question or answer. Returns question, answer, links and a citeable URL. Regulator guidance, NOT binding; check the norms it cites (matsne). Cached 1 h.")
+def saras_faq_search(query: str = "", topic: str = "", limit: int = 20) -> dict:
+    return saras_guidance.faq(query, topic, limit)
+
+
+@app.tool(description="SARAS document and list pages. section='' lists the available sections. Sections: legislation, audit_supervision (registration, insurance, quality assurance, ethics/auditing standards by effective date), reporting_supervision, aml_cft, professional_education, euro_legislation, audit_committees, manuals, forms, research, smp_materials, links, isa, ifrs, ifrs_for_smes, esrs, certificate_programmes, examination_process, continuing_education (year=YYYY), annual_reports, strategy, council, management, vacancies, public_info (without group: index of proactive-disclosure file groups — budget, HR, procurement, legal acts …; group=<group_id>: that group's files with dates). Items: group heading, title, url, kind (pdf / doc / xlsx / matsne / file / page / external); table rows also carry `row`. PDFs are readable with pdf_get_text. Standards translations (isa, ifrs, …) are copyrighted: links / short quotes only. Cached 1 h.")
+def saras_documents(section: str = "", year: int = 0, group: int = 0) -> dict:
+    if not (section or "").strip():
+        return saras_guidance.sections()
+    return saras_guidance.documents(section, year or None, group or None)
+
+
+@app.tool(description="SARAS news, newest first (6 per page): title, date, summary, detail_id; query = the site's own news search. has_more / highest_linked_page for paging.")
+def saras_news(query: str = "", page: int = 1) -> dict:
+    return saras_guidance.news(query, page)
+
+
+@app.tool(description="One SARAS news item (detail_id from saras_news): title, date, full text, links, image.")
+def saras_news_get(detail_id: int) -> dict:
+    return saras_guidance.news_item(detail_id)
+
+
+_RP = (" Source: reportal.ge (SARAS). Report FILES (financial / management statements, audit reports) need a "
+       "reportal.ge login and are not available here.")
+
+
+@app.tool(description="SARAS orders against reporting entities (deficiency notice, warning, fine, double fine, five-fold fine) published on reportal.ge, newest first (~26,000). Filter by id_code (9-digit company code or 11-digit personal number of an individual entrepreneur), name (substring), report_year, sanction (deficiency/warning/fine/double_fine/fivefold_fine) or raw sanction_code; page_size 10/20/50/100. Each row: published and deemed-service date (publication + 10 days), sanction, order_id → reportal_sanction_order. An order may since have been appealed or paid — relay order_note." + _REG + _RP)
+def reportal_sanction_orders(id_code: str = "", name: str = "", report_year: int = 0, sanction: str = "",
+                             sanction_code: int = 0, page: int = 1, page_size: int = 50) -> dict:
+    return reportal.sanction_orders(id_code=id_code, name=name, report_year=report_year or None, sanction=sanction,
+                                    sanction_code=sanction_code or None, page=page, page_size=page_size)
+
+
+@app.tool(description="One SARAS order (PDF) by order_id from reportal_sanction_orders: the text plus parsed fields — order number and date, sanction, fine in GEL, treasury code, report year, enterprise category, legal basis, numbered operative items, deadline clauses, appeal clause (SARAS Council or Tbilisi City Court; an appeal does not suspend the order), signatory. Cite pdf_url." + _RP)
+def reportal_sanction_order(order_id: int, max_chars: int = 20000) -> dict:
+    return reportal.sanction_order(order_id, max_chars)
+
+
+@app.tool(description="Register of entities that file with SARAS (reportal.ge): query = name substring or 9/11-digit ID code; year = filed for that reporting year; category (I, II, III, IV, pie, group_I..group_IV) and nace (NACE section 1–21, 1000 = no activity) need year; legal_form (llc, jsc, individual_entrepreneur, non_commercial, foreign_branch, …; see reportal_filters); issuer=true = public securities issuers. Needs query or issuer, or two structured filters. 20 rows/page; total is null while has_more is true. The category shown is the current one. Page 1 of a name query adds autocomplete suggestions. The site has no region / city filter." + _REG + _RP)
+def reportal_entity_search(query: str = "", year: int = 0, category: list[str] | None = None,
+                           legal_form: list[str] | None = None, nace: list[int] | None = None,
+                           issuer: bool = False, page: int = 1) -> dict:
+    return reportal.search_entities(query=query, year=year or None, category=category, legal_form=legal_form,
+                                    nace=nace, issuer=issuer, page=page)
+
+
+@app.tool(description="Fast name/ID-code autocomplete of the reportal.ge entity register (≥ 3 characters, at most 10 hits; nbg_supervised flag)." + _REG)
+def reportal_entity_suggest(query: str) -> dict:
+    return reportal.suggest(query)
+
+
+@app.tool(description="One entity on reportal.ge by ID code: the reporting years it filed and, for a year (default latest), the AUDIT (key audit partner + SARAS-A number, audit firm + ID code, PIE-audit authority; individual / consolidated — chain to registry_auditor_search) and the GROUP STRUCTURE (parent and subsidiaries with country, share %, date it stopped being a subsidiary). The report files need a login (reports_available=false)." + _REG + _RP)
+def reportal_entity(id_code: str, year: int = 0) -> dict:
+    return reportal.entity(id_code, year or None)
+
+
+@app.tool(description="SARAS's registry snapshot of an entity (reportal.ge profile): legal form, registration date, registering body, management bodies, activity, securities issuer code, regulator, liquidation/insolvency and public-law-restriction flags. The upstream is slow: a 20 s timeout gives error_code='timeout' (not 'not found') — then use companyinfo_company. Directors are not returned." + _REG)
+def reportal_entity_profile(id_code: str) -> dict:
+    return reportal.profile(id_code)
+
+
+@app.tool(description="Official list of public-interest entities (საზოგადოებრივი დაინტერესების პირი, ~147) on reportal.ge with the legal ground(s) of each (insurer, pension scheme founder, listed, commercial bank, credit union, microfinance, designated by SARAS, investment fund, microbank). Filter by id_code, name, pie_types (keys or 1–9). 10 rows/page." + _REG)
+def reportal_pie_list(id_code: str = "", name: str = "", pie_types: list[str] | None = None, page: int = 1) -> dict:
+    return reportal.pie_list(id_code=id_code, name=name, pie_types=pie_types, page=page)
+
+
+@app.tool(description="The public-interest-entity grounds (PieTypeId 1–9, Georgian labels) and the date the PIE list was last updated.")
+def reportal_pie_types() -> dict:
+    return reportal.pie_types()
+
+
+@app.tool(description="reportal.ge disclosure statistics for a reporting year (2016+): how many enterprises filed, and published / in-publication reports per category (PIE, I–IV, groups I–IV).")
+def reportal_disclosure_stats(year: int) -> dict:
+    return reportal.disclosure_stats(year)
+
+
+@app.tool(description="Live option lists of reportal.ge's search forms (categories, legal forms, NACE sections, years, issuer flag, order report years and sanction types incl. the hidden 600 = five-fold fine, PIE types) plus the wrapper's keys.")
+def reportal_filters() -> dict:
+    return reportal.filters()
+
+
+@app.tool(description="CALCULATOR: size category (I–IV) of an enterprise — or of a group on consolidated figures (group=true) — computed from the LIVE Law on Accounting, Reporting and Auditing (matsne 3311504): art. 2(1)(ტ)–(ქ), at least 2 of 3 criteria (total assets GEL, revenue GEL, average employees) at period end; art. 3(11)–(12): the category changes only after 2 consecutive periods outside it unless it rises 2+ categories — give previous_category and the previous period's figures. pie=true for a PIE; legal_form individual_entrepreneur / foreign_branch quotes art. 2(1)(ე). Returns status computed / needs_input / not_computed, the quoted norms and the thresholds read; nothing is hard-coded. Relay the warning.")
+def reportal_size_category(total_assets: float, revenue: float, employees: float,
+                           previous_total_assets: float | None = None, previous_revenue: float | None = None,
+                           previous_employees: float | None = None, previous_category: str = "",
+                           group: bool = False, pie: bool = False, legal_form: str = "", as_of_date: str = "") -> dict:
+    return reportal.size_category(total_assets, revenue, employees, previous_total_assets, previous_revenue,
+                                  previous_employees, previous_category, group, pie, legal_form, as_of_date)
+
+
+@app.tool(description="SARAS / reportal.ge news, newest first, 9 per page (id, title, summary, date, url → reportal_page).")
+def reportal_news(page: int = 1) -> dict:
+    return reportal.news(page)
+
+
+@app.tool(description="Read one reportal.ge news item or static page (URL, /ka/News/<slug>, /ka/page/<slug> or a news slug): title, date, text and its links (PDF / XLSX / legal act / page).")
+def reportal_page(url_or_slug: str) -> dict:
+    return reportal.news_item(url_or_slug)
+
+
+@app.tool(description="reportal.ge site search over news and static pages (NOT companies — use reportal_entity_search), 10 per page.")
+def reportal_site_search(query: str, page: int = 1) -> dict:
+    return reportal.site_search(query, page)
+
+
+@app.tool(description="Documents and links of reportal.ge's static sections: standards (IFRS, IFRS for SMEs, category-IV and non-commercial standards), about, auditors (registers on saras.gov.ge), contacts, management_report, calculator (size-category guide PDF), filing (rms.reportal.ge filing rules PDF + digital-form XLSX templates), videos (video blog: instructions, FAQ, information videos). No section = list of sections.")
+def reportal_documents(section: str = "") -> dict:
+    return reportal.documents(section)
+
+
+# ── MSDA municipal platforms (municipal_api.py) ──
+
+@app.tool(description="Tbilisi City decisions on ADMINISTRATIVE COMPLAINTS against fines/resolutions for offences (decisions.tbilisi.gov.ge, 'MS DECISIONS'), newest published first. types: any of 'construction', 'other', 'administrative' (labels as the site shows them; empty = all). Each row: complaint number (case_no), outcome (result: ACCEPTED / REJECTED / IGNORED / PARTIALLY_*), order number and date, published_on (the site's publication date) and deemed_served_on = published_on + 7 days (construction) or + 30 days (other / administrative), computed ONLY per the rule the site states. Publication counts as service only when personal service failed or was refused; for construction decisions a later posting on the construction site moves the date. Quote `deemed_service_rules` (site text + norm: Spatial Planning Code art. 128(1¹),(1⁴); Code of Administrative Offences art. 268²(3)) and `deemed_service_caveat`; never present the date as certain. Metadata only: the decision text is not public. No case-number or date filter exists: use tbilisi_complaint_decision_lookup for one complaint. page is 1-based, limit 1..50, sort 'published' | 'order_date', order 'desc' | 'asc'. authority_level 1 (administrative body).")
+def tbilisi_complaint_decisions(types: list[str] | None = None, page: int = 1, limit: int = 20,
+                                sort: str = "published", order: str = "desc") -> dict:
+    return tbilisi_decisions.search(types, page, limit, sort, order)
+
+
+@app.tool(description="Look up ONE published Tbilisi decision on an administrative complaint (decisions.tbilisi.gov.ge's own search): case_no = the complaint number exactly as printed (e.g. '19/01261751764-16') AND code = the complainant's 11-digit personal number, a 9-digit organisation ID code or the personal number of a homeowners' association chair; the site needs both. Use only with the client's own data for a concrete question. found=false is NOT proof that no decision exists (it may have been served in person, not yet published, or removed). Hits are match='id_confirmed'; the code is masked in the output. Returns the same row fields and deemed-service rules as tbilisi_complaint_decisions. The decision document itself is not available here (the site releases it only to the complainant)." + _REG)
+def tbilisi_complaint_decision_lookup(case_no: str, code: str) -> dict:
+    return tbilisi_decisions.lookup(case_no, code)
+
+
+@app.tool(description="msda.ge (Municipal Services Development Agency, builds Tbilisi's/municipalities' e-services): one section of its site, newest first. content_type: LEGALACT (charter, internal rules), PUBLICINFO, REPORT, NEWS, PRODUCT (MS Taxi, MS Parking, MS Letters …), SERVICE, VACANCY, PROJECT. Items have text, readable file names and download URLs. Reference source; normative acts are official on matsne.")
+def msda_content(content_type: str, page: int = 1, limit: int = 20) -> dict:
+    return msda.content(content_type, page=page, limit=limit)
+
+
+@app.tool(description="Search the whole msda.ge site (all sections) for a word or phrase (Georgian or Latin, 2-100 chars). The site returns every match at once; paged locally.")
+def msda_search(term: str, page: int = 1, limit: int = 20) -> dict:
+    return msda.search(term, page=page, limit=limit)
+
+
+@app.tool(description="One msda.ge item by its 24-hex id (from msda_content / msda_search): full text, every attached file with its name and download URL. Unknown id -> error_code not_found.")
+def msda_item(item_id: str) -> dict:
+    return msda.item(item_id)
+
+
+@app.tool(description="The MSDA service centres in Tbilisi (name, address, phone, e-mail, coordinates), read live from the msda.ge page's code (no API exists). error_code layout_changed means the page changed - do not guess addresses.")
+def msda_service_centres() -> dict:
+    return msda.service_centres()
+
+
+@app.tool(description="Municipality ids (64) used by calendar.ms.gov.ge and the other MSDA platforms (ms_infrastructure_*, ms_idea_*): Tbilisi 41, Kutaisi 110, Rustavi 2748, ... Use them to search by city / municipality.")
+def ms_calendar_municipalities() -> dict:
+    return ms_calendar.municipalities()
+
+
+@app.tool(description="Event categories of calendar.ms.gov.ge (culture, sport, tourism, ...).")
+def ms_calendar_categories() -> dict:
+    return ms_calendar.categories()
+
+
+@app.tool(description="Events published by municipalities on calendar.ms.gov.ge. municipality_ids is required: a list of ids (ms_calendar_municipalities; Tbilisi 41) or ['all']. date_from/date_to YYYY-MM-DD (Georgia days, inclusive, optional). Items: title, start/end in Georgia time, address + lat/lon, organiser, categories, municipality. Information only; no personal data of the publisher/contact is returned.")
+def ms_calendar_events(municipality_ids: list[int | str], date_from: str = "", date_to: str = "",
+                       page: int = 1, limit: int = 20) -> dict:
+    ids = municipality_ids
+    if isinstance(ids, list) and len(ids) == 1 and str(ids[0]).strip().lower() == "all":
+        ids = "all"
+    return ms_calendar.events(ids, date_from=date_from, date_to=date_to, page=page, limit=limit)
+
+
+@app.tool(description="Full-text search over published events of every municipality on calendar.ms.gov.ge (2-100 chars). Returns all matches paged locally.")
+def ms_calendar_search(term: str, page: int = 1, limit: int = 20) -> dict:
+    return ms_calendar.search(term, page=page, limit=limit)
+
+
+@app.tool(description="One calendar.ms.gov.ge event by its 24-hex id with the full description. Unknown id -> not_found.")
+def ms_calendar_event(event_id: str) -> dict:
+    return ms_calendar.event(event_id)
+
+
+@app.tool(description="MS INFRASTRUCTURE (build.municipal.gov.ge): a municipality's infrastructure works (roads, water/sewer lines, yards, ...). status is required: planned, in_progress or finished. Filters: category_id / region_ids (ms_infrastructure_filters), address words, date_from/date_to (project end date), price_from/price_to GEL (finished only). Rows give the tender number + procurement URL, customer, dates; prices and contractor via ms_infrastructure_project. municipality_id: Tbilisi 41 (see ms_calendar_municipalities).")
+def ms_infrastructure_projects(status: str, municipality_id: int = 41, category_id: int = 0,
+                               region_ids: list[int] | None = None, address: str = "", date_from: str = "",
+                               date_to: str = "", price_from: float | None = None,
+                               price_to: float | None = None, page: int = 1, limit: int = 20) -> dict:
+    return ms_infra.projects(status, municipality_id=municipality_id, category_id=category_id,
+                             region_ids=region_ids, address=address, date_from=date_from, date_to=date_to,
+                             price_from=price_from, price_to=price_to, page=page, limit=limit)
+
+
+@app.tool(description="One MS INFRASTRUCTURE project in full: tender number/URL/dates, estimated and contract price, money left, contractor (name + company code), CPV code, agreement number, final price, photos. Confirm prices/contractor on the tender page (tender.url).")
+def ms_infrastructure_project(project_id: int, municipality_id: int = 41) -> dict:
+    return ms_infra.project(project_id, municipality_id=municipality_id)
+
+
+@app.tool(description="Filter values for ms_infrastructure_projects: categories with project counts, regions (Tbilisi districts) and customers (ordering bodies) of a municipality.")
+def ms_infrastructure_filters(municipality_id: int = 41) -> dict:
+    return ms_infra.filters(municipality_id=municipality_id)
+
+
+@app.tool(description="MS IDEA (idea.municipal.gov.ge): citizens' petitions to a municipality with status and signature counts. status: voting, in_review, agreed, rejected, failed, blocked ('' = all public). Filters: category_id (ms_idea_categories), keyword, petition_id, date_from/date_to (creation, YYYY-MM-DD). sort: newest, oldest, most_signed. author_id = all petitions of one author (id from an item's author.id or ms_idea_authors). Each item carries author {id, name, url} as the site shows it; author.id is the platform's account id - the reliable 'same author' key (a name alone is not). include_personal=True adds the author's personal number, birth date, phone and e-mail - data the API carries but the site does NOT display (private citizens): use it only for a concrete research question (confirming identity via person_find number mode, linking accounts that share a contact) and never print those values in output meant for publication.")
+def ms_idea_search(municipality_id: int = 41, status: str = "", category_id: int = 0, keyword: str = "",
+                   petition_id: int = 0, date_from: str = "", date_to: str = "", sort: str = "newest",
+                   page: int = 1, limit: int = 20, author_id: int = 0, include_personal: bool = False) -> dict:
+    return ms_idea.search(municipality_id=municipality_id, status=status, category_id=category_id,
+                          keyword=keyword, petition_id=petition_id, date_from=date_from, date_to=date_to,
+                          sort=sort, page=page, limit=limit, author_id=author_id,
+                          include_personal=include_personal)
+
+
+@app.tool(description="MS IDEA public 'Authors' list of a municipality: every petition author (name + the site's author id) with the number of their public petitions, most prolific first. Filters: name (words of the first / last name), status tab and category_id (which petitions are counted), min_petitions (e.g. 5 = repeat authors only). Use it to see who files petitions and how concentrated authorship is, then ms_idea_search(author_id=...) for one author's petitions. An author id is an account, not a verified identity; many petitions by one account is a pattern to examine, not proof of coordination.")
+def ms_idea_authors(municipality_id: int = 41, name: str = "", status: str = "", category_id: int = 0,
+                    min_petitions: int = 1, page: int = 1, limit: int = 50) -> dict:
+    return ms_idea.authors(municipality_id=municipality_id, name=name, status=status,
+                           category_id=category_id, min_petitions=min_petitions, page=page, limit=limit)
+
+
+@app.tool(description="Petition categories of a municipality on MS IDEA with the number of public petitions in each.")
+def ms_idea_categories(municipality_id: int = 41) -> dict:
+    return ms_idea.categories(municipality_id=municipality_id)
+
+
+# ── Public procurement (procurement_api.py) ──
+
+@app.tool(description="State Procurement Agency (procurement.gov.ge) news, newest first, 5 per page. query (>= 3 chars) = the site's own full-text search over titles and texts. Open an item with procurement_entry.")
+def procurement_news(page: int = 1, query: str = "") -> dict:
+    return proc_site.news(page, query)
+
+
+@app.tool(description="Market-research / expression-of-interest notices published on procurement.gov.ge (mostly donor-funded projects), newest first, 5 per page; query >= 3 chars. For market research inside the e-procurement system use procurement_market_research_search.")
+def procurement_market_research_notices(page: int = 1, query: str = "") -> dict:
+    return proc_site.market_research_notices(page, query)
+
+
+@app.tool(description="Text and attachments of one procurement.gov.ge entry (https://procurement.gov.ge/ka/n/...): news, market-research notice or supplier-list entry. Paged by offset / max_chars.")
+def procurement_entry(url: str, offset: int = 0, max_chars: int = 8000) -> dict:
+    return proc_site.entry(url, offset, max_chars)
+
+
+@app.tool(description="Catalogue of the Agency's document pages (legal acts, methodological guidance, manuals, analytical reports, strategy, international, consolidated tenders, donor-funded procurement, training centre ...): key, slug, label, url. Open one with procurement_guidance.")
+def procurement_guidance_sections() -> dict:
+    return proc_site.guidance_sections()
+
+
+@app.tool(description="Documents and links on one procurement.gov.ge document page: section = a key from procurement_guidance_sections, any /ka/page/ slug, or its URL. Items: title, url, kind (file|page|entry|external), date when listed. File URLs (/Files/ShowFiles?id=...) open with pdf_get_text. offset / limit (<= 200) page long lists (donor_procurement has ~365).")
+def procurement_guidance(section: str, offset: int = 0, limit: int = 100) -> dict:
+    return proc_site.guidance(section, offset, limit)
+
+
+@app.tool(description="E-library of the Dispute Resolution Council for public procurement (drc.gov.ge): no category = the 5 categories; category = legal_acts | manuals | council_activity | generalized_practice | faq -> PDF documents. The complaints and decisions themselves: procurement_dispute_search.")
+def drc_library(category: str = "") -> dict:
+    return drc_site.library(category)
+
+
+@app.tool(description="News of the Dispute Resolution Council (drc.gov.ge), newest first, 10 per page.")
+def drc_news(page: int = 1) -> dict:
+    return drc_site.posts(page)
+
+
+@app.tool(description="One Dispute Resolution Council news post (URL or slug from drc_news): title, date, text, attachments.")
+def drc_news_get(url: str) -> dict:
+    return drc_site.post(url)
+
+
+@app.tool(description="Construction price portal of the State Procurement Agency (cpp.procurement.gov.ge): every published reference-price table (machinery, labour, materials, transport ...) by year with status and record count. Recommended reference prices, not binding.")
+def construction_prices_catalogue() -> dict:
+    return cpp.catalogue()
+
+
+@app.tool(description="Search the rows of every construction reference-price table (e.g. 'ბეტონი', a code like GE110300). per_page <= 50; has_more tells whether another page exists.")
+def construction_prices_search(query: str, page: int = 1, per_page: int = 20) -> dict:
+    return cpp.search(query, page, per_page)
+
+
+@app.tool(description="One construction reference-price table page (table_id = UUID from construction_prices_catalogue / _search): columns and rows; query filters rows inside the table.")
+def construction_prices_table(table_id: str, page: int = 1, query: str = "") -> dict:
+    return cpp.table(table_id, page, query)
+
+
+_EPROC = (" Source: the e-procurement system's guest view (tenders.procurement.gov.ge) — single on-demand lookups "
+          "only, paced; call sequentially, never loop over all pages. Reference copy; data can include natural "
+          "persons (keep the warning).")
+
+
+@app.tool(description="Search public tenders (e-procurement system), newest first, 4 per page, exact total. Filters: number (NAT/SPA/... number), procuring_entity / supplier (name, 9/11-digit code or 'id:<org_id>' from procurement_org_find; an ambiguous name returns candidates and nothing is searched), supplier_result won|disqualified (needs supplier; 'won' = contract concluded), status (10 announced .. 50 winner identified, 100 failed, 110 not held, 120 terminated, 130 contract in preparation, 140 contract signed), contract_status (10 current, 20 fulfilled, 30 not fulfilled, 40 warranty), procedure_type (NAT, SPA, CON, CNT, MEP, DAP, TEP, GEO, DEP, GRA, PPP, B2B, NAT_SIMPLIFIED ...), cpv (8-digit codes), cpv_division (8-digit division from procurement_classifiers), donor, date_type registration|bidding|status with an INCLUSIVE date_from/date_to, amount_from/to (GEL), price_list true/false. The system has no region / city filter." + _EPROC)
+def procurement_tender_search(number: str = "", procuring_entity: str = "", supplier: str = "", supplier_result: str = "",
+                              status: int | None = None, contract_status: int | None = None, procedure_type: str = "",
+                              cpv: str = "", cpv_division: str = "", donor: int | None = None,
+                              date_type: str = "registration", date_from: str = "", date_to: str = "",
+                              amount_from: float | None = None, amount_to: float | None = None,
+                              price_list: bool | None = None, page: int = 1) -> dict:
+    return eproc.search_tenders(number=number, procuring_entity=procuring_entity, supplier=supplier,
+                                supplier_result=supplier_result, status=status, contract_status=contract_status,
+                                procedure_type=procedure_type, cpv=cpv, cpv_division=cpv_division, donor=donor,
+                                date_type=date_type, date_from=date_from, date_to=date_to, amount_from=amount_from,
+                                amount_to=amount_to, price_list=price_list, page=page)
+
+
+@app.tool(description="Main card of one tender (system id or tender number): procedure, status, procuring entity (+org_id), announcement and bidding dates, estimated value, CPV codes, delivery term, guarantee, bid step. Next: procurement_tender_bids / _documents / _results / _contract." + _EPROC)
+def procurement_tender_get(tender: str) -> dict:
+    return eproc.tender(tender)
+
+
+@app.tool(description="Bidders of a tender with first and last offer (amount, time), number of offers and bid_id (for procurement_bid_history)." + _EPROC)
+def procurement_tender_bids(tender: str) -> dict:
+    return eproc.tender_bids(tender)
+
+
+@app.tool(description="Every offer of one bidder in one tender (bid_id from procurement_tender_bids)." + _EPROC)
+def procurement_bid_history(tender: str, bid_id: int) -> dict:
+    return eproc.bid_history(tender, bid_id)
+
+
+@app.tool(description="Documents the bidders uploaded to a tender (price tables, certificates ...): bidder, file URL, upload time." + _EPROC)
+def procurement_tender_bidder_documents(tender: str) -> dict:
+    return eproc.tender_bidder_documents(tender)
+
+
+@app.tool(description="Tender documentation: the structured conditions as text (paged by offset / max_chars), attached files (technical specs, draft contract ...) and the ids of clarification Q&A threads (open with procurement_tender_qa). Contact-person lines are omitted." + _EPROC)
+def procurement_tender_documents(tender: str, offset: int = 0, max_chars: int = 8000) -> dict:
+    return eproc.tender_documents(tender, offset, max_chars)
+
+
+@app.tool(description="One clarification question and answer of a tender's documentation (chat_id from procurement_tender_documents)." + _EPROC)
+def procurement_tender_qa(tender: str, chat_id: int) -> dict:
+    return eproc.tender_qa(tender, chat_id)
+
+
+@app.tool(description="Tender commission results: protocols, decisions and notices (file URLs, upload time) and the disqualification / decision lines (date, bidder, decision)." + _EPROC)
+def procurement_tender_results(tender: str) -> dict:
+    return eproc.tender_results(tender)
+
+
+@app.tool(description="Contract(s) of a tender: supplier (+org_id), contract number, amount, validity, contract date, contract file, amendments / acceptance acts / penalty letters, and the ACTUAL PAYMENTS (amount, funding source, year, quarter, date, paid %)." + _EPROC)
+def procurement_tender_contract(tender: str) -> dict:
+    return eproc.tender_contract(tender)
+
+
+@app.tool(description="CMR register: simplified purchases and other directly reported contracts (2.8M+), newest first, 5 per page. date_from/date_to filter the CONTRACT date (inclusive). supplier = 9/11-digit code (match id_confirmed) or a name (resolved via the site's autocomplete; match name_only + identity_warning). purchase_type 11 simplified, 12 contest, 13 consolidated; contract_status 10/20/30/40; currency GEL|USD|EUR. Individual suppliers appear with supplier_personal_number (personal data)." + _EPROC)
+def procurement_cmr_search(number: str = "", procuring_entity: str = "", supplier: str = "",
+                           contract_status: int | None = None, purchase_type: int | None = None, cpv: str = "",
+                           cpv_division: str = "", date_from: str = "", date_to: str = "",
+                           amount_from: float | None = None, amount_to: float | None = None, currency: str = "",
+                           page: int = 1) -> dict:
+    return eproc.search_cmr(number=number, procuring_entity=procuring_entity, supplier=supplier,
+                            contract_status=contract_status, purchase_type=purchase_type, cpv=cpv,
+                            cpv_division=cpv_division, date_from=date_from, date_to=date_to,
+                            amount_from=amount_from, amount_to=amount_to, currency=currency, page=page)
+
+
+@app.tool(description="One CMR record (ssp_id from procurement_cmr_search): parties, value and its changes, value by CPV, funding, the LEGAL BASIS of the simplified purchase, contract number / date / validity, attached contract file(s)." + _EPROC)
+def procurement_cmr_get(ssp_id: int) -> dict:
+    return eproc.cmr(ssp_id)
+
+
+@app.tool(description="Contracts signed under consolidated tenders (central purchasing body), 4 per page, with sum_contract_amounts and sum_actual_payments over the whole result. date_type registration|contract, inclusive dates." + _EPROC)
+def procurement_con_search(tender_number: str = "", registration_number: str = "", procuring_entity: str = "",
+                           supplier: str = "", contract_status: int | None = None, cpv: str = "",
+                           cpv_division: str = "", date_type: str = "contract", date_from: str = "",
+                           date_to: str = "", amount_from: float | None = None, amount_to: float | None = None,
+                           page: int = 1) -> dict:
+    return eproc.search_con(tender_number=tender_number, registration_number=registration_number,
+                            procuring_entity=procuring_entity, supplier=supplier, contract_status=contract_status,
+                            cpv=cpv, cpv_division=cpv_division, date_type=date_type, date_from=date_from,
+                            date_to=date_to, amount_from=amount_from, amount_to=amount_to, page=page)
+
+
+@app.tool(description="One consolidated-tender contract (con_agr_id from procurement_con_search): parties, numbers, dates, value, CPV, funding, documents, payments." + _EPROC)
+def procurement_con_get(con_agr_id: int) -> dict:
+    return eproc.con_contract(con_agr_id)
+
+
+@app.tool(description="Requests to the Procurement Agency for CONSENT to a simplified purchase (emergency, exclusive right, events of state importance ...) and the Agency's answer, newest first, 5 per page. status 20..180 (50 consent, 100 refusal, 130 published ...), basis 100 exclusive right, 200 emergency, 300 post-emergency, 400 quality, 500 events, 600 amendment; dates inclusive." + _EPROC)
+def procurement_smp_search(number: str = "", status: int | None = None, procuring_entity: str = "", supplier: str = "",
+                           basis: int | None = None, cpv: str = "", cpv_division: str = "", date_from: str = "",
+                           date_to: str = "", amount_from: float | None = None, amount_to: float | None = None,
+                           currency: str = "", page: int = 1) -> dict:
+    return eproc.search_smp(number=number, status=status, procuring_entity=procuring_entity, supplier=supplier,
+                            basis=basis, cpv=cpv, cpv_division=cpv_division, date_from=date_from, date_to=date_to,
+                            amount_from=amount_from, amount_to=amount_to, currency=currency, page=page)
+
+
+@app.tool(description="One simplified-purchase consent request (smp_id): entity, legal basis, value, CPV, the justification questionnaire, attached files (government orders, invoices, specs) and the comments / Agency answer." + _EPROC)
+def procurement_smp_get(smp_id: int) -> dict:
+    return eproc.smp(smp_id)
+
+
+@app.tool(description="Annual procurement plans (ePLAN), 10 per page: year, entity, total, plan number, status. status / funding / method codes: procurement_classifiers('plans'). No date filter (broken on the site; use year)." + _EPROC)
+def procurement_plan_search(number: str = "", procuring_entity: str = "", year: int | None = None,
+                            status: int | None = None, funding: int | None = None, method: int | None = None,
+                            cpv: str = "", cpv_division: str = "", amount_from: float | None = None,
+                            amount_to: float | None = None, multiyear: bool = False, page: int = 1) -> dict:
+    return eproc.search_plans(number=number, procuring_entity=procuring_entity, year=year, status=status,
+                              funding=funding, method=method, cpv=cpv, cpv_division=cpv_division,
+                              amount_from=amount_from, amount_to=amount_to, multiyear=multiyear, page=page)
+
+
+@app.tool(description="Every line of one annual procurement plan (plan_id): CPV, estimated value, procurement method, quarters, basis, funding, flags, times." + _EPROC)
+def procurement_plan_get(plan_id: int) -> dict:
+    return eproc.plan(plan_id)
+
+
+@app.tool(description="Market-research notices (MRS) of the e-procurement system, newest first, 5 per page. procedure 1 simplified purchase (default), 2 electronic procurement, 3 other; date_type registration|bidding|status, inclusive dates." + _EPROC)
+def procurement_market_research_search(number: str = "", procedure: int = 1, procuring_entity: str = "",
+                                       status: int | None = None, cpv: str = "", cpv_division: str = "",
+                                       date_type: str = "registration", date_from: str = "", date_to: str = "",
+                                       page: int = 1) -> dict:
+    return eproc.search_market_research(number=number, procedure=procedure, procuring_entity=procuring_entity,
+                                        status=status, cpv=cpv, cpv_division=cpv_division, date_type=date_type,
+                                        date_from=date_from, date_to=date_to, page=page)
+
+
+@app.tool(description="One market-research notice (qep_id): procedure, dates, status, entity, object description, value, delivery term, CPV, files." + _EPROC)
+def procurement_market_research_get(qep_id: int) -> dict:
+    return eproc.market_research(qep_id)
+
+
+@app.tool(description="Find organisations registered in the e-procurement system by name (>= 3 chars) or 9/11-digit code: org_id (use as 'id:<org_id>' in other filters), name, code, match. role supplier | procuring_entity. At most 50 names." + _EPROC)
+def procurement_org_find(query: str, role: str = "supplier") -> dict:
+    return eproc.find_organizations(query, role)
+
+
+@app.tool(description="Profile of a supplier or procuring entity (org_id): legal form, name, code, country, city, address, website, registered CPV areas. Phones, e-mails and contact persons are omitted." + _EPROC)
+def procurement_org_profile(org_id: int) -> dict:
+    return eproc.org_profile(org_id)
+
+
+@app.tool(description="CPV codes by a Georgian word (>= 3 chars): code, name, level, leaf. Codes go into the cpv filters of the procurement search tools." + _EPROC)
+def procurement_cpv_search(query: str) -> dict:
+    return eproc.cpv_search(query)
+
+
+@app.tool(description="Option lists of a procurement search form: module tenders | market_research | cmr | con | smp | plans -> {field: [{value, label}]} and the 273 CPV divisions (cpv_division values)." + _EPROC)
+def procurement_classifiers(module: str = "tenders") -> dict:
+    return eproc.classifiers(module)
+
+
+@app.tool(description="The last 5 tender status changes system-wide." + _EPROC)
+def procurement_latest_events() -> dict:
+    return eproc.latest_events()
 
 
 @app.tool(description="Roster of arbitrators of the Georgian International Arbitration Centre (GIAC, ~94): name search (Latin script, any order, diacritic-insensitive; match name_only) → name and CV PDF link (read with pdf_get_text). This is one institution's roster — Georgia has no central register of arbitrators." + _REG)

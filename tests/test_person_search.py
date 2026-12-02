@@ -41,6 +41,7 @@ METHODS = {
     "mediators": ("search",),
     "declarations": ("search",),
     "sakpatenti": ("search_trademarks",),
+    "saras_registers": ("certified_accountants", "aml_accountants", "public_notices"),
 }
 
 
@@ -138,6 +139,9 @@ def test_name_mode_routing():
     assert byname[("company_registry", "find_participations")] == {"first_name": "Testa", "last_name": "Testadze"}
     assert byname[("lien_registry", "search")] == {"name": "Testa Testadze"}
     assert byname[("auditors", "auditors")] == {"last_name": "Testadze"}
+    assert byname[("saras_registers", "certified_accountants")] == {"first_name": "Testa", "last_name": "Testadze"}
+    assert byname[("saras_registers", "aml_accountants")] == {"last_name": "Testadze", "first_name": "Testa"}
+    assert byname[("saras_registers", "public_notices")] == {"name": "Testadze"}
     assert byname[("geostat", "search")] in ({"head_name": "Testa Testadze"}, {"partner_name": "Testa Testadze"})
     pa = byname[("property_registry", "applications")]
     assert pa["person"] == "Testa Testadze" and len(pa["date_from"]) == 10   # short window given
@@ -336,7 +340,7 @@ def test_full_number_never_in_output():
 
 
 def test_person_sources_table():
-    assert list(PERSON_SOURCES)[0] == "company_participations" and len(PERSON_SOURCES) == 19
+    assert list(PERSON_SOURCES)[0] == "company_participations" and len(PERSON_SOURCES) == 22
     for k, m in PERSON_SOURCES.items():
         assert set(m) == {"modes", "host", "opt_in", "label"} and m["modes"] and m["label"], k
         assert set(m["modes"]) <= {"name", "number"}
@@ -364,6 +368,8 @@ def test_hosts_match_wrapper_base_urls():
         "court_hearings": cr.HearingScheduleAPI.COURTS["tbilisi_city"]["base"], "lawyers": rg.LawyerRegistryAPI.PAGE,
         "notaries": rg.NotaryAPI.BASE, "auditors": rg.AuditorRegistryAPI.BASE, "mediators": rg.MediatorRegistryAPI.BASE,
         "asset_declarations": ac.AssetDeclarationsAPI.BASE, "sakpatenti": ip_api.SakpatentiAPI.BASE,
+        "certified_accountants": rg.AuditorRegistryAPI.BASE, "aml_accountants": rg.AuditorRegistryAPI.BASE,
+        "saras_notices": rg.AuditorRegistryAPI.BASE,
     }
     assert set(expect) == set(PERSON_SOURCES)
     for k, url in expect.items():

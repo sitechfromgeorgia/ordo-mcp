@@ -1,0 +1,408 @@
+{
+      "2731":{
+        "name": "აბაშის მუნიციპალიტეტი",
+        "flag": "Abasha.png",
+        "clientId": 2731,
+        "disabled": false
+      },
+      "5367":{
+        "name": "ადიგენის მუნიციპალიტეტი",
+        "flag": "Adigeni.png",
+        "clientId": 5367,
+        "disabled": false
+      },
+      "2755":{
+        "name": "ამბროლაურის მუნიციპალიტეტი",
+        "flag": "Ambrolauri.png",
+        "clientId": 2755,
+        "disabled": false
+      },
+      "5375":{
+        "name": "ასპინძის მუნიციპალიტეტი",
+        "flag": "Aspindza.png",
+        "clientId": 5375,
+        "disabled": false
+      },
+      "5371":{
+        "name": "ახალქალაქის მუნიციპალიტეტი",
+        "flag": "Akhalkalaki.png",
+        "clientId": 5371,
+        "disabled": false
+      },
+      "2740":{
+        "name": "ახალციხის მუნიციპალიტეტი",
+        "flag": "Akhaltsikhe.png",
+        "clientId": 2740,
+        "disabled": false
+      },
+      "4096":{
+        "name": "ახმეტის მუნიციპალიტეტი",
+        "flag": "Akhmeta.png",
+        "clientId": 4096,
+        "disabled": false
+      },
+
+      "2715":{
+        "name": "თვითმმართველი ქალაქი ბათუმი",
+        "flag": "Batumi.png",
+        "clientId": 2715,
+        "disabled": false
+      },
+      "4113":{
+        "name": "ბაღდათის მუნიციპალიტეტი",
+        "flag": "Bagdati.png",
+        "clientId": 4113,
+        "disabled": false
+      },
+      "5361":{
+        "name": "ბოლნისის მუნიციპალიტეტი",
+        "flag": "Bolnisi.png",
+        "clientId": 5361,
+        "disabled": false
+      },
+      "2742":{
+        "name": "ბორჯომის მუნიციპალიტეტი",
+        "flag": "Borjomi.png",
+        "clientId": 2742,
+        "disabled": false
+      },
+      "2752":{
+        "name": "გარდაბნის მუნიციპალიტეტი",
+        "flag": "Gardabani.png",
+        "clientId": 2752,
+        "disabled": false
+      },
+      "2744":{
+        "name": "გორის მუნიციპალიტეტი",
+        "flag": "Gori.png",
+        "clientId": 2744,
+        "disabled": false
+      },
+      "4092":{
+        "name": "გურჯანიის მუნიციპალიტეტი",
+        "flag": "Gurjaani.png",
+        "clientId": 4092,
+        "disabled": false
+      },
+
+      "4123":{
+        "name": "დედოფლისწყაროს მუნიციპალიტეტი",
+        "flag": "Dedoplistsqaro.png",
+        "clientId": 4123,
+        "disabled": false
+      },
+      "5363":{
+        "name": "დმანისის მუნიციპალიტეტი",
+        "flag": "Dmanisi.png",
+        "clientId": 5363,
+        "disabled": false
+      },
+      "5387":{
+        "name": "დუშეთის მუნიციპალიტეტი",
+        "flag": "Dusheti.png",
+        "clientId": 5387,
+        "disabled": false
+      },
+
+      "4115":{
+        "name": "ვანის მუნიციპალიტეტი",
+        "flag": "Vani.png",
+        "clientId": 4115,
+        "disabled": false
+      },
+
+      "2738":{
+        "name": "ზესტაფონის მუნიციპალიტეტი",
+        "flag": "Zestaponi.png",
+        "clientId": 2738,
+        "disabled": false
+      },
+      "2725":{
+        "name": "ზუგდიდის მუნიციპალიტეტი",
+        "flag": "Zugdidi.png",
+        "clientId": 2725,
+        "disabled": false
+      },
+
+      "41":{
+        "name": "ქალაქ თბილისის მუნიციპალიტეტი",
+        "flag": "Tbilisi.png",
+        "clientId": 41,
+        "disabled": false
+      },
+      "5379":{
+        "name": "თეთრიწყაროს მუნიციპალიტეტი",
+        "flag": "tetriwyaro.png",
+        "clientId": 5379,
+        "disabled": false
+      },
+      "102":{
+        "name": "თელავის მუნიციპალიტეტი",
+        "flag": "Telavi.png",
+        "clientId": 102,
+        "disabled": false
+      },
+      "2736":{
+        "name": "თერჯოლის მუნიციპალიტეტი",
+        "flag": "Terjola.png",
+        "clientId": 2736,
+        "disabled": false
+      },
+      "5385":{
+        "name": "თიანეთის მუნიციპალიტეტი",
+        "flag": "Tianeti.png",
+        "clientId": 5385,
+        "disabled": false
+      },
+
+      "4100":{
+        "name": "კასპის მუნიციპალიტეტი",
+        "flag": "Kaspi.png",
+        "clientId": 4100,
+        "disabled": false
+      },
+
+      "4090":{
+        "name": "ლაგოდეხის მუნიციპალიტეტი",
+        "flag": "Lagodekhi.png",
+        "clientId": 4090,
+        "disabled": false
+      },
+      "2719":{
+        "name": "ლანჩხუთის მუნიციპალიტეტი",
+        "flag": "Lanchkhuti.png",
+        "clientId": 2719,
+        "disabled": false
+      },
+      "5351":{
+        "name": "ლენტეხის მუნიციპალიტეტი",
+        "flag": "Lentekhi.png",
+        "clientId": 5351,
+        "disabled": false
+      },
+
+      "2750":{
+        "name": "მარნეულის მუნიციპალიტეტი",
+        "flag": "Marneuli.png",
+        "clientId": 2750,
+        "disabled": false
+      },
+      "4121":{
+        "name": "მარტვილის მუნიციპალიტეტი",
+        "flag": "Martvili.png",
+        "clientId": 4121,
+        "disabled": false
+      },
+      "5389":{
+        "name": "მესტიის მუნიციპალიტეტი",
+        "flag": "Mestia.png",
+        "clientId": 5389,
+        "disabled": false
+      },
+      "2746":{
+        "name": "მცხეთის მუნიციპალიტეტი",
+        "flag": "Mtskheta.png",
+        "clientId": 2746,
+        "disabled": false
+      },
+
+      "5377":{
+        "name": "ნინოწმინდის მუნიციპალიტეტი",
+        "flag": "Ninotsminda.png",
+        "clientId": 5377,
+        "disabled": false
+      },
+
+      "2717":{
+        "name": "ოზურგეთის მუნიციპალიტეტი",
+        "flag": "Ozurgeti.png",
+        "clientId": 2717,
+        "disabled": false
+      },
+      "4104":{
+        "name": "ონის მუნიციპალიტეტი",
+        "flag": "Oni.png",
+        "clientId": 4104,
+        "disabled": false
+      },
+
+      "2748":{
+        "name": "თვითმმართველი ქალაქი რუსთავი",
+        "flag": "Rustavi.png",
+        "clientId": 2748,
+        "disabled": false
+      },
+
+      "4127":{
+        "name": "საგარეჯოს მუნიციპალიტეტი",
+        "flag": "Sagarejo.png",
+        "clientId": 4127,
+        "disabled": false
+      },
+      "4117":{
+        "name": "სამტრედიის მუნიციპალიტეტი",
+        "flag": "Samtredia.png",
+        "clientId": 4117,
+        "disabled": false
+      },
+      "4110":{
+        "name": "საჩხერის მუნიციპალიტეტი",
+        "flag": "Sachkhere.png",
+        "clientId": 4110,
+        "disabled": false
+      },
+      "2729":{
+        "name": "სენაკის მუნიციპალიტეტი",
+        "flag": "Senaki.png",
+        "clientId": 2729,
+        "disabled": false
+      },
+      "4125":{
+        "name": "სიღნაღის მუნიციპალიტეტი",
+        "flag": "Signagi.png",
+        "clientId": 4125,
+        "disabled": false
+      },
+
+      "4105":{
+        "name": "ტყიბულის მუნიციპალიტეტი",
+        "flag": "Tkibuli.png",
+        "clientId": 4105,
+        "disabled": false
+      },
+
+      "2723":{
+        "name": "თვითმმართველი ქალაქი ფოთი",
+        "flag": "Poti.png",
+        "clientId": 2723,
+        "disabled": false
+      },
+
+      "5359":{
+        "name": "ქარელის მუნიციპალიტეტი",
+        "flag": "Kareli.png",
+        "clientId": 5359,
+        "disabled": false
+      },
+      "5349":{
+        "name": "ქედის მუნიციპალიტეტი",
+        "flag": "Kedi.png",
+        "clientId": 5349,
+        "disabled": false
+      },
+      "5369":{
+        "name": "ქობულეთის მუნიციპალიტეტი",
+        "flag": "Kobuleti.png",
+        "clientId": 5369,
+        "disabled": false
+      },
+      "110":{
+        "name": "თვითმმართველი ქალაქი ქუთაისი",
+        "flag": "Kutaisi.png",
+        "clientId": 110,
+        "disabled": false
+      },
+
+      "5357":{
+        "name": "ყაზბეგის მუნიციპალიტეტი",
+        "flag": "Kazbegi.png",
+        "clientId": 5357,
+        "disabled": false
+      },
+      "4094":{
+        "name": "ყვარლის მუნიციპალიტეტი",
+        "flag": "Kvareli.png",
+        "clientId": 4094,
+        "disabled": false
+      },
+
+      "5355":{
+        "name": "შუახევის მუნიციპალიტეტი",
+        "flag": "Shuakhevi.png",
+        "clientId": 5355,
+        "disabled": false
+      },
+
+      "2721":{
+        "name": "ჩოხატაურის მუნიციპალიტეტი",
+        "flag": "Chokhatauri.png",
+        "clientId": 2721,
+        "disabled": false
+      },
+      "5365":{
+        "name": "ჩხოროწყუს მუნიციპალიტეტი",
+        "flag": "Chkhorotsku.png",
+        "clientId": 5365,
+        "disabled": false
+      },
+
+      "4102":{
+        "name": "ცაგერის მუნიციპალიტეტი",
+        "flag": "Tsageri.png",
+        "clientId": 4102,
+        "disabled": false
+      },
+
+      "5381":{
+        "name": "წალენჯიხის მუნიციპალიტეტი",
+        "flag": "Tsalenjikha.png",
+        "clientId": 5381,
+        "disabled": false
+      },
+      "5373":{
+        "name": "წალკის მუნიციპალიტეტი",
+        "flag": "Tsalka.png",
+        "clientId": 5373,
+        "disabled": false
+      },
+      "2734":{
+        "name": "წყალტუბოს მუნიციპალიტეტი",
+        "flag": "Tskhaltubo.png",
+        "clientId": 2734,
+        "disabled": false
+      },
+
+      "4108":{
+        "name": "ჭიათურის მუნიციპალიტეტი",
+        "flag": "Chiatura.png",
+        "clientId": 4108,
+        "disabled": false
+      },
+
+      "4112":{
+        "name": "ხარაგაულის მუნიციპალიტეტი",
+        "flag": "Kharagauli.png",
+        "clientId": 4112,
+        "disabled": false
+      },
+      "4098":{
+        "name": "ხაშურის მუნიციპალიტეტი",
+        "flag": "Khashuri.png",
+        "clientId": 4098,
+        "disabled": false
+      },
+      "5383":{
+        "name": "ხელვაჩაურის მუნიციპალიტეტი",
+        "flag": "khelvachauri.png",
+        "clientId": 5383,
+        "disabled": false
+      },
+      "2727":{
+        "name": "ხობის მუნიციპალიტეტი",
+        "flag": "Khobi.png",
+        "clientId": 2727,
+        "disabled": false
+      },
+      "4119":{
+        "name": "ხონის მუნიციპალიტეტი",
+        "flag": "Khoni.png",
+        "clientId": 4119,
+        "disabled": false
+      },
+      "5353":{
+        "name": "ხულოს მუნიციპალიტეტი",
+        "flag": "Khulo.png",
+        "clientId": 5353,
+        "disabled": false
+      }
+}

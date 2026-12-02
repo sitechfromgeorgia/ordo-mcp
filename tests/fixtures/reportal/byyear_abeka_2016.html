@@ -1,0 +1,242 @@
+
+
+<ul class="nav nav-tabs nav-tabs-secondary" id="all_tabs">
+    <li class="report-tabs-li"><a href="#reports-reports"  data-toggle="tab" data-open="#reports-reports">ანგარიშგება</a></li>
+    <li class="report-tabs-li"><a href="#reports-audit" data-toggle="tab" data-open="#reports-audit">აუდიტი</a></li>
+    <li class="report-tabs-li"><a href="#reports-group" data-toggle="tab" data-open="#reports-group">ჯგუფის სტრუქტურა</a></li>
+</ul>
+<div class="tab-content">
+    
+
+
+
+    
+<div role="tabpanel" class="tab-reports tab-pane fade active show" id="reports-reports">
+
+    
+
+        <div class="alert alert-warning mb-68" role="alert">
+            <h2>ანგარიშგებების სანახავად გაიარეთ ავტორიზაცია</h2>
+        </div>
+
+</div>
+
+
+<style>
+    .reportal-tooltip-box:hover .reportal-tooltip {
+        opacity: 1;
+        bottom: calc( 100% + 5px);
+        transition: 0.4s;
+    }
+    
+    .reportal-tooltip {
+        background: #F9FBFF;
+        border: 1px solid #DFDFDF;
+        border-radius: 3px;
+        padding: 14px 8px 18px;
+        font-size: 12px;
+        line-height: 18px;
+        color: #225290;
+        font-family: 'MarkGEOBold';
+        position: absolute;
+        left: 50%;
+        bottom: calc( 100% + 10px);
+        transform: translateX(-50%);
+        width: 230px;
+        opacity: 0;
+        pointer-events: none;
+    }
+
+    .position-relative.reportal-tooltip-box {
+        margin-bottom: 8px;
+    }
+
+    .position-relative.reportal-tooltip-box:last-child {
+        margin-bottom: 0;
+    }
+
+    .reportal-tooltip-box, 
+    .reportal-tooltip-box a {
+        display: flex;
+        align-items: flex-start;
+        justify-content: center;
+    }
+
+    .reportal-tooltip-box svg {
+        min-width: 20px;
+        min-height: 20px;
+        margin-left: 8px;
+    }
+
+    .reportal-tooltip::after {
+        content: '';
+        position: absolute;
+        bottom: -1px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 82px;
+        background: #225290;
+        height: 1px;
+    }
+
+    .reportal-tooltip::before {
+        content: '';
+        position: absolute;
+        bottom: -7px;
+        left: 50%;
+        transform: translateX(-50%);
+        border-left: 6px solid transparent;
+        border-right: 6px solid transparent;
+        border-top: 6px solid #225290;
+    }
+
+    @media (max-width: 1200px) {
+        .reportal-table-box {
+            overflow-x: auto;
+        }
+    }
+
+    @media (max-width:640px){
+        .inner-heading span {
+            display: none;
+        }
+    }
+
+    
+</style>
+    
+<div role="tabpanel" class="tab-reports tab-pane fade" id="reports-audit">
+    <table class="table table-vertical-horizontal grid-three mb-117 mt-medium" cellspacing="0" rules="all" border="1" id="table-audit" >
+        <thead>
+            <tr>
+                <th>
+
+                </th>
+            </tr>
+        </thead>
+        <tbody>
+            <tr>
+                <td scope="col">ანგარიშგების წელი</td>
+            </tr>
+            <tr>
+                <td scope="col">გარიგების პარტნიორის სახელი გვარი</td>
+            </tr>
+            <tr>
+
+                <td scope="col">გარიგების პარტნიორისსარეგისტრაციო ნომერი</td>
+            </tr>
+            <tr>
+
+                <td scope="col">აუდიტორული ფირმის სახელწოდება</td>
+            </tr>
+            <tr>
+                <td scope="col">აუდიტორული ფირმის საიდენტიფიკაციო ნომერი</td>
+            </tr>
+            <tr>
+                <td scope="col">სდპ აუდიტის ჩატარების უფლებამოსილება</td>
+            </tr>
+        </tbody>
+
+    </table>
+</div>
+    <div role="tabpanel" class="tab-pane fade" id="reports-group">
+    <table class="table table-rounded table-default grid-four mb-117 mt-medium"
+           id="p_lt_ctl04_pageplaceholder_p_lt_ctl00_ReportalForms_RadGrid5">
+        <thead class="thead-primary">
+            <tr>
+                <th scope="col">მშობელი/შვილობილი საწარმო</th>
+                <th scope="col">საფირმო სახელწოდება</th>
+                <th scope="col">საიდენტიფიკაციო ნომერი</th>
+                <th scope="col">რეგისტრაციის ქვეყანა</th>
+                <th scope="col">წილი %</th>
+                <th scope="col">აღარ არის შვილობილი</th>
+
+            </tr>
+        </thead>
+        <tbody id="reports-group-tbody">
+        </tbody>
+    </table>
+</div>
+
+
+
+</div>
+
+<script>
+
+
+    $(document).on('click', '#have-code-btn', function (e) {
+        e.preventDefault();
+        $(".request-part-1").hide();
+        $(".request-part-2").show();
+        $("#report-request-phone").val('')
+        return;
+    });
+    $(document).on('click', '.request-digital-form-btn', function (e) {
+        e.preventDefault();
+        var id = $(this).data('rid');
+        $("#report-request-phone").data('rid', id);
+        $("#report-request-code").data('rid', id);
+
+        $("#show-form").show();
+        $(".request-part-1").show();
+        $(".request-part-2").hide();
+    })
+
+    $(document).ready(function () {
+        setTimeout(function () {
+            $("#report-request-phone").mask("5(99) 99-99-99");
+        }, 1000);
+    });
+
+    $(document).on('click', '#request-code-btn', function (e) {
+        e.preventDefault();
+        var phone = $("#report-request-phone").val().replace(/\D/g, '');
+        var reportId = $("#report-request-phone").data('rid');
+        if (phone.length != 9) {
+            $("#request-alert").show()
+            $("#request-alert").text('ტელეფონის ნომერი არასწორია')
+            return;
+        }
+
+        $("#request-alert").hide()
+
+        fetch(`/ka/Reports/RequestCode?phone=${phone}&reportId=${reportId}`)
+            .then(function (res) {
+                return res.json();
+            }).then(function (res) {
+                if (res.res == true) {
+                    $(".request-part-1").hide();
+                    $(".request-part-2").show();
+                    $("#report-request-phone").val('')
+                } else {
+                    $("#request-alert").show()
+                    $("#request-alert").text('თქვენ არასწორად შეიყვანეთ ტელეფონის ნომერი ან ამოგეწურათ გაგზავნის ლიმიტი')
+                }
+            })
+    });
+
+
+    $(document).on('click', '#request-get-file', function (e) {
+        e.preventDefault();
+        var code = $("#report-request-code").val();
+        var reportId = $("#report-request-phone").data('rid');
+
+        if (code.length < 5) {
+            $("#request-alert").show()
+            $("#request-alert").text('კოდი არასწორია')
+            return;
+        }
+
+        var win = window.open(`/ka/Reports/DownloadReport?code=${code}&reportId=${reportId}`, '_blank');
+        if (win) {
+            //Browser has allowed it to be opened
+            win.focus();
+        } else {
+            //Browser has blocked it
+            alert('Please allow popups for this website');
+        }
+
+
+    });
+</script>

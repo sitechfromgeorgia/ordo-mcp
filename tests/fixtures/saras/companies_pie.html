@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html><body>
+<!-- trimmed capture: site menu, scripts and footer removed -->
+<div class="row" id="css-table">
+                <div class="page-block">
+                    <div class="col">
+                        
+
+
+
+<div class="shida-gverdi1 col-md-12">
+    <div class="header-box">
+        <h1 class="page-title pull-left">აუდიტორული ფირმები</h1>
+
+
+        <div style="margin-bottom: 10px;" class="clearfix"></div>
+        <div style="display: flow-root;">
+            <a href="https://saras.gov.ge/company" class="reg-link pull-right" target="_blank" style="border-left:1px solid #6699c5; padding-left:17px;line-height: 12px;">სარეგისტრაციო განაცხადის შევსება</a>
+                <a href="/Content/files/Authority_and_Monitoring_result_GEO.PDF" class="reg-link pull-right" target="_blank" style="margin-right:17px;line-height: 12px;">მონიტორინგის შედეგად მინიჭებული/განსაზღვრული უფლებამოსილების განმარტება</a>
+        </div>
+
+        <hr />
+    </div>
+<form action="/ka/Companies" method="get">        <div class="row input-box">
+            <div class="col-md-4">
+                <div class="form-group">
+                    <label class="control-label">საიდენტიფიკაციო ნომერი</label>
+                    <input class="form-control" id="IdCode" name="IdCode" type="text" value="" />
+                </div>
+                <div class="form-group">
+                    <label class="control-label" style="max-width: 202px; width: 202px; float: left; margin-top:7px;">
+                        <input data-val="true" data-val-required="The Statutory field is required." id="Statutory" name="Statutory" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="Statutory" type="hidden" value="false" />
+                        <span>
+                            სავალდებულო
+                        </span>
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label class="control-label" style="max-width: 202px; width: 202px; float: left; margin-top:7px;">
+                        <input data-val="true" data-val-required="The NonStatutory field is required." id="NonStatutory" name="NonStatutory" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="NonStatutory" type="hidden" value="false" />
+                        <span>
+                            არასავალდებულო
+                        </span>
+                    </label>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="form-group">
+                    <label class="control-label">ქალაქი (მისამართი)</label>
+                    <select class="form-control" data-val="true" data-val-number="The field CityId must be a number." id="CityId" name="CityId" onchange="GetContent()"><option value=""></option>
+<option value="1">თბილისი</option>
+<option value="2">ბათუმი</option>
+<option value="3">ქუთაისი</option>
+<option value="4">რუსთავი</option>
+<option value="5">გორი</option>
+<option value="6">ზუგდიდი</option>
+<option value="7">ფოთი</option>
+<option value="8">ხაშური</option>
+<option value="9">სამტრედია</option>
+<option value="10">სენაკი</option>
+<option value="11">ზესტაფონი</option>
+<option value="12">მარნეული</option>
+<option value="13">თელავი</option>
+<option value="14">ახალციხე</option>
+<option value="15">ქობულეთი</option>
+<option value="16">ოზურგეთი</option>
+<option value="17">კასპი</option>
+<option value="18">ჭიათურა</option>
+<option value="19">წყალტუბო</option>
+<option value="20">საგარეჯო</option>
+<option value="21">გარდაბანი</option>
+<option value="22">ბორჯომი</option>
+<option value="23">ტყიბული</option>
+<option value="24">ხონი</option>
+<option value="25">ბოლნისი</option>
+<option value="26">ახალქალაქი</option>
+<option value="27">გურჯაანი</option>
+<option value="28">მცხეთა</option>
+<option value="29">ყვარელი</option>
+<option value="30">ახმეტა</option>
+<option value="31">ქარელი</option>
+<option value="32">ლანჩხუთი</option>
+<option value="33">დუშეთი</option>
+<option value="34">საჩხერე</option>
+<option value="35">დედოფლისწყარო</option>
+<option value="36">ლაგოდეხი</option>
+<option value="37">ნინოწმინდა</option>
+<option value="38">აბაშა</option>
+<option value="39">წნორი</option>
+<option value="40">თერჯოლა</option>
+<option value="41">მარტვილი</option>
+<option value="42">ხობი</option>
+<option value="43">წალენჯიხა</option>
+<option value="44">ვანი</option>
+<option value="45">ბაღდათი</option>
+<option value="46">ვალე</option>
+<option value="47">თეთრიწყარო</option>
+<option value="48">დმანისი</option>
+<option value="49">ონი</option>
+<option value="50">წალკა</option>
+<option value="51">ამბროლაური</option>
+<option value="52">სიღნაღი</option>
+<option value="53">ცაგერი</option>
+<option value="54">ჯვარი</option>
+<option value="55">მოსკოვი</option>
+<option value="56">გალი</option>
+<option value="57">გაგრა</option>
+<option value="58">ჩხოროწყუ</option>
+<option value="59">საჩხერე</option>
+<option value="60">ჩოხატაური</option>
+</select>
+                </div>
+            </div>
+            <div class="col-md-4">
+                <div class="form-group">
+                    <label class="control-label">დასახელება</label>
+                    <input class="form-control" id="Name" name="Name" type="text" value="" />
+                </div>
+                <div class="form-group">
+                    <label class="control-label" style="max-width: 202px; width: 202px; float: left; margin-top:7px;">
+                        <input data-val="true" data-val-required="The HasQaulityControl field is required." id="HasQaulityControl" name="HasQaulityControl" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="HasQaulityControl" type="hidden" value="false" />
+                        <span>
+                            ჩატარდა მონიტორინგი
+                        </span>
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label class="control-label" style="max-width: 202px; width: 202px; float: left; margin-top:7px;">
+                        <input data-val="true" data-val-required="The WorkingProcess field is required." id="WorkingProcess" name="WorkingProcess" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="WorkingProcess" type="hidden" value="false" />
+                        <span>მიმდინარეობს შესწავლა</span>
+                    </label>
+                </div>
+                <div class="form-group">
+                    <label class="control-label" for="IsAuthority" style="max-width: 210px; width: 210px; float: left; margin-top:7px;">
+                        <input checked="checked" data-val="true" data-val-required="The IsAuthority field is required." id="IsAuthority" name="IsAuthority" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="IsAuthority" type="hidden" value="false" />
+                        <span>სდპ აუდიტის უფლებამოსილება</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+        <div class="row input-box">
+            <div class="col-md-12">
+                <div class="form-group">
+                    <label class="control-label"> </label>
+                    <div class="clearfix"></div>
+                    <input type="submit" value=ძებნა class="search-box pull-right" />
+                </div>
+            </div>
+        </div>
+</form>    <hr />
+
+    <table class="table table-bordered table-responsive lits-table" id="auditor-insurance">
+        <thead>
+            <tr>
+                <th scope="col"><a>სარეგისტრაციო ნომერი</a></th>
+                <th scope="col"><a>საიდენტიფიკაციო ნომერი</a></th>
+                <th scope="col"><a>დასახელება</a></th>
+                
+                <th scope="col"><a>უფლებამოსილება</a></th>
+                <th scope="col"><a>ჩატარდა მონიტორინგი</a></th>
+                <th scope="col"><a>შეზღუდვა</a></th>
+                <th scope="col"><a>სრული ინფორმაცია</a></th>
+                <th style="width:47px;"></th>
+
+            </tr>
+        </thead>
+            <tbody>
+                    <tr>
+                        <td>SARAS-F-279563</td>
+                        <td>202449207</td>
+                        <td>შპს არესემ საქართველო</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/19" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-351066</td>
+                        <td>212816032</td>
+                        <td>შპს აუდიტ-პროფესიონალი</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/86" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-329406</td>
+                        <td>211325056</td>
+                        <td>შპს ბეიკერ ტილი ჯორჯია</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/20" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-114094</td>
+                        <td>205145403</td>
+                        <td>შპს ბიდიო აუდიტი</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/23" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-780146</td>
+                        <td>200136600</td>
+                        <td>შპს გრანთ თორნთონ</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/123" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-107265</td>
+                        <td>204422240</td>
+                        <td>შპს დელოიტი და ტუში</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/14" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-344896</td>
+                        <td>405193124</td>
+                        <td>შპს ეკოვის საქართველო აუდიტი</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/270" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-855308</td>
+                        <td>204441158</td>
+                        <td>შპს იუაი</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/12" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-469079</td>
+                        <td>201950996</td>
+                        <td>შპს კონსაუდი</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/22" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+                    <tr>
+                        <td>SARAS-F-320544</td>
+                        <td>206331691</td>
+                        <td>შპს მოორ ეიბისი</td>
+                        <td>სავალდებულო</td>
+                        <td>კი</td>
+                        <td></td>
+                        
+                        <td>
+                                <a href="/ka/Companies/Detail/42" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                        </td>
+
+                        <td style="text-align:right;padding-right:0px;">
+<a href="#" style="float: left;"><i style="color:green" class="glyphicon glyphicon-info-first info-first" data-toggle="tooltip" data-placement="left" title="მინიჭებული აქვს სდპ აუდიტის უფლებამოსილება"></i></a>                            
+                        </td>
+
+                    </tr>
+            </tbody>
+            <tfoot>
+                <tr class="unselected">
+                    <td colspan="10">
+                            <div class="pagination-wrap">
+                                <ul class="pagination">
+
+
+
+                                        <li class="active">
+
+                                            <a href="/ka/Companies?page=1&amp;Statutory=False&amp;NonStatutory=False&amp;IsAuthority=True&amp;HasQaulityControl=False&amp;HasIncome=False&amp;WorkingProcess=False">1</a>
+
+                                        </li>
+                                        <li class="">
+
+                                            <a href="/ka/Companies?page=2&amp;Statutory=False&amp;NonStatutory=False&amp;IsAuthority=True&amp;HasQaulityControl=False&amp;HasIncome=False&amp;WorkingProcess=False">2</a>
+
+                                        </li>
+
+                                        <li>
+                                            <a href="/ka/Companies?page=2&amp;Statutory=False&amp;NonStatutory=False&amp;IsAuthority=True&amp;HasQaulityControl=False&amp;HasIncome=False&amp;WorkingProcess=False">&gt;</a>
+                                        </li>
+                                </ul>
+                                <p class="pull-right table-summary">ჩანაწერი გვერდზე: 15</p>
+                            </div>
+
+                    </td>
+                </tr>
+            </tfoot>
+    </table>
+</div>
+
+
+
+
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+        
+</body></html>

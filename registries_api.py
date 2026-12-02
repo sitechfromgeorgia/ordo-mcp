@@ -1490,10 +1490,18 @@ class ProcurementListsAPI(_RegistryBase):
             nums.append(int(cur.group(1)))
         return max(nums) if nums else None
 
-    def _page(self, cat: int, page: int) -> tuple[Optional[list], Optional[int], str]:
-        html = self._fetch(f"{self.BASE}/ka/News/List?page={page}&category={cat}")
+    SERVER_MAX_PAGES = 20      # server-side search: at most 20 result pages (100 entries) per call
+    NO_HITS = "ვერ მოიძებნა"   # the site's own "nothing found" text
+
+    def _page(self, cat: int, page: int, q: str = "") -> tuple[Optional[list], Optional[int], str]:
+        url = f"{self.BASE}/ka/News/List?page={page}&category={cat}"
+        if q:
+            url += "&" + urllib.parse.urlencode({"q": q})
+        html = self._fetch(url)
         if html.startswith("ERROR"):
             return None, None, html
+        if q and self.NO_HITS in html and "/ka/n/" not in html:
+            return [], 0, ""
         items = []
         for href, title, dt in re.findall(r'<a href="(/ka/n/[^"]+)">(.*?)</a>\s*<span class="DateBox">\s*'
                                           r'([^<]*?)\s*</span>', html, re.S):
@@ -1506,6 +1514,10 @@ class ProcurementListsAPI(_RegistryBase):
             tp = 1
         if not items:
             return None, tp, "procurement.gov.ge list page had no entries (layout change?)"
+        if q:
+            cur = re.search(r'page-item active"><a class="page-link">(\d+)<', html)
+            if cur and int(cur.group(1)) != page:     # past the end: the site re-serves the last page
+                return [], tp, ""
         return items, tp, ""
 
     def list_entries(self, list_type: str = "black", page: int = 1) -> dict:
@@ -1553,12 +1565,49 @@ class ProcurementListsAPI(_RegistryBase):
             self._scans[lt] = (time.time(), items, tp)
         return items, scanned, tp, ""
 
+    def _server_search(self, lt: str, q: str, max_pages: int):
+        """The site's own text search (``q``, titles AND bodies, substring). → (result kwargs) or
+        None when the request failed or the site evidently ignored q (then the caller scans)."""
+        cat = self.LISTS[lt]
+        items, tp, msg = self._page(cat, 1, q)
+        if msg or items is None:
+            return None
+        if not items:                                   # the site's explicit "nothing found"
+            return {"hits": [], "scanned": 1, "tp": 0, "complete": True, "msg": ""}
+        low = q.lower()
+        if not any(low in i["title"].lower() or q in i["id_code"] for i in items):
+            _, tp_all, msg_all = self._page(cat, 1)
+            if msg_all or tp_all == tp:                 # same pager as the unfiltered list → q ignored
+                return None
+        limit = min(tp or 1, self.SERVER_MAX_PAGES, max_pages or self.SERVER_MAX_PAGES)
+        seen, hits, scanned, err = set(), [], 1, ""
+        page_items = items
+        for p in range(1, limit + 1):
+            if p > 1:
+                page_items, _, err = self._page(cat, p, q)
+                if err:
+                    err = f"page {p}: {err}"
+                    break
+                scanned = p
+                if not page_items:
+                    break
+            for i in page_items:
+                if i["url"] not in seen:
+                    seen.add(i["url"])
+                    hits.append(i)
+        return {"hits": hits, "scanned": scanned, "tp": tp or 1, "complete": scanned >= (tp or 1) and not err,
+                "msg": err}
+
     def search(self, query: str, list_type: str = "black", max_pages: int = 0) -> dict:
         """
-        Search a whole supplier list for an identification code or a company name (every page is
-        scanned — ~80 requests for the black list, cached for an hour). max_pages > 0 limits the
-        scan (then `complete` is false unless the list is shorter). Returns items, pages_scanned,
-        total_pages, complete.
+        Search a supplier list for an identification code or a company name. A query of 3+
+        characters uses the site's own server-side search (``q``: substring of titles AND entry
+        texts — one request per 5 hits, at most 20 pages); ``search_mode: "server"``. An empty
+        answer to it is a real "not on this list". Shorter queries — or a q request that failed or
+        was evidently ignored by the site — fall back to scanning every page (~80 requests for the
+        black list, cached for an hour; ``search_mode: "scan"``). max_pages > 0 limits either mode
+        (then `complete` is false unless the result is shorter). Hits carry ``matched_in`` (title /
+        text) and ``match`` (id_confirmed when the query is the entry's 9/11-digit code).
         """
         q = (query or "").strip()
         if not q:
@@ -1572,18 +1621,32 @@ class ProcurementListsAPI(_RegistryBase):
             return self._err(f"max_pages must be an integer, got {max_pages!r}")
         if mp < 0:
             return self._err("max_pages must be >= 0 (0 = all pages)")
-        items, scanned, tp, msg = self._scan(lt, mp)
-        if msg and not items:
-            return self._err(msg)
-        hits = [i for i in items if q in i["id_code"] or q.lower() in i["title"].lower()]
-        complete = scanned == tp and not msg
+        server = self._server_search(lt, q, mp) if len(q) >= 3 else None
+        if server is not None:
+            mode, hits, scanned, tp, msg = "server", server["hits"], server["scanned"], server["tp"], server["msg"]
+            complete, entries = server["complete"], len(server["hits"])
+        else:
+            items, scanned, tp, msg = self._scan(lt, mp)
+            if msg and not items:
+                return self._err(msg)
+            mode, entries = "scan", len(items)
+            hits = [i for i in items if q in i["id_code"] or q.lower() in i["title"].lower()]
+            complete = scanned == tp and not msg
+        code_q = bool(re.fullmatch(r"\d{9}|\d{11}", q))
+        hits = [dict(i, matched_in=("title" if (q in i["id_code"] or q.lower() in i["title"].lower()) else "text"),
+                     match=("id_confirmed" if code_q and i["id_code"] == q else "name_only")) for i in hits]
         if complete:
             note = ("not on this list" if not hits else "open 'url' for the procuring body, tender and legal basis")
+            if mode == "server" and any(h["matched_in"] == "text" for h in hits):
+                note += ("; hits with matched_in='text' contain the query only in the entry text (e.g. as the "
+                         "procuring body's code) — they are not necessarily about that supplier")
         else:
             note = (f"INCOMPLETE: scanned {scanned} of {tp} pages" + (f" ({msg})" if msg else "")
-                    + " — not found here is NOT proof that the supplier is not listed")
+                    + " — not found here is NOT proof that the supplier is not listed"
+                    + (" (refine the query)" if mode == "server" else ""))
         return self._result(list_type=lt, query=q, total=len(hits), pages_scanned=scanned, total_pages=tp,
-                            entries_scanned=len(items), complete=complete, items=hits, note=note,
+                            entries_scanned=entries, complete=complete, items=hits, note=note,
+                            search_mode=mode, name_search=not code_q,
                             source_url=f"{self.BASE}/ka/News/List?category={self.LISTS[lt]}")
 
     def get_entry(self, url: str) -> dict:
@@ -2346,21 +2409,267 @@ class AuditorRegistryAPI(_RegistryBase):
     SARAS — Service for Accounting, Reporting and Auditing Supervision (saras.gov.ge):
     public registers of statutory auditors and audit firms.
 
-    - auditors(last_name): individual auditors (professional register data only)
-    - firms(id_code / name): audit firms, with authority (statutory / non-statutory),
+    - auditors(last_name, …filters): individual auditors (professional register data only)
+    - firms(id_code / name, …filters): audit firms, with authority (statutory / non-statutory),
       whether quality monitoring was done, and any restriction
-    - firm(detail_id): firm profile + sanctions list (სანქციები)
+    - firm(detail_id, sections): firm profile + sanctions list (სანქციები); optional tabs:
+      employed auditors, owners, professional-liability insurance, audit income, headcount,
+      quality-monitoring results (+ up to 5 result details)
+    - auditor(detail_id, sections): one auditor's profile tabs (street addresses withheld)
+    - cities(): the city ids the site's CityId filter takes
     The site does the filtering (server-side), 10 rows per page; `total` and `last_page` come
     from the page's own summary. Auditor items carry match="name_only"; firm items match
-    "id_confirmed" when searched by id_code.
+    "id_confirmed" when searched by id_code. Sanction files are scanned PDFs (no text layer).
+
+    The static helpers (_tables, _label_pairs, _last_page, _city, _iso, _main) are shared with
+    saras_api.py (same site, same markup).
     """
 
     BASE = "https://saras.gov.ge"
     BODY = "ბუღალტრული აღრიცხვის, ანგარიშგებისა და აუდიტის ზედამხედველობის სამსახური (SARAS)"
     PER_PAGE = 10
+    CACHE_TTL = 3600
+    QUALITY_DETAIL_CAP = 5
+    SCAN_NOTE = ("SARAS sanction / notice files are scanned PDFs without a text layer: pdf_get_text returns "
+                 "no text (scanned) — the act cannot be quoted from them.")
+    ADDRESS_NOTE = "street addresses of natural persons are withheld; only the city is returned"
+
+    FIRM_SECTIONS = {
+        "info": "Info", "sanctions": "Sanctions", "employed_auditors": "EmployedAuditors",
+        "owners": "Owners", "insurance": "Insurance", "incomes": "Incomes",
+        "employees": "Employee", "quality": "Quality",
+    }
+    FIRM_DEFAULT = ("info", "sanctions")
+    AUDITOR_SECTIONS = {
+        "personal": "PersonalInfo", "workplace": "WorkPlace", "connection": "Connection",
+        "registration": "Registration", "prof_organisation": "ProfOrganisation",
+        "quality": "Quality", "sanctions": "Sanctions",
+    }
+    AUDITOR_DEFAULT = ("personal", "workplace", "connection", "sanctions")
+
+    # table header (Georgian) → output key
+    HEADER_KEYS = {
+        "სანქცია": "sanction", "თარიღი": "date", "ფაილი": "file",
+        "გასაჩივრების შესახებ ინფორმაცია": "appeal_info",
+        "სარეგისტრაციო ნომერი": "registration_number", "აუდიტორი": "auditor",
+        "კავშირი ფირმასთან": "relation", "მმართველობით ორგანოში წევრობის ფორმა": "management_role",
+        "არის გარიგების პარტნიორი": "engagement_partner", "წილის მფლობელი": "owner",
+        "წილობრივი მონაწილეობა": "share", "ხმის უფლება": "votes",
+        "სადაზღვევო კომპანია": "insurer", "პერიოდის დასაწყისი": "period_start",
+        "პერიოდის დასასრული": "period_end", "ჯამი": "sum_insured",
+        "შემოსავლის წყარო": "source", "დასაქმების სფერო": "field",
+        "დასკვნითი შეფასება": "final_assessment", "უფლებამოსილება": "authority",
+        "სახელწოდება": "name", "იურიდიული მისამართი": "legal_address", "ვებ-გვერდი": "website",
+        "ძირითადი": "main", "კავშირის ფორმა": "relation", "ქვეყანა": "country",
+        "საიდენტიფიკაციო ნომერი": "id_code",
+        "პროფესიული ორგანიზაციის სახელწოდება": "organisation",
+        "მარეგისტრირებელი ორგანოს სახელწოდება": "registering_body",
+        "მარეგისტრირებელ ორგანოში რეგისტრაციის ნომერი (არსებობის შემთხვევაში)": "registration_number",
+        "კავშირი აუდიტორულ ფირმასთან": "relation",
+        "სახელი, გვარი": "name", "მინიჭებული უფლებამოსილება": "authority_granted",
+        "შემზღუდველი ხასიათის რეკომენდაცია": "restrictive_recommendation",
+        "დაკისრებული პასუხისმგებლობა": "liability_imposed",
+        "განსახორციელებელი/დასრულებული მონიტორინგი": "monitoring",
+    }
 
     def __init__(self, rate_limit: float = 1.0):
         super().__init__(rate_limit)
+        self._cache = {}
+
+    # ── shared parsing helpers (also used by saras_api.py) ──
+
+    @staticmethod
+    def _main(page: str) -> str:
+        """The page's content column (between the menu and the footer); whole text if not found."""
+        s = page or ""
+        i = s.find('id="css-table"')
+        if i < 0:
+            return re.sub(r"<!--.*?-->", "", s, flags=re.S)
+        ends = [j for j in (s.find('<div id="block"', i), s.find("<footer", i)) if j > 0]
+        return re.sub(r"<!--.*?-->", "", s[i:min(ends) if ends else len(s)], flags=re.S)
+
+    @staticmethod
+    def _label_pairs(fragment: str) -> dict:
+        """`<label>Key:</label><label>Value</label>` pairs → {key: value} (text, whitespace collapsed)."""
+        pairs = re.findall(r'<label class="control-label">([^<]*?)\s*:?\s*</label>\s*'
+                           r'<label class="control-label"[^>]*>(.*?)</label>', fragment or "", re.S)
+        return {re.sub(r"\s+", " ", k).strip(): _text(v) for k, v in pairs}
+
+    @classmethod
+    def _tables(cls, fragment: str) -> list:
+        """Every <table> → {"title", "headers", "rows": [{"cells", "links", "attrs"}]}.
+
+        Robust to unclosed <tr> (the Incomes tab) and header rows inside <tbody>. `title` is the
+        last <h3>/<h4>/<p>/<label> text before the table."""
+        out = []
+        pos = 0
+        src = fragment or ""
+        for m in re.finditer(r"<table\b[^>]*>(.*?)</table>", src, re.S):
+            before = src[pos:m.start()]
+            pos = m.end()
+            heads = re.findall(r"<(h[1-4]|p|label)\b[^>]*>(.*?)</\1>", before, re.S)
+            title = ""
+            for _, t in reversed(heads):
+                t = _text(t)
+                if t:
+                    title = t
+                    break
+            tbl, headers, rows = m.group(1), [], []
+            th = re.search(r"<thead\b[^>]*>(.*?)</thead>", tbl, re.S)
+            if th:
+                headers = [_text(c) for c in re.findall(r"<t[hd]\b[^>]*>(.*?)</t[hd]>", th.group(1), re.S)]
+                tbl = tbl.replace(th.group(0), "")
+                if len(headers) == 1:          # a section heading spanning the table (PublicInfo index)
+                    title, headers = headers[0] or title, []
+            parts = re.split(r"(<tr\b[^>]*>)", tbl)
+            for tr_tag, chunk in zip(parts[1::2], parts[2::2]):
+                chunk = chunk.split("</tr>", 1)[0]
+                if "<td" not in chunk and "<th" in chunk:
+                    if not headers:
+                        headers = [_text(c) for c in re.findall(r"<th\b[^>]*>(.*?)</th>", chunk, re.S)]
+                    continue
+                tds = re.findall(r"<td\b[^>]*>(.*?)(?:</td>|(?=<td\b)|$)", chunk, re.S)
+                if not tds:
+                    continue
+                links = [_html.unescape(h) for h in re.findall(r'href="([^"#][^"]*)"', chunk)]
+                attrs = dict(re.findall(r'data-(targeturl|year)="([^"]*)"', tr_tag + chunk))
+                rows.append({"cells": [_text(c) for c in tds], "links": links, "attrs": attrs})
+            out.append({"title": title, "headers": headers, "rows": rows})
+        return out
+
+    @classmethod
+    def _keyed(cls, table: dict, base: str = "") -> list:
+        """Rows of a _tables() table as dicts keyed by HEADER_KEYS (unknown headers kept as is).
+        A column whose header maps to "file" gets the absolute link of the row."""
+        hdr = [cls.HEADER_KEYS.get(h.rstrip(":").strip(), h) for h in table["headers"]]
+        out = []
+        for r in table["rows"]:
+            cells = r["cells"]
+            if hdr and len(hdr) != len(cells) and hdr[0] == "ID" and len(cells) == len(hdr) - 1:
+                hdr = hdr[1:]
+            row = {}
+            for i, c in enumerate(cells):
+                key = hdr[i] if i < len(hdr) and hdr[i] else f"col{i + 1}"
+                row[key] = c
+            if r["links"]:
+                links = [urllib.parse.urljoin(base or AuditorRegistryAPI.BASE, h) for h in r["links"]]
+                if "file" in row:
+                    row["file"] = links[0]
+                else:
+                    for k, v in row.items():          # a "ბმული" (link) cell → the link itself
+                        if v == "ბმული":
+                            ext = [u for u in links if "saras.gov.ge" not in u]
+                            if ext:
+                                row[k] = ext[0]
+                    row["links"] = links
+            if not any(v for v in row.values()):
+                continue                              # the site renders an empty row for "none"
+            out.append(row)
+        return out
+
+    @staticmethod
+    def _last_page(page: str) -> Optional[int]:
+        """Highest page number linked from the PagedList pager (None = no pager)."""
+        m = re.search(r'<ul class="pagination">(.*?)</ul>', page or "", re.S)
+        if not m:
+            return None
+        body = re.sub(r'<li class="PagedList-skipTo(?:Previous|First)">.*?</li>', '', m.group(1), flags=re.S)
+        nums = [int(n) for n in re.findall(r"[?&](?:amp;)?page=(\d+)", body)]
+        act = re.search(r'class="active">\s*<a[^>]*>(\d+)<', body)
+        if act:
+            nums.append(int(act.group(1)))
+        return max(nums) if nums else None
+
+    @staticmethod
+    def _iso(value: str) -> str:
+        """dd.mm.yyyy / dd-mm-yyyy / dd/mm/yyyy (optionally with a time) → YYYY-MM-DD; else unchanged."""
+        v = (value or "").strip()
+        m = re.match(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4})", v)
+        if m:
+            return f"{m.group(3)}-{int(m.group(2)):02d}-{int(m.group(1)):02d}"
+        m = re.match(r"(\d{4})-(\d{2})-(\d{2})", v)
+        return m.group(0) if m else v
+
+    @staticmethod
+    def _city(address: str) -> Optional[str]:
+        """City of an address ('საქართველო, ქ. თბილისი, …' → 'თბილისი'); None when not recognisable."""
+        parts = [p.strip() for p in re.split(r"[,/]", address or "") if p.strip()]
+        parts = [p for p in parts if p not in ("საქართველო", "Georgia")]
+        if not parts:
+            return None
+        first = re.sub(r"^(?:ქ\.|ქალაქი|ქ)\s*", "", parts[0]).strip()
+        if not first or re.search(r"\d|ქუჩ|გამზ|ქ\.$|რაიონ|ჩიხ|შესახ", first):
+            return None
+        return first
+
+    def _cached(self, key, loader):
+        hit = self._cache.get(key)
+        if hit and time.time() - hit[0] < self.CACHE_TTL:
+            return hit[1], None
+        data, err = loader()
+        if err is None:
+            self._cache[key] = (time.time(), data)
+        return data, err
+
+    @staticmethod
+    def _sections(sections, allowed: dict, default: tuple):
+        """None/'' → default; 'a,b' or a list → tuple; 'all' → every section. → (tuple, error)."""
+        if sections is None or sections == "" or sections == []:
+            return tuple(default), ""
+        if isinstance(sections, str):
+            sections = [s for s in re.split(r"[,\s]+", sections) if s]
+        if not isinstance(sections, (list, tuple)):
+            return (), f"sections must be a list or a comma-separated string, got {sections!r}"
+        if [s for s in sections if str(s).strip().lower() == "all"]:
+            return tuple(allowed), ""
+        bad = [s for s in sections if str(s).strip().lower() not in allowed]
+        if bad:
+            return (), f"unknown section(s) {bad}; allowed: {sorted(allowed)} or 'all'"
+        seen = []
+        for s in sections:
+            s = str(s).strip().lower()
+            if s not in seen:
+                seen.append(s)
+        return tuple(seen), ""
+
+    @staticmethod
+    def _check_id(detail_id) -> str:
+        if isinstance(detail_id, bool) or not isinstance(detail_id, int) or detail_id < 1:
+            return f"detail_id must be a positive integer, got {detail_id!r}"
+        return ""
+
+    # ── cities ──
+
+    def cities(self) -> dict:
+        """City ids accepted by the CityId filter of auditors() / firms() (read from the live form, cached 1 h)."""
+        def load():
+            raw = self._fetch(f"{self.BASE}/ka/Auditors")
+            if not raw or raw.startswith("ERROR"):
+                return None, f"saras.gov.ge request failed: {str(raw)[:200]}"
+            sel = re.search(r'<select[^>]*id="CityId".*?</select>', raw, re.S)
+            if not sel:
+                return None, "saras.gov.ge city list not found (structure changed?)"
+            opts = [{"id": int(v), "name": _text(t)}
+                    for v, t in re.findall(r'<option value="(\d+)">(.*?)</option>', sel.group(0), re.S)]
+            return (opts, None) if opts else (None, "saras.gov.ge city list is empty (structure changed?)")
+        data, err = self._cached("cities", load)
+        if err:
+            return self._err(err)
+        return self._result(total=len(data), items=data, complete=True,
+                            note="pass `id` as city_id to registry_auditor_search (auditors and firms)",
+                            source_url=f"{self.BASE}/ka/Auditors")
+
+    # ── lists ──
+
+    @staticmethod
+    def _check_filters(city_id, flags: dict) -> str:
+        if city_id not in (None, "", 0) and (isinstance(city_id, bool) or not isinstance(city_id, int)
+                                             or city_id < 1):
+            return f"city_id must be a positive integer from registry cities, got {city_id!r}"
+        for k, v in flags.items():
+            if not isinstance(v, bool) and v is not None:
+                return f"{k} must be true or false, got {v!r}"
+        return ""
 
     def _list(self, path: str, params: dict, page: int, cols: int, mapper, source_url: str) -> dict:
         q = {**{k: v for k, v in params.items() if v}, "page": page}
@@ -2387,24 +2696,32 @@ class AuditorRegistryAPI(_RegistryBase):
             total = len(items)
         else:
             total = None
-        last = math.ceil(total / self.PER_PAGE) if total is not None else None
+        last = math.ceil(total / self.PER_PAGE) if total is not None else self._last_page(raw)
         if page > 1 and not items:
             return self._err(f"page {page} is beyond the last page"
                              + (f" ({last})" if last else "") + " for this filter")
         if total is not None and page == 1 and total > 0 and not items:
             return self._err("saras.gov.ge reports records but no rows parsed (structure changed?)")
+        applied = {k: v for k, v in params.items() if v}
         return self._result(total=total, page=page, last_page=last, per_page=self.PER_PAGE, items=items,
                             complete=bool(total is not None and total <= self.PER_PAGE and page == 1),
-                            source_url=source_url)
+                            filters=applied, source_url=source_url)
 
-    def auditors(self, last_name: str = "", page: int = 1) -> dict:
+    def auditors(self, last_name: str = "", page: int = 1, working_place: str = "",
+                 city_id: Optional[int] = None, statutory: bool = False, non_statutory: bool = False,
+                 individual: bool = False, under_review: bool = False, monitored: bool = False) -> dict:
         """
         Statutory auditors, filtered server-side by last name (Georgian script; partial match
-        as implemented by the site). Empty last_name lists the whole register (~430, 10/page).
+        as implemented by the site). Empty filters list the whole register (~430, 10/page).
+        Extra filters (all server-side): working_place (audit firm name, partial), city_id (from
+        cities()), statutory / non_statutory (authority), individual (works individually),
+        under_review (a study is in progress), monitored (quality monitoring done).
         Items: registration_number (SARAS-A-…), last_name, first_name, workplace (audit firm),
-        authority, monitoring_done, restriction, detail_id, match.
+        authority, monitoring_done, restriction, detail_id (for auditor()), match.
         """
-        bad = _check_page(page)
+        bad = _check_page(page) or self._check_filters(city_id, {
+            "statutory": statutory, "non_statutory": non_statutory, "individual": individual,
+            "under_review": under_review, "monitored": monitored})
         if bad:
             return self._err(bad)
         ln = (last_name or "").strip()
@@ -2414,17 +2731,28 @@ class AuditorRegistryAPI(_RegistryBase):
                     "workplace": c[3], "authority": c[4], "monitoring_done": c[5],
                     "restriction": c[6], "detail_id": int(href.group(2)),
                     "detail_url": self.BASE + href.group(1), "match": "name_only"}
-        return self._list("/ka/Auditors", {"LastName": ln}, page, 7, mapper,
-                          f"{self.BASE}/ka/Auditors")
+        params = {"LastName": ln, "WorkingPlace": (working_place or "").strip(),
+                  "CityId": city_id or "", "Statutory": "true" if statutory else "",
+                  "NonStatutory": "true" if non_statutory else "",
+                  "IsIndividual": "true" if individual else "",
+                  "WorkingProcess": "true" if under_review else "",
+                  "HasQualityControl": "true" if monitored else ""}
+        return self._list("/ka/Auditors", params, page, 7, mapper, f"{self.BASE}/ka/Auditors")
 
-    def firms(self, id_code: str = "", name: str = "", page: int = 1) -> dict:
+    def firms(self, id_code: str = "", name: str = "", page: int = 1, city_id: Optional[int] = None,
+              statutory: bool = False, non_statutory: bool = False, monitored: bool = False,
+              under_review: bool = False, pie_authority: bool = False) -> dict:
         """
         Audit firms, filtered server-side by 9-digit id_code and/or name. Empty filters list
-        the whole register (~240, 10/page). Items: registration_number (SARAS-F-…), id_code,
-        name, authority (e.g. სავალდებულო = statutory), monitoring_done, restriction,
-        detail_id (for firm()), notes (site badges), match.
+        the whole register (~240, 10/page). Extra filters: city_id (from cities()), statutory /
+        non_statutory (authority), monitored (quality monitoring done), under_review (study in
+        progress), pie_authority (authorised to audit public-interest entities, სდპ).
+        Items: registration_number (SARAS-F-…), id_code, name, authority (e.g. სავალდებულო =
+        statutory), monitoring_done, restriction, detail_id (for firm()), notes (site badges), match.
         """
-        bad = _check_page(page)
+        bad = _check_page(page) or self._check_filters(city_id, {
+            "statutory": statutory, "non_statutory": non_statutory, "monitored": monitored,
+            "under_review": under_review, "pie_authority": pie_authority})
         if bad:
             return self._err(bad)
         idc = re.sub(r"\s", "", str(id_code or ""))
@@ -2436,44 +2764,182 @@ class AuditorRegistryAPI(_RegistryBase):
                     "monitoring_done": c[4], "restriction": c[5], "detail_id": int(href.group(2)),
                     "detail_url": self.BASE + href.group(1), "notes": notes,
                     "match": "id_confirmed" if idc else "name_only"}
-        return self._list("/ka/Companies", {"IdCode": idc, "Name": (name or "").strip()}, page, 6,
-                          mapper, f"{self.BASE}/ka/Companies")
+        params = {"IdCode": idc, "Name": (name or "").strip(), "CityId": city_id or "",
+                  "Statutory": "true" if statutory else "",
+                  "NonStatutory": "true" if non_statutory else "",
+                  "HasQaulityControl": "true" if monitored else "",   # sic: the site's field name
+                  "WorkingProcess": "true" if under_review else "",
+                  "IsAuthority": "true" if pie_authority else ""}
+        return self._list("/ka/Companies", params, page, 6, mapper, f"{self.BASE}/ka/Companies")
 
-    def firm(self, detail_id: int) -> dict:
+    # ── detail tabs ──
+
+    def _tab(self, kind: str, tab: str, detail_id: int):
+        """Fetch one detail tab fragment → (html, error)."""
+        raw = self._fetch(f"{self.BASE}/ka/{kind}/{tab}/{detail_id}")
+        noun = "firm" if kind == "Companies" else "auditor"
+        if raw and raw.startswith("ERROR: HTTP Error 500"):
+            return None, f"no {noun} with detail_id {detail_id} (site answered HTTP 500)"
+        if not raw or raw.startswith("ERROR"):
+            return None, f"saras.gov.ge {tab} tab failed: {str(raw)[:120]}"
+        return raw, ""
+
+    def _sanctions(self, html: str) -> list:
+        if "<table" not in html:
+            return None
+        tables = self._tables(html)
+        rows = self._keyed(tables[0]) if tables else []
+        out = []
+        for r in rows:
+            out.append({"date": r.get("date", ""), "sanction": r.get("sanction", ""),
+                        "file": r.get("file") if str(r.get("file", "")).startswith("http") else None,
+                        "appeal_info": r.get("appeal_info", "")})
+        return out
+
+    def _quality(self, html: str) -> dict:
+        """Quality tab → {"results": [...], "details": [...]} (details: up to QUALITY_DETAIL_CAP modals)."""
+        results = []
+        for t in self._tables(html):
+            for row in t["rows"]:
+                url = row["attrs"].get("targeturl")
+                rec = {"kind": ("monitoring_result" if "DealPartners?" in (url or "")
+                                else "authority_assignment" if "DealPartnersAuthority" in (url or "") else ""),
+                       "context": t["title"]}
+                for i, h in enumerate(t["headers"]):
+                    if h and i < len(row["cells"]):
+                        rec[self.HEADER_KEYS.get(h, h)] = row["cells"][i]
+                if url:
+                    rec["detail_url"] = urllib.parse.urljoin(self.BASE, _html.unescape(url))
+                results.append(rec)
+        details, capped = [], False
+        for rec in results:
+            if not rec.get("detail_url"):
+                continue
+            if len(details) >= self.QUALITY_DETAIL_CAP:
+                capped = True
+                break
+            raw = self._fetch(rec["detail_url"])
+            if not raw or raw.startswith("ERROR"):
+                details.append({"detail_url": rec["detail_url"], "error": str(raw)[:120]})
+                continue
+            details.append({"detail_url": rec["detail_url"], **self._quality_detail(raw)})
+        return {"results": results, "details": details, "details_capped": capped,
+                "details_cap": self.QUALITY_DETAIL_CAP}
+
+    @classmethod
+    def _quality_detail(cls, raw: str) -> dict:
+        fields = {}
+        for k, v in re.findall(r'<label class="col-md-5">(.*?)</label>\s*<div[^>]*>(.*?)</div>', raw, re.S):
+            fields[cls.HEADER_KEYS.get(_text(k), _text(k))] = _text(v)
+        partners = []
+        for t in cls._tables(raw):
+            partners.extend(cls._keyed(t))
+        return {"firm_result": fields, "engagement_partners": partners}
+
+    def firm(self, detail_id: int, sections=None) -> dict:
         """
-        Profile of one audit firm (detail_id from firms()): registration date, legal form,
-        addresses, firm contact (office phone / e-mail / website) and the sanctions list
-        (date, sanction, file link, appeal info). Owners / staff / auditors tabs are not fetched.
+        Profile of one audit firm (detail_id from firms()). Default sections ("info", "sanctions"):
+        registration date, legal form, addresses, firm contact (office phone / e-mail / website)
+        and the sanctions list (date, sanction, file link, appeal info). Optional sections (one
+        request each): employed_auditors (auditors, management role, engagement partner),
+        owners (share %, votes), insurance (professional-liability insurer, period, sum),
+        incomes (audit income, 3 years), employees (headcount, 3 years), quality (monitoring
+        results + up to 5 result details: authority granted, restrictive recommendation, liability,
+        note, engagement partners). 'all' = every section.
         """
-        if isinstance(detail_id, bool) or not isinstance(detail_id, int) or detail_id < 1:
-            return self._err(f"detail_id must be a positive integer, got {detail_id!r}")
-        info = self._fetch(f"{self.BASE}/ka/Companies/Info/{detail_id}")
-        if info and info.startswith("ERROR: HTTP Error 500"):
-            return self._err(f"no firm with detail_id {detail_id} (site answered HTTP 500)")
-        if not info or info.startswith("ERROR"):
-            return self._err(f"saras.gov.ge firm info failed: {str(info)[:120]}")
-        pairs = re.findall(r'<label class="control-label">([^<]*?)\s*:?\s*</label>\s*'
-                           r'<label class="control-label"[^>]*>(.*?)</label>', info, re.S)
-        if not pairs:
-            return self._err(f"no firm with detail_id {detail_id} (or markup changed)")
-        fields = {re.sub(r"\s+", " ", k).strip(): re.sub(r"\s+", " ", _html_to_text(v)).strip()
-                  for k, v in pairs}
-        san = self._fetch(f"{self.BASE}/ka/Companies/Sanctions/{detail_id}")
-        if not san or san.startswith("ERROR"):
-            return self._err(f"saras.gov.ge sanctions tab failed: {str(san)[:120]}")
-        if "<table" not in san:
-            return self._err("saras.gov.ge sanctions tab markup not recognised")
-        body = san.split("<tbody>", 1)[-1].split("</tbody>", 1)[0]
-        sanctions = []
-        for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", body, re.S):
-            c = _cells(tr)
-            f = re.search(r'href="([^"]+)"', tr)
-            sanctions.append({"date": c[0] if c else "", "sanction": c[1] if len(c) > 1 else "",
-                              "file": urllib.parse.urljoin(self.BASE, f.group(1)) if f else None,
-                              "appeal_info": c[3] if len(c) > 3 else ""})
-        return self._result(detail_id=detail_id, fields=fields, sanctions=sanctions,
-                            sanctions_count=len(sanctions), complete=True,
+        bad = self._check_id(detail_id)
+        if bad:
+            return self._err(bad)
+        secs, bad = self._sections(sections, self.FIRM_SECTIONS, self.FIRM_DEFAULT)
+        if bad:
+            return self._err(bad)
+        out = {"detail_id": detail_id, "sections": list(secs)}
+        for sec in secs:
+            raw, err = self._tab("Companies", self.FIRM_SECTIONS[sec], detail_id)
+            if err:
+                return self._err(err)
+            if sec == "info":
+                pairs = self._label_pairs(raw)
+                if not pairs:
+                    return self._err(f"no firm with detail_id {detail_id} (or markup changed)")
+                out["fields"] = pairs
+            elif sec == "sanctions":
+                s = self._sanctions(raw)
+                if s is None:
+                    return self._err("saras.gov.ge sanctions tab markup not recognised")
+                out["sanctions"] = s
+                out["sanctions_count"] = len(s)
+                out["files_note"] = self.SCAN_NOTE
+            elif sec == "quality":
+                out["quality"] = self._quality(raw)
+            elif sec == "incomes":
+                out["incomes"] = [{"scope": t["title"], "headers": t["headers"],
+                                   "rows": [r["cells"] for r in t["rows"]]} for t in self._tables(raw)]
+            elif sec == "employees":
+                out["employees"] = [{"headers": t["headers"], "rows": [r["cells"] for r in t["rows"]]}
+                                    for t in self._tables(raw)]
+            else:
+                tables = self._tables(raw)
+                out[sec] = self._keyed(tables[0]) if tables else []
+        return self._result(**out, complete=True,
                             source_url=f"{self.BASE}/ka/Companies/Detail/{detail_id}")
+
+    def auditor(self, detail_id: int, sections=None) -> dict:
+        """
+        Profile of one statutory auditor (detail_id from auditors()). Default sections:
+        personal (registration date/number, name, CITY only — street addresses are withheld),
+        workplace (audit firm(s)), connection (management / ownership links to firms, with the
+        firm detail_id), sanctions (date, sanction, file, appeal). Optional: registration
+        (registered abroad), prof_organisation (membership), quality (monitoring results + up to 5
+        details). 'all' = every section. One request per section.
+        """
+        bad = self._check_id(detail_id)
+        if bad:
+            return self._err(bad)
+        secs, bad = self._sections(sections, self.AUDITOR_SECTIONS, self.AUDITOR_DEFAULT)
+        if bad:
+            return self._err(bad)
+        out = {"detail_id": detail_id, "sections": list(secs)}
+        for sec in secs:
+            raw, err = self._tab("Auditors", self.AUDITOR_SECTIONS[sec], detail_id)
+            if err:
+                return self._err(err)
+            if sec == "personal":
+                pairs = self._label_pairs(raw)
+                if not pairs:
+                    return self._err(f"no auditor with detail_id {detail_id} (or markup changed)")
+                fields = {}
+                for k, v in pairs.items():
+                    if "მისამართი" in k:          # factual / legal address of a natural person
+                        fields[k.replace("მისამართი", "მისამართი (ქალაქი)")] = self._city(v)
+                    else:
+                        fields[k] = v
+                out["fields"] = fields
+                out["address_note"] = self.ADDRESS_NOTE
+            elif sec == "sanctions":
+                s = self._sanctions(raw)
+                if s is None:
+                    return self._err("saras.gov.ge sanctions tab markup not recognised")
+                out["sanctions"] = s
+                out["sanctions_count"] = len(s)
+                out["files_note"] = self.SCAN_NOTE
+            elif sec == "quality":
+                out["quality"] = self._quality(raw)
+            elif sec == "connection":
+                groups = []
+                for t in self._tables(raw):
+                    rows = self._keyed(t)
+                    for r in rows:
+                        m = re.search(r"/ka/Companies/Detail/(\d+)", " ".join(r.get("links", [])))
+                        if m:
+                            r["firm_detail_id"] = int(m.group(1))
+                    groups.append({"title": t["title"], "rows": rows})
+                out["connection"] = groups
+            else:
+                tables = self._tables(raw)
+                out[sec] = [{"title": t["title"], "rows": self._keyed(t)} for t in tables]
+        return self._result(**out, complete=True, match="name_only",
+                            source_url=f"{self.BASE}/ka/Auditors/Detail/{detail_id}")
 
 
 # ══════════════════════════════════════════════════════════════

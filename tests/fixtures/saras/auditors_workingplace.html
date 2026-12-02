@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html><body>
+<!-- trimmed capture: site menu, scripts and footer removed -->
+<div class="row" id="css-table">
+                <div class="page-block">
+                    <div class="col">
+                        
+
+
+
+
+
+<div id="striped-table" class="shida-gverdi1 col-md-12">
+    <div class="header-box">
+        <h1 class="page-title pull-left">აუდიტორები</h1>
+
+
+        <div style="margin-bottom: 10px;" class="clearfix"></div>
+        <div style="display: flow-root;">
+
+            <a href="https://saras.gov.ge/app" class="reg-link pull-right" target="_blank" style="border-left:1px solid #6699c5; padding-left:17px;line-height: 12px;">სარეგისტრაციო განაცხადის შევსება</a>
+                <a href="/Content/files/Authority_and_Monitoring_result_GEO.PDF" class="reg-link pull-right" target="_blank" style="margin-right:17px;line-height: 12px;">მონიტორინგის შედეგად მინიჭებული/განსაზღვრული უფლებამოსილების განმარტება</a>
+        </div>
+        <hr />
+    </div>
+<form action="/ka/Auditors" class="form-horizontal" method="get">        <div class="row input-box">
+            <div class="col-md-4">
+                <label class="control-label">
+                    გვარი
+                </label>
+                <input class="form-control" id="LastName" name="LastName" type="text" value="" />
+
+            </div>
+            <div class="col-md-4">
+                <label class="control-label">ქალაქი (მისამართი)</label>
+                <select class="form-control" data-val="true" data-val-number="The field CityId must be a number." id="CityId" name="CityId" onchange="GetContent()"><option value=""></option>
+<option value="1">თბილისი</option>
+<option value="2">ბათუმი</option>
+<option value="3">ქუთაისი</option>
+<option value="4">რუსთავი</option>
+<option value="5">გორი</option>
+<option value="6">ზუგდიდი</option>
+<option value="7">ფოთი</option>
+<option value="8">ხაშური</option>
+<option value="9">სამტრედია</option>
+<option value="10">სენაკი</option>
+<option value="11">ზესტაფონი</option>
+<option value="12">მარნეული</option>
+<option value="13">თელავი</option>
+<option value="14">ახალციხე</option>
+<option value="15">ქობულეთი</option>
+<option value="16">ოზურგეთი</option>
+<option value="17">კასპი</option>
+<option value="18">ჭიათურა</option>
+<option value="19">წყალტუბო</option>
+<option value="20">საგარეჯო</option>
+<option value="21">გარდაბანი</option>
+<option value="22">ბორჯომი</option>
+<option value="23">ტყიბული</option>
+<option value="24">ხონი</option>
+<option value="25">ბოლნისი</option>
+<option value="26">ახალქალაქი</option>
+<option value="27">გურჯაანი</option>
+<option value="28">მცხეთა</option>
+<option value="29">ყვარელი</option>
+<option value="30">ახმეტა</option>
+<option value="31">ქარელი</option>
+<option value="32">ლანჩხუთი</option>
+<option value="33">დუშეთი</option>
+<option value="34">საჩხერე</option>
+<option value="35">დედოფლისწყარო</option>
+<option value="36">ლაგოდეხი</option>
+<option value="37">ნინოწმინდა</option>
+<option value="38">აბაშა</option>
+<option value="39">წნორი</option>
+<option value="40">თერჯოლა</option>
+<option value="41">მარტვილი</option>
+<option value="42">ხობი</option>
+<option value="43">წალენჯიხა</option>
+<option value="44">ვანი</option>
+<option value="45">ბაღდათი</option>
+<option value="46">ვალე</option>
+<option value="47">თეთრიწყარო</option>
+<option value="48">დმანისი</option>
+<option value="49">ონი</option>
+<option value="50">წალკა</option>
+<option value="51">ამბროლაური</option>
+<option value="52">სიღნაღი</option>
+<option value="53">ცაგერი</option>
+<option value="54">ჯვარი</option>
+<option value="55">მოსკოვი</option>
+<option value="56">გალი</option>
+<option value="57">გაგრა</option>
+<option value="58">ჩხოროწყუ</option>
+<option value="59">საჩხერე</option>
+<option value="60">ჩოხატაური</option>
+</select>
+
+            </div>
+            <div class="col-md-4">
+                <label class="control-label">ძირითადი სამუშაო ადგილი </label>
+                <input class="form-control" id="WorkingPlace" name="WorkingPlace" type="text" value="მოორ" />
+            </div>
+        </div>
+        <div class="row input-box">
+            <div class="col-md-4" style="margin-top:15px;">
+                <div>
+                    <label class="control-label">
+                        <input data-val="true" data-val-required="The Statutory field is required." id="Statutory" name="Statutory" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="Statutory" type="hidden" value="false" />
+                        <span>სავალდებულო</span>
+                    </label>
+                </div>
+                <div>
+                    <label class="control-label">
+                        <input data-val="true" data-val-required="The NonStatutory field is required." id="NonStatutory" name="NonStatutory" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="NonStatutory" type="hidden" value="false" />
+                        <span>არასავალდებულო</span>
+                    </label>
+                </div>
+            </div>
+            <div class="col-md-4" style="margin-top:15px;">
+                <div>
+                    <label class="control-label">
+                        <input data-val="true" data-val-required="The IsIndividual field is required." id="IsIndividual" name="IsIndividual" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="IsIndividual" type="hidden" value="false" />
+                        <span>საქმიანობას ახორციელებს ინდივიდუალურად</span>
+                    </label>
+                </div>
+            </div>
+            <div class="col-md-4" style="margin-top:15px;">
+                <div>
+                    <label class="control-label">
+                        <input data-val="true" data-val-required="The WorkingProcess field is required." id="WorkingProcess" name="WorkingProcess" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="WorkingProcess" type="hidden" value="false" />
+                        <span>მიმდინარეობს შესწავლა</span>
+                    </label>
+                </div>
+                <div>
+                    <label class="control-label">
+                        <input data-val="true" data-val-required="The HasQualityControl field is required." id="HasQualityControl" name="HasQualityControl" style="float:left;margin-top: 0px; margin-right:8px;" type="checkbox" value="true" /><input name="HasQualityControl" type="hidden" value="false" />
+                        <span>ჩატარდა მონიტორინგი</span>
+                    </label>
+                </div>
+            </div>
+        </div>
+        <div class="row input-box">
+            
+        </div>
+        <div class="row">
+            <div class="input-box" style="padding-right:15px;">
+                <input type="submit" value=ძებნა class="search-box pull-right" />
+            </div>
+        </div>
+</form>    <hr />
+
+    <table class="table table-bordered table-responsive lits-table" id="auditor-insurance">
+        <thead>
+            <tr>
+
+                <th scope="col"><a>სარეგისტრაციო ნომერი</a></th>
+                <th scope="col"><a>გვარი</a></th>
+                <th scope="col"><a>სახელი</a></th>
+                <th scope="col"><a>ძირითადი სამუშაო ადგილი</a></th>
+                
+                <th scope="col"><a>უფლებამოსილება</a></th>
+                <th scope="col"><a>ჩატარდა მონიტორინგი</a></th>
+                <th scope="col"><a>შეზღუდვა</a></th>
+                <th scope="col"><a>სრული ინფორმაცია</a></th>
+                <th scope="col"><a></a></th>
+                <th scope="col"><a></a></th>
+            </tr>
+        </thead>
+            <tbody>
+                <tr>
+                    <td>SARAS-A-865011</td>
+                    <td>აბაიაძე</td>
+                    <td>მიხეილ</td>
+                    <td>
+შპს მოორ ეიბისი                    </td>
+                    
+
+                        <td></td>
+                        <td></td>
+                        <td></td>
+
+                    <td>
+                            <a href="/ka/Auditors/Detail/151" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                    </td>
+                    <td>
+
+
+                    </td>
+                </tr>
+                <tr>
+                    <td>SARAS-A-316971</td>
+                    <td>აბაიაძე</td>
+                    <td>ედუარდი</td>
+                    <td>
+შპს მოორ ეიბისი                    </td>
+                    
+
+                        <td></td>
+                        <td></td>
+                        <td></td>
+
+                    <td>
+                            <a href="/ka/Auditors/Detail/236" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                    </td>
+                    <td>
+
+
+                    </td>
+                </tr>
+                <tr>
+                    <td>SARAS-A-417263</td>
+                    <td>აბაიაძე</td>
+                    <td>სოფიო</td>
+                    <td>
+შპს მოორ ეიბისი                    </td>
+                    
+
+                        <td></td>
+                        <td></td>
+                        <td></td>
+
+                    <td>
+                            <a href="/ka/Auditors/Detail/1821" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                    </td>
+                    <td>
+
+
+                    </td>
+                </tr>
+                <tr>
+                    <td>SARAS-A-563926</td>
+                    <td>ჩუბინიძე</td>
+                    <td>პაატა</td>
+                    <td>
+შპს მოორ ეიბისი                    </td>
+                    
+
+                        <td></td>
+                        <td></td>
+                        <td></td>
+
+                    <td>
+                            <a href="/ka/Auditors/Detail/578" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                    </td>
+                    <td>
+
+
+                    </td>
+                </tr>
+                <tr>
+                    <td>SARAS-A-377490</td>
+                    <td>ხუროშვილი</td>
+                    <td>გიორგი</td>
+                    <td>
+შპს მოორ ეიბისი                    </td>
+                    
+
+                        <td></td>
+                        <td></td>
+                        <td></td>
+
+                    <td>
+                            <a href="/ka/Auditors/Detail/1904" class="k-button k-button-icontext k-grid-edit" target="_blank"> სრულად</a>
+                    </td>
+                    <td>
+
+
+                    </td>
+                </tr>
+            </tbody>
+            <tfoot>
+                <tr class="unselected">
+                    <td colspan="10">
+
+                    </td>
+                </tr>
+            </tfoot>
+    </table>
+
+</div>
+
+
+                    </div>
+                </div>
+
+            </div>
+
+        </div>
+        
+</body></html>

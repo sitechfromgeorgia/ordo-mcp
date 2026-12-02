@@ -1,0 +1,223 @@
+<style>
+	.alabel {
+		width: 180px;
+		float: left;
+		color: #ff0084;
+		text-align: right;
+	}
+
+	.adata {
+		margin: 0 0 10px 190px;
+	}
+
+	#upper .adata {
+		border-bottom: 1px dotted #ddd;
+	}
+
+	.adata div {
+		margin: 2px 0;
+	}
+
+	#agr_block .alabel {
+		width: 220px
+	}
+
+	#agr_block .adata {
+		margin: 0 0 10px 230px;
+	}
+</style>
+
+<div style="border:1px solid #ddd;margin-bottom:4px" class="pad4px ui-state-highlight ui-corner-all">
+	<div class="color-2" style="float:right;margin-top:6px;font-size:1.3em;font-weight:bold">
+		
+		CMR260141908
+	</div>
+	
+
+	<button type="button" id="go_back">უკან</button>
+	<button type="button" id="reload">გვერდის განახლება</button>
+
+</div>
+
+<div id="upper" style="border:1px solid #ddd;margin-bottom:4px" class="pad4px ui-corner-all">
+
+	<p align="center">სტატუსი: <span class="agrfg10">მიმდინარე ხელშეკრულება</span></p>
+
+	<div class="alabel">შემსყიდველი</div>
+	<div class="adata">
+		<table width="100%">
+			<tr>
+				<td>სამხედრო ჰოსპიტალის სისხლის ბანკი (418485598)<br><span class="date"><strong>100%</strong></span></td>
+			</tr>
+		</table>
+	</div>
+
+	<div class="alabel">მიმწოდებელი</div>
+	<div class="adata">
+		<table width="100%">
+			<tr>
+				<td>shps niu labi (416341202)<br>
+					<!--<span class="date"><strong>100%</strong></span>-->
+				</td>
+			</tr>
+		</table>
+	</div>
+
+	<div class="alabel">თანხები</div>
+	<div class="adata">
+		<table width="100%">
+			<tr>
+				<td>ხელშეკრულების ღირებულება. <span class=""></span><br><span class="date">25.11.2026</span></td>
+				<td align="right"><strong>3`458.00 GEL</strong></td>
+			</tr>
+		</table>
+	</div>
+
+	<div class="alabel">თანხები CPV-ს მიხედვით</div>
+	<div class="adata">
+		<table width="100%">
+			<tr>
+				<td>33100000</td>
+				<td align="right"><strong>3`458.00 </strong></td>
+			</tr>
+		</table>
+	</div>
+
+	<div class="alabel">დაფინანსება</div>
+	<div class="adata">
+		<table width="100%">
+			<tr>
+				<td>საკუთარი შემოსავლები<br><span class="date"><strong>100%</strong></span></td>
+			</tr>
+		</table>
+	</div>
+
+	<div class="alabel">შესყიდვის საფუძვლები</div>
+	<div class="adata">
+		<table width="100%">
+			<tr>
+				<td>მონეტარული ზღვრის დაცვით<br></td>
+			</tr>
+		</table>
+	</div>
+
+	<div class="alabel">დოკუმენტი</div>
+	<div class="adata">
+		<table width="100%">
+			<tr>
+				<td valign="top">ძირითადი<br><span class="date"></span></td>
+				<td># 1-7<br><span class="date">20.11.2026</span></td>
+				<td class="status">ძალაშია: 20.11.2026 - 31.12.2026</td>
+			</tr>
+		</table>
+	</div>
+
+	<div class="alabel">მიმაგრებული ფაილები</div>
+	<div class="adata">
+		<table border="0" width="100%">
+			<tr>
+				<td class="obsolete0">
+					<span><a target="blank" href="library/files.php?mode=ssp&file=8235591&code=1795622655&type=0"><i> ~ #1-7 ნიუ ლაბი-signed (1)-signed.pdf</i></a></span>
+					
+					<br>&nbsp;
+				</td>
+				<td class="obsolete0" align="right"><span class="date">25.11.2026 16:04</span></td>
+			</tr>
+		</table>
+	</div>
+
+</div>
+
+<div style="margin-bottom:4px;border:1px solid #ddd" class="pad4px ui-corner-all ui-corner-all">
+	<div style="margin-top:14px" class="alabel">თანმდევი დოკუმენტები</div>
+	<div class="adata">
+		<div style='display:flex;align-items:center;gap:0.5em;' class='color-2'>
+			<svg style="width:20px;height:20px" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+				<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+			</svg>
+			<select id='typed_files_type' style="width:400px;margin:0.5em 0" name="ssp_doc_type" class="{validate:{min:1,messages:{min:'?'}}} error">
+				<option value="0"></option>
+				<option value="10">ბაზრის კვლევის დოკუმენტი</option><option value="20">ინტერესთა კონფლიქტის ხელწერილი</option><option value="30"> ხელშეკრულების ცვლილების დოკუმენტი</option><option value="40"> შესრულების/შეუსრულებლობის დოკუმენტი</option><option value="50">შემსყიდველის/მიმწოდებლის კორესპონდენცია</option>
+			</select>
+		</div>
+		<div id='typed_docs_paged'></div>
+	</div>
+</div>
+
+<div id="agr_block" style="margin-bottom:4px" class="pad4px ui-corner-all ui-state-highlight">
+
+	<div class="alabel">შესყიდვის ტიპი</div>
+	<div class="adata">გამარტივებული შესყიდვა
+	</div>
+
+	<div class="alabel">დოკუმენტის ტიპი</div>
+	<div class="adata">ხელშეკრულება&nbsp;</div>
+
+	<div class="alabel">ხელშეკრულების ღირებულება</div>
+	<div class="adata">3`458.00 GEL
+	</div>
+
+	<div class="alabel">ხელშეკრულების შესრულება</div>
+	<div class="adata">ერთწლიანი (1)
+	</div>
+
+	<div class="alabel">CPV კოდები (ძირითადი)</div>
+	<div class="adata"><div>33100000 - სამედიცინო მოწყობილობები</div>&nbsp;
+	</div>
+
+	<div class="alabel">CPV კოდები (დეტალური)</div>
+	<div class="adata"><div>33140000 - სამედიცინო სახარჯი მასალები</div>&nbsp;
+	</div>
+
+	
+
+</div>
+
+
+
+<script type="text/javascript">
+	$(document).ready(function () {
+
+		var ssp_id = 3183662;
+
+		$('#typed_files_type').change(function () {
+			load_typed_files();
+		})
+
+		function load_typed_files() {
+			$.get('library/ssp/ssp_controller.php', {
+				action: 'typed_docs_paged',
+				ssp_id: ssp_id,
+				typed_files_type: $('#typed_files_type').val(),
+				page: 1
+			}, function (res) { $('#typed_docs_paged').html(res); });
+
+		}
+
+		load_typed_files();
+
+		$('#go_back').button({
+			icons: {
+				primary: "ui-icon-triangle-1-w"
+			}
+		}).click(function () {
+			$('#sspitem').hide();
+			$('#ssplist').show();
+			$.get('library/ssp/ssp_controller.php', {
+				action: 'ssp_list',
+				ssp_page: 'current'
+			}, function (res) {
+				$('#ssplist').html(res);
+			});
+		});
+
+		$('#reload').button({
+			icons: {
+				primary: "ui-icon-refresh"
+			}
+		}).click(function () {
+			ShowSSP(ssp_id)
+		});
+
+	});
+</script>

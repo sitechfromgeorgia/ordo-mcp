@@ -1,0 +1,130 @@
+<div id="app_main">
+	<div id="print_area">
+		<table width="100%" cellspacing="0" cellpadding="6" class="ktable with-label">
+			<colgroup>
+				<col width="188">
+				<col>
+			</colgroup>
+			<tbody>
+				<tr>
+					<td>შესყიდვის ტიპი</td>
+					<td>ელექტრონული ტენდერი აუქციონის გარეშე(NAT) </td>
+				</tr>
+				
+				
+				
+				<tr>
+					<td>განცხადების ნომერი</td>
+					<td><strong>NAT260022868</strong></td>
+				</tr>
+				<tr>
+					<td>შესყიდვის სტატუსი</td>
+					<td valign="middle"><img src="images/statuses/stat40.png"> შერჩევა/შეფასება</td>
+				</tr>
+				<tr>
+					<td>შემსყიდველი</td>
+					
+					<td><a href="javascript:void(0)" onclick="ShowProfile(1929)"><img src="images/profile24.png"> ბოლნისის მუნიციპალიტეტი</a></td>
+				</tr>
+				<tr>
+					<td>შესყიდვის გამოცხადების თარიღი</td>
+					<td>02.11.2026 22:08</td>
+				</tr>
+				<tr>
+					<td>წინადადებების მიღება იწყება</td>
+					<td>11.11.2026 00:01</td>
+				</tr>
+				<tr>
+					<td>წინადადებების მიღება მთავრდება</td>
+					<td>13.11.2026 16:00</td>
+				</tr>
+				
+				
+				<tr>
+					<td>შესყიდვის სავარაუდო ღირებულება</td>
+					<td><span>32`000.00 GEL</span></td>
+				</tr>
+				<tr>
+					
+					<td>წინადადება წარმოდგენილი უნდა იყოს</td>
+					<td>დღგ-ს გარეშე</td>
+				</tr>
+				<tr>
+					<td>შესყიდვის კატეგორია</td>
+					<td class="subject_name"><strong></strong> 71300000-საინჟინრო მომსახურებები</td>
+				</tr>
+				<tr>
+					
+					<td valign="top">კლასიფიკატორის კოდები</td>
+					<td>&nbsp;</td>
+				</tr>
+				<tr>
+					<td colspan="2">
+						<div style="text-align:left;color:#222">
+							<ul style="margin:0;padding:8px;list-style-type:disc;">
+								<li style="padding:4px">
+									&nbsp;71300000 - საინჟინრო მომსახურებები
+									<div style="padding:1px 1px 1px 42px" class="color-1"></div>
+								</li>
+							</ul>
+						</div>
+					</td>
+				</tr>
+				<tr>
+					<td>მოწოდების ვადა</td>
+					
+					<td>ეტაპობრივად, ხელშეკრულების გაფორმებიდან 30/40 კალენდარული დღე;</td>
+				</tr>
+				<tr>
+					<td valign="top">დამატებითი ინფორმაცია</td>
+					<td>&nbsp;</td>
+				</tr>
+
+
+				<tr>
+					<td colspan="2">
+						<div class="blabla">საპროექტო მომსახურების შესყიდვა.  </div>
+					</td>
+				</tr>
+				<tr>
+					<td>შესყიდვის რაოდენობა ან მოცულობა</td>
+					<td>იხილეთ სატენდერო დოკუმენტაციაში</td>
+				</tr>
+				<tr>
+					<td>შეთავაზების ფასის კლების ბიჯი</td>
+					<td>320.00 GEL</td>
+				</tr>
+				<tr>
+					<td>გარანტიის ოდენობა</td>
+					<td>320 GEL</td>
+				</tr>
+				<tr>
+					
+					<td>გარანტიის მოქმედების ვადა</td>
+					<td>160 დღე</td>
+				</tr>
+			</tbody>
+		</table>
+	</div>
+	<ul class="date" style="line-height:160%;list-style-type:none;padding:0;margin-top:6px">
+		<li style="text-align:right">განცხადების ჩაწერა: თანამშრომელი :: 12.10.2026 14:28</li>
+		<li style="text-align:right">ბოლო შესწორება: თანამშრომელი :: 02.11.2026 22:08</li>
+	</ul>
+	<div class="pad4px">
+		
+		<button id="print_button" type="button">ბეჭდვა</button>
+		<script>
+			$("#print_button").button({ icons: { primary: "ui-icon-print" } }).click(function () { $("#print_area").printArea({ mode: "popup", popClose: true, popTitle: "STATE PROCUREMENT AGENCY", popWd: 700, popHt: 700 }); });
+		</script>
+		<span>
+			<button id="btn_appstatushistory" type="button">ქრონოლოგია</button>
+			<script type="text/javascript">
+				$('#btn_appstatushistory').button({ icons: { primary: "ui-icon-triangle-1-s" } }).click(function () { $.get('library/controller.php', { app_id: 709069, action: 'app_statushistory' }, function (data) { $('#history').html(data); }) });
+			</script>
+		</span>
+	</div>
+	<div style="text-align:right;font-weight:bold">
+		<pre><span class="color-1">შესყიდვის ბმული:</span> http://tenders.procurement.gov.ge/public/?go=709069&amp;lang=ge</pre>
+	</div>
+	<div id="history"></div>
+</div>

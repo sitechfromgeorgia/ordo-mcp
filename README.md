@@ -3,7 +3,7 @@
   <p align="center">
     <strong><em>Ordo ab chao</em> — order out of legal chaos</strong><br>
     <em>წესრიგი სამართლის ქაოსიდან: კანონმდებლობა, სასამართლოები, ECHR, რეესტრები და სახელმწიფო ორგანოები — ნებისმიერი AI ასისტენტიდან</em><br>
-    Georgian legal-research MCP server: legislation, courts, ECHR, parliament, administrative bodies and regulators, registries, deadlines and fees
+    Georgian public-data research MCP server: legislation, courts, ECHR, parliament, administrative bodies and regulators, registries, public procurement, audit supervision, municipal platforms, deadlines and fees
   </p>
   <p align="center">
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
@@ -58,7 +58,9 @@ Please walk me through each step and check as we go.
 
 **Ordo** (ლათ. „წესრიგი“) არის **MCP (Model Context Protocol) სერვერი**, რომელიც AI ასისტენტს (Claude Desktop, VS Code, Cursor, Windsurf) აძლევს საშუალებას, ერთ სივრცეში მოძებნოს, წაიკითხოს და გადაამოწმოს ქართული სამართლის წყაროები: [matsne.gov.ge](https://matsne.gov.ge)-ის კანონმდებლობა რედაქციებით, საერთო სასამართლოების, უზენაესისა და საკონსტიტუციო სასამართლოს პრაქტიკა, ECHR (HUDOC), პარლამენტის კანონპროექტები, ადმინისტრაციული ორგანოები და მარეგულირებლები, სახელმწიფო აუდიტის სამსახური და პერსონალურ მონაცემთა დაცვის სამსახური, ანტიკორუფციული რეესტრები, საქპატენტი, საჯარო რეესტრები, სასამართლო შეტყობინებები და გადახდისუუნარობის საქმეები. ასევე — საპროცესო ვადებისა და სახელმწიფო ბაჟის გამოთვლა კანონის ცოცხალი ტექსტიდან და ციტატების გადამოწმება.
 
-**ინსტრუმენტების სრული სია** (147 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
+**ახალი მიმართულებები (არა მხოლოდ იურისტებისთვის — ანალიტიკოსებისა და მკვლევრებისთვისაც):** სახელმწიფო შესყიდვები (ტენდერები, პრეტენდენტები, ხელშეკრულებები და ფაქტობრივი გადახდები, გამარტივებული შესყიდვები, სააგენტოსთან შეთანხმების მოთხოვნები, წლიური გეგმები, CPV, სამშენებლო ფასების პორტალი, დავების საბჭოს ბიბლიოთეკა), ბუღალტრული აღრიცხვისა და აუდიტის ზედამხედველობა (saras.gov.ge: საჯარო გამოქვეყნებები, აუდიტორები, სერტიფიცირებული ბუღალტრები, AML რეესტრები, კითხვა-პასუხი, დოკუმენტები; reportal.ge: სანქციების ბრძანებები, ანგარიშვალდებული სუბიექტები, აუდიტი და ჯგუფის სტრუქტურა, სდპ-ების სია, სტატისტიკა, ზომის კატეგორიის კალკულატორი ცოცხალი კანონიდან) და მუნიციპალური პლატფორმები (თბილისის ადმინისტრაციულ საჩივრებზე გადაწყვეტილებები, ინფრასტრუქტურული სამუშაოები, პეტიციები, ღონისძიებების კალენდარი, msda.ge) — მუნიციპალიტეტის მიხედვით ძიებით.
+
+**ინსტრუმენტების სრული სია** (226 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
 
 - ყოველ სასამართლო/ორგანოს შედეგს აქვს `authority_level` (7 ECHR → 6 საკონსტიტუციო → 5 უზენაესის დიდი პალატა → 4 უზენაესი → 3 სააპელაციო → 2 პირველი ინსტანცია → 1 ადმინისტრაციული ორგანოები და რეესტრები).
 - **შეცდომა არ ნიშნავს „შედეგი არ არის“.** ინსტრუმენტები ცალკე აბრუნებენ `error`-ს; AI-მ უნდა თქვას, რა ვერ შესრულდა.
@@ -77,7 +79,7 @@ Please walk me through each step and check as we go.
 
 ### What is this?
 
-**Ordo** (Latin *order*) is an **MCP server** that gives AI assistants one place to research Georgian law: [matsne.gov.ge](https://matsne.gov.ge) legislation with historical versions, common courts, the Supreme Court, the Constitutional Court and the ECHR, Parliament bills, administrative bodies and regulators, the State Audit Office and Personal Data Protection Service, anti-corruption registers, Sakpatenti, public registries, court notices and insolvency filings — plus deadline and court-fee calculation from the live norms and quote verification. It exposes **143 tools, 3 prompts and 6 resources**.
+**Ordo** (Latin *order*) is an **MCP server** that gives AI assistants one place to research Georgian law and public data — for lawyers, analysts and researchers alike: [matsne.gov.ge](https://matsne.gov.ge) legislation with historical versions, common courts, the Supreme Court, the Constitutional Court and the ECHR, Parliament bills, administrative bodies and regulators, the State Audit Office and Personal Data Protection Service, anti-corruption registers, Sakpatenti, public registries, court notices and insolvency filings, accounting / audit supervision (SARAS and reportal.ge), public procurement (tenders, bids, contracts and payments, simplified purchases, plans, reference prices) and municipal platforms (Tbilisi complaint decisions, infrastructure works, petitions, event calendar) — plus deadline, court-fee and enterprise size-category calculation from the live norms and quote verification. It exposes **225 tools, 3 prompts and 6 resources**.
 
 All data comes from public pages and undocumented endpoints of the official sites; there is no affiliation with any of them. Sources that sit behind a CAPTCHA, a login or a bot challenge are deliberately not wrapped. Results are research aids, not legal advice: verify against the official source before relying on them.
 
@@ -88,7 +90,7 @@ How the tools behave:
 - Deadlines and state fees are computed from the live text of the law (quoted, with a warning) and never come from stored numbers.
 - Person data: a name match is not an identity match. Registry-type tools tag hits `id_confirmed` or `name_only`, and every such result carries a personal-data warning.
 
-### Tools (147)
+### Tools (226)
 
 #### Legislation — matsne.gov.ge (21)
 
@@ -257,7 +259,7 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 
 Sakpatenti's robots.txt disallows automated access to its search path. Ordo performs single on-demand lookups only (one page per call, 3 s pacing, cached) and has no bulk mode.
 
-#### Public registries (24)
+#### Public registries (29)
 
 | Tool | Purpose |
 |---|---|
@@ -278,13 +280,111 @@ Sakpatenti's robots.txt disallows automated access to its search path. Ordo perf
 | `registry_mediator_search` | Mediators Association list |
 | `registry_mediator_get` | One mediator profile |
 | `registry_enforcement_professionals` | Insolvency practitioners and private enforcers (National Bureau of Enforcement) |
-| `registry_auditor_search` | Audit firms and statutory auditors (SARAS) |
-| `registry_audit_firm` | One audit firm profile with sanctions |
+| `registry_auditor_search` | Audit firms and statutory auditors (SARAS), with city, workplace, authority and monitoring filters |
+| `registry_audit_firm` | One audit firm profile with sanctions; optional sections: employed auditors, owners, liability insurance, income, headcount, quality monitoring |
+| `registry_auditor_get` | One statutory auditor: workplaces, links to firms, sanctions |
+| `registry_certified_accountants` | Register of certified accountants |
+| `registry_certified_accountant_get` | One certified accountant: professional body, certificate, workplaces, continuing education |
+| `registry_aml_accountants` | AML/CFT registers of accountants and accounting firms |
+| `registry_aml_firm_get` | One AML-registered accounting firm with managers and partners |
 | `registry_arbitrator_search` | Georgian International Arbitration Centre roster |
 | `registry_procurement_list` | Procurement black / white / warned supplier lists |
-| `registry_procurement_search` | Search a whole supplier list by ID code or name |
+| `registry_procurement_search` | Search a supplier list by ID code or name (the site's own search first, full scan as fallback) |
 | `registry_procurement_get` | One supplier-list entry |
 | `rs_status_lists` | Revenue Service special-status lists (not the VAT / taxpayer check) |
+
+#### Accounting and audit supervision — SARAS and reportal.ge (22)
+
+| Tool | Purpose |
+|---|---|
+| `saras_public_notices` | SARAS fines, warnings, letters and orders served by publication, with the deemed-service date |
+| `saras_public_notice_get` | One published notice with its files |
+| `saras_cities` | City ids for the auditor / audit-firm city filter |
+| `saras_faq_search` | Official SARAS questions and answers (audit, reporting, accountants, AML/CFT) |
+| `saras_documents` | SARAS document and list pages: rules, standards, manuals, annual reports, programmes, public information |
+| `saras_news` | SARAS news with the site's search |
+| `saras_news_get` | One SARAS news item |
+| `reportal_sanction_orders` | SARAS orders against reporting entities (deficiency, warning, fine, double and five-fold fine) |
+| `reportal_sanction_order` | One order PDF parsed: number, date, fine, legal basis, deadlines, appeal clause |
+| `reportal_entity_search` | Entities that file with SARAS: by name / ID code, year, size category, legal form, sector, issuer |
+| `reportal_entity_suggest` | Fast name / ID-code autocomplete |
+| `reportal_entity` | One entity: filing years, auditor and audit firm, group structure |
+| `reportal_entity_profile` | SARAS's registry snapshot of an entity (issuer code, regulator, liquidation flags) |
+| `reportal_pie_list` | Official list of public-interest entities with the legal ground of each |
+| `reportal_pie_types` | Public-interest-entity grounds |
+| `reportal_disclosure_stats` | Filing and publication statistics per reporting year and category |
+| `reportal_filters` | Live option lists of the reportal.ge search forms |
+| `reportal_size_category` | Calculator: enterprise / group size category (I–IV) from the live law |
+| `reportal_news` | reportal.ge news |
+| `reportal_page` | One reportal.ge news item or static page |
+| `reportal_site_search` | reportal.ge site search (news and pages) |
+| `reportal_documents` | Standards, filing rules, form templates, video guides |
+
+The report files themselves (financial statements, management and audit reports) need a reportal.ge login and are not available. saras.gov.ge's robots.txt names AI agents as disallowed; Ordo makes single on-demand lookups only.
+
+#### Public procurement (35)
+
+| Tool | Purpose |
+|---|---|
+| `procurement_tender_search` | Tenders by number, procuring entity, supplier, status, type, CPV, donor, dates, amount |
+| `procurement_tender_get` | One tender's main card |
+| `procurement_tender_bids` | Bidders with first and last offers |
+| `procurement_bid_history` | Every offer of one bidder |
+| `procurement_tender_bidder_documents` | Documents uploaded by the bidders |
+| `procurement_tender_documents` | Tender documentation, attachments and clarification threads |
+| `procurement_tender_qa` | One clarification question and answer |
+| `procurement_tender_results` | Commission protocols and disqualification decisions |
+| `procurement_tender_contract` | Contract, amendments, acceptance acts and actual payments |
+| `procurement_cmr_search` | Simplified / direct purchases and reported contracts |
+| `procurement_cmr_get` | One simplified purchase with its legal basis and contract file |
+| `procurement_con_search` | Contracts under consolidated tenders, with totals |
+| `procurement_con_get` | One consolidated-tender contract |
+| `procurement_smp_search` | Requests for the Agency's consent to a simplified purchase and the answer |
+| `procurement_smp_get` | One consent request with justification and files |
+| `procurement_plan_search` | Annual procurement plans |
+| `procurement_plan_get` | Every line of one plan |
+| `procurement_market_research_search` | Market-research notices of the e-procurement system |
+| `procurement_market_research_get` | One market-research notice |
+| `procurement_org_find` | Suppliers and procuring entities by name or code |
+| `procurement_org_profile` | Organisation profile |
+| `procurement_cpv_search` | CPV codes by word |
+| `procurement_classifiers` | Option lists of the search forms and CPV divisions |
+| `procurement_latest_events` | Latest tender status changes |
+| `procurement_news` | State Procurement Agency news |
+| `procurement_market_research_notices` | Donor-funded market-research and expression-of-interest notices |
+| `procurement_entry` | One procurement.gov.ge entry |
+| `procurement_guidance_sections` | Catalogue of the Agency's document pages |
+| `procurement_guidance` | Legal acts, methodological guidance, manuals, reports on one page |
+| `drc_library` | Dispute Resolution Council e-library |
+| `drc_news` | Dispute Resolution Council news |
+| `drc_news_get` | One Council news post |
+| `construction_prices_catalogue` | Construction reference-price tables |
+| `construction_prices_search` | Search the reference-price rows |
+| `construction_prices_table` | One reference-price table |
+
+The e-procurement system's robots.txt disallows automated access. Ordo performs single on-demand lookups only (one page per call, 1.5 s pacing, cached) and has no bulk mode. The system has no region or city filter; tender search returns 4 rows per page with an exact total.
+
+#### Municipal platforms — MSDA (16)
+
+| Tool | Purpose |
+|---|---|
+| `tbilisi_complaint_decisions` | Published Tbilisi decisions on administrative complaints with the deemed-service date |
+| `tbilisi_complaint_decision_lookup` | One complaint by its number and the complainant's code |
+| `ms_infrastructure_projects` | A municipality's infrastructure works by status, category, district, address, dates, price |
+| `ms_infrastructure_project` | One project: tender, contract price, contractor, CPV |
+| `ms_infrastructure_filters` | Categories, districts and customers |
+| `ms_idea_search` | Citizens' petitions with status, signature counts and the author as the site shows it (name + author id); filter by author |
+| `ms_idea_authors` | Petition authors of a municipality with their petition counts (repeat authors) |
+| `ms_idea_categories` | Petition categories |
+| `ms_calendar_events` | Municipal events by municipality and date |
+| `ms_calendar_search` | Full-text search over events |
+| `ms_calendar_event` | One event |
+| `ms_calendar_municipalities` | Municipality ids (the city filter of these tools) |
+| `ms_calendar_categories` | Event categories |
+| `msda_content` | msda.ge sections: legal acts, public information, news, products, vacancies |
+| `msda_search` | msda.ge site search |
+| `msda_item` | One msda.ge item with files |
+| `msda_service_centres` | MSDA service centres in Tbilisi |
 
 #### Company intelligence (9)
 
@@ -304,9 +404,9 @@ Sakpatenti's robots.txt disallows automated access to its search path. Ordo perf
 
 | Tool | Purpose |
 |---|---|
-| `person_find` | One call across registries, court notices, hearings and political donations. Name mode (first + last name) or number mode (11-digit personal number / 9-digit ID code). Name hits are `name_only` candidates with `candidate_identities`; number hits are `id_confirmed`. Lists `missing_sources` when a registry failed. Asset declarations and Sakpatenti are opt-in only |
+| `person_find` | One call across registries, professional registers (auditors, accountants), court notices, hearings and political donations. Name mode (first + last name) or number mode (11-digit personal number / 9-digit ID code). Name hits are `name_only` candidates with `candidate_identities`; number hits are `id_confirmed`. Lists `missing_sources` when a registry failed. Asset declarations and Sakpatenti are opt-in only |
 
-Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 24 + 9 + 1 = 147.
+Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 29 + 22 + 35 + 17 + 9 + 1 = 226.
 
 #### Prompts (3)
 
@@ -452,7 +552,7 @@ Unset means direct requests (and the 403 stays). Any SOCKS5-only egress can be b
 ### Development and tests
 
 ```sh
-# offline suite (no network): 420 tests + 7 smoke checks
+# offline suite (no network): 548 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py

@@ -1,0 +1,62 @@
+
+
+
+<h3 class="table-title">დაკისრებული პასუხისმგებლობა</h3>
+<table class="table table-striped">
+    <thead>
+        <tr>
+            <th style="width:25%;">თარიღი</th>
+            <th style="width:25%;">სანქცია</th>
+            <th style="width:25%;">ფაილი</th>
+            <th style="width:25%;">გასაჩივრების შესახებ ინფორმაცია</th>
+        </tr>
+    </thead>
+    <tbody>
+            <tr>
+                <td>14.06.2024</td>
+                <td>ჯარიმა</td>
+                <td>
+                    <a href="/ka/Base/DownloadFileComp/1348" target="_blank">ბრძანება</a>
+                </td>
+                <td>
+                </td>
+            </tr>
+            <tr>
+                <td>13.10.2025</td>
+                <td>წერილობითი გაფრთხილება</td>
+                <td>
+                    <a href="/ka/Base/DownloadFileComp/1394" target="_blank">ბრძანება</a>
+                </td>
+                <td>
+                </td>
+            </tr>
+    </tbody>
+</table>
+
+
+<div id="modal" class="modal cus" tabindex="-1" role="dialog" aria-labelledby="" aria-hidden="true">
+    <div id="popUp" class="sanctions"></div>
+</div>
+
+<script src="/Scripts/jquery-1.10.2.min.js"></script>
+<script src="/Scripts/bootstrap.js"></script>
+
+<script>
+
+    function FullSanciton(id) {
+
+     $.ajax({
+                type: "GET",
+                url: '/ka/Register/CompanySanctionInfo',
+                data: {id:id},
+                contentType: "application/json; charset=utf-8",
+                dataType: "json",
+                success: function (data) {
+
+                    $("#popUp").html(data.data);
+                    $("#modal").modal('show');
+                }
+            });
+    }
+
+</script>

@@ -1,0 +1,630 @@
+<style>
+	.alabel {
+		width: 200px;
+		float: left;
+		color: #0073ea;
+		text-align: right;
+	}
+
+	.adata {
+		margin: 0 0 10px 220px;
+	}
+
+	.question {
+		padding: 1em;
+		border-bottom: 1px dashed #cccccc;
+	}
+
+	.question .q {
+		color: #0073EA;
+	}
+
+	.question .a {
+		/*color:#ff0084;*/
+	}
+
+	.question .ab {
+		margin-bottom: 1em;
+	}
+
+	section p:last-child {
+		padding: 0;
+		margin: 0;
+	}
+
+	.hst-icon {
+		float: right;
+		width: 15px;
+		height: 15px;
+		position: relative;
+		-webkit-transform: rotate(0deg);
+		-moz-transform: rotate(0deg);
+		-o-transform: rotate(0deg);
+		transform: rotate(0deg);
+		-webkit-transition: .5s ease-in-out;
+		-moz-transition: .5s ease-in-out;
+		-o-transition: .5s ease-in-out;
+		transition: .5s ease-in-out;
+		cursor: pointer;
+	}
+
+	.hst-icon span {
+		display: block;
+		position: absolute;
+		height: 2px;
+		width: 100%;
+		background: #0F73EA;
+		opacity: 1;
+		left: 0;
+		-webkit-transform: rotate(0deg);
+		-moz-transform: rotate(0deg);
+		-o-transform: rotate(0deg);
+		transform: rotate(0deg);
+		-webkit-transition: .25s ease-in-out;
+		-moz-transition: .25s ease-in-out;
+		-o-transition: .25s ease-in-out;
+		transition: .25s ease-in-out;
+	}
+
+	.hst-icon span:nth-child(1) {
+		top: 0px;
+	}
+
+	.hst-icon span:nth-child(2) {
+		top: 5px;
+	}
+
+	.hst-icon span:nth-child(3) {
+		top: 10px;
+	}
+
+	.hst-icon.open span:nth-child(1) {
+		top: 5px;
+		-webkit-transform: rotate(135deg);
+		-moz-transform: rotate(135deg);
+		-o-transform: rotate(135deg);
+		transform: rotate(135deg);
+	}
+
+	.hst-icon.open span:nth-child(2) {
+		opacity: 0;
+		left: 20px;
+	}
+
+	.hst-icon.open span:nth-child(3) {
+		top: 5px;
+		-webkit-transform: rotate(-135deg);
+		-moz-transform: rotate(-135deg);
+		-o-transform: rotate(-135deg);
+		transform: rotate(-135deg);
+	}
+
+	.terms a {
+		color: #0073ea !important;
+		text-decoration: underline;
+	}
+</style>
+<div id="smp_base_dialog"></div>
+<div id="smp_answ_dialog"></div>
+<div id="smp_confirm_dialog"></div>
+
+<div style="border:1px solid #ddd;margin-left:3px" class="pad4px ui-state-highlight">
+	<div class="color-2" style="float:right;margin-top:6px;font-size:1.3em;font-weight:bold">
+		SMP260003648 &gt; გამოქვეყნებულია
+	</div>
+	<button type="button" id="go_back">უკან</button>
+	<button type="button" id="reload">&nbsp;</button>
+</div>
+
+<div id="smp_tabs" style="border:none !important">
+	<ul>
+		<li><a href="#smp-tab">კითხვარი/განცხადება</a></li>
+		<li><a href="#comment">კომენტარები</a></li>
+	</ul>
+
+	<div id="smp-tab">
+		<!-- SMP
+-->
+		<p style="text-align:right" class="color-2"></p>
+
+		
+
+		
+
+		<div class="alabel">შემსყიდველი</div>
+		<div class="adata">სსიპ შემოქმედებითი საქართველო&nbsp;</div>
+
+		<div class="alabel">შესყიდვის საფუძველი</div>
+		<div class="adata">ღონისძიების შეზღუდულ ვადებში შეუფერხებლად ჩატარება&nbsp;</div>
+
+		
+
+		<div class="alabel">შესყიდვის ღირებულება</div>
+		<div class="adata">3693462.14 ლარი&nbsp;</div>
+
+		<div class="alabel">შესყიდვის კატეგორია</div>
+		<div class="adata"><div>92300000 - გასართობი მომსახურებები </div><div>79900000 - სხვადასხვა კომერციული მომსახურება და მასთან დაკავშირებული მომსახურებები</div><div>79300000 - ბაზრის კვლევა და ეკონომიკური კვლევა; გამოკითხვები და სტატისტიკა</div><div>98300000 - სხვადასხვა მომსახურება</div>&nbsp;</div>
+
+		<div class="alabel">კლასიფიკატორის კოდები</div>
+		<div class="adata">
+			<pre><div>92312120 - მომღერალთა ჯგუფების გასართობი მომსახურებები</div><div>92300000 - გასართობი მომსახურებები </div><div>79952100 - კულტურული ღონისძიებების ორგანიზება</div><div>79933000 - გაფორმებასთან დაკავშირებული დამატებითი მომსახურება</div><div>79340000 - სარეკლამო და მარკეტინგული მომსახურებები</div><div>98390000 - სხვა მომსახურებები</div><div>79952000 - ღონისძიებების ორგანიზება</div>&nbsp;</pre>
+		</div>
+
+		
+
+		<div class="alabel">მიმაგრებული ფაილები</div>
+		<div class="adata">
+			<table border="0" width="100%">
+				<tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=298807&code=1795785947&type=1"><i>1. მთავრობის განკარგულება N2668.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">27.11.2026 13:25</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=298808&code=1795785994&type=1"><i>2. მოხსენებითი ბარათი - 0423470126.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">27.11.2026 13:26</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=298809&code=1795786040&type=1"><i>3. ბრძანება - 2027 წლის საახალწლო ღონისძიებების შემოქმედებითი კომისიის შექმნის შესახებ.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">27.11.2026 13:27</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299494&code=1796249083&type=1"><i>4. 2027 წლის საახალწლო ღოწისძიებების შემოქმედებითი კომისიის სხდომის ოქმი N1.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:04</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299495&code=1796249089&type=1"><i>5. 2027 წლის საახალწლო ღოწისძიებების შემოქმედებითი კომისიის სხდომის ოქმი N2.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:04</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299497&code=1796249218&type=1"><i>6. შემოქმედებითი კომისიის დანართი N1.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:06</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299498&code=1796249237&type=1"><i>7. ინვოისი_იმერვიზია - ვიდეორგოლის გავრცელების მომსახურება.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:07</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299499&code=1796249243&type=1"><i>8. ინვოისი-guriaTV-  ვიდეორგოლის გავრცელების მომსახურება.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:07</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299500&code=1796249251&type=1"><i>9. კოლხეთი 89- ვიდეორგოლის გავრცელების მომსახურება - signed.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:07</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299501&code=1796249257&type=1"><i>10. რეგიონ ტვრეგიონ ნიუსი -  ვიდეორგოლის გავრცელების მომსახურება.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:07</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299502&code=1796249287&type=1"><i>11. ტვ მონიტორინგის-ვიდეორგოლის გავრცელების მომსახურება - signed.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:08</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299503&code=1796249294&type=1"><i>12. ტვ.რიონი - ვიდეორგოლის გავრცელების მომსახურება.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:08</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299504&code=1796249325&type=1"><i>13. შპს ალკაჯეო - დიდი კონცერტების პიროტექნიკა ფასების ცხრილი (დანართი N1).pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:08</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299505&code=1796249367&type=1"><i>14. შპს ალკაჯეო - პატარა კონცერტების პიროტექნიკა ფასების ცხრილი (დანართი N1).pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:09</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299506&code=1796249373&type=1"><i>15. შპს საო 1 - ფასების ცხრილი - დანართი N1 - ჯებირებით მომსახურება-signed.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:09</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299507&code=1796249379&type=1"><i>16. შპს საო 1 - ფასების ცხრილი (დანართი N1) - ინვენტარით მომსახურებ.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:09</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299508&code=1796249473&type=1"><i>17. შპს ჯითი ჰოლდინგ - განფასება - დიდი კონცერტები.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:11</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299509&code=1796249544&type=1"><i>18. შპს ჯითი ჰოლდინგი - საახალწლო კონცერტი. ხარჯთაღრიცხვა ლოტი N1.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:12</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299511&code=1796249614&type=1"><i>19. შპს ჯითი ჰოლდინგი - საახალწლო კონცერტი. ხარჯთაღრიცხვა ლოტი N2-signed.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:13</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299512&code=1796249621&type=1"><i>20. შპს ჯითი ჰოლდინგი - საახალწლო კონცერტი. ხარჯთაღრიცხვა ლოტი N3-signed.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:13</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299513&code=1796249793&type=1"><i>21. დათვალიერების აქტი (შპს საო 1) 02.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:16</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299514&code=1796249837&type=1"><i>22. დათვალიერების აქტი (შპს ჯითი ჰოლდინგი).pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:17</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299515&code=1796249899&type=1"><i>23. სენაკი ეგრისი ვიდეორგოლის გავრცელების მომსახურება.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:18</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299516&code=1796250137&type=1"><i>24. ტელეკომპანია გურჯაანი ვიდეორგოლის გავრცელების მომსახურება.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299517&code=1796250143&type=1"><i>25. ტექნიკური დავალება - საახალწლო კონცერტი (ინვენტარი).pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299518&code=1796250147&type=1"><i>26. ტექნიკური დავალება ( დიდი კონცერტები).pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299519&code=1796250151&type=1"><i>27. ტექნიკური დავალება (პატარა კონცერტი ლოტი 1).pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299520&code=1796250154&type=1"><i>28. ტექნიკური დავალება (პატარა კონცერტი ლოტი 2).pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299521&code=1796250158&type=1"><i>29. ტექნიკური დავალება (პატარა კონცერტი ლოტი 3).pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299522&code=1796250163&type=1"><i>30. ტექნიკური დავალება პიროტექნიკა - დიდი კონცერტები.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299523&code=1796250167&type=1"><i>31. ტექნიკური დავალება პიროტექნიკით მომსახურება  - პატარა კონცერტები.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr><tr>
+					<td class="obsolete0">
+						<span><a target="blank" href="library/files.php?mode=smp&file=299524&code=1796250170&type=1"><i>32. ტექნიკური მოთხოვნა რკინის ჯებირები.pdf</i></a></span>
+						
+					</td>
+					<td class="obsolete0" align="right"><span class="date">02.12.2026 22:22</span></td>
+				</tr>
+			</table>
+		</div>
+
+		<hr>
+
+		<section class="question" id="que570">
+
+			
+
+			<p class="q">1. მოკლედ აღწერეთ ჩასატარებელი ღონისძიება.</p>
+			<p class="a">
+				<span>საქართველოს სხვადასხვა რეგიონში, მათ შორის 62 ადმინისტრაციულ ერთეულში, 2027 წლის საახალწლო დღესასწაულის აღსანიშნავად, 2026 წლის 15 დეკემბრიდან 31 დეკემბრის ჩათვლით დაგეგმილია მასშტაბური სადღესასწაულო ღონისძიებების ორგანიზება და ჩატარება. ღონისძიებების ფარგლებში გაიმართება მუსიკალური კონცერტები, სხვადასხვა ჟანრის შემოქმედებითი და გასართობი პროგრამები, რომლებშიც მონაწილეობას მიიღებენ მოწვეული მუსიკალური შემსრულებლები და ღონისძიებების წამყვანები.<br />
+<br />
+ღონისძიებების სათანადოდ ორგანიზებისა და ჩატარების მიზნით, შესაბამის ლოკაციებზე მოეწყობა სცენები და გადახურვები, განათებისა და გახმოვანების სისტემები, LED ეკრანები და სადღესასწაულო სივრცეები. ასევე, უზრუნველყოფილი იქნება ღონისძიებებისთვის საჭირო ტექნიკური რესურსებისა და ინვენტარის მობილიზება, აგრეთვე შესაბამისი საორგანიზაციო მომსახურებების გაწევა, რაც ხელს შეუწყობს ქვეყნის მასშტაბით ერთიანი სადღესასწაულო გარემოს შექმნასა და ღონისძიებების სათანადო დონეზე ჩატარებას.</span>
+				
+			<div class="hst-blk" id="hst-1051248"></div>
+			</p>
+
+		</section><section class="question" id="que580">
+
+			
+
+			<p class="q">2. რატომ ატარებს ღონისძიება სახელმწიფოებრივი და საზოგადოებრივი მნიშვნელობის ხასიათს?</p>
+			<p class="a">
+				<span>2027 წლის საახალწლო ღონისძიებები მიზნად ისახავს სადღესასწაულო განწყობის შექმნასა და საქართველოს სხვადასხვა რეგიონში საახალწლო გარემოს უზრუნველყოფას. ღონისძიებები გაიმართება ქვეყნის მასშტაბით, სხვადასხვა ლოკაციაზე და მათზე დასწრება ყველა მსურველისთვის თავისუფალი იქნება.<br />
+<br />
+საახალწლოდ დაგეგმილი მრავალფეროვანი მუსიკალური, შემოქმედებითი და გასართობი პროგრამები და სადღესასწაულო აქტივობები ხელს შეუწყობს მოსახლეობის კულტურულ ცხოვრებაში ჩართულობის გაზრდას, კულტურულ ღონისძიებებზე ხელმისაწვდომობის უზრუნველყოფასა და რეგიონებში კულტურული ცხოვრების გააქტიურებას. ღონისძიებები სადღესასწაულო განწყობას შეუქმნის როგორც ადგილობრივ მოსახლეობას, ისე დამსწრე საზოგადოებას.<br />
+<br />
+აღნიშნული ღონისძიებები თავისი მასშტაბით, საზოგადოებრივი ხელმისაწვდომობითა და კულტურული დატვირთვით ატარებს სახელმწიფოებრივ და საზოგადოებრივ მნიშვნელობას, ხოლო მათი სრულყოფილად ჩატარება ხელს შეუწყობს მნიშვნელოვანი სოციალური, კულტურული და საჯარო მიზნების მიღწევას.</span>
+				
+			<div class="hst-blk" id="hst-1051251"></div>
+			</p>
+
+		</section><section class="question" id="que590">
+
+			
+
+			<p class="q">3. რამ გამოიწვია ღონისძიების შეზღუდულ ვადაში ჩატარების აუცილებლობა და რატომ ვერ იქნებოდა შესყიდვები წინასწარ დაგეგმილი?</p>
+			<p class="a">
+				<span>საქართველოს მთავრობის 2026 წლის 17 ნოემბრის №2668 განკარგულების გამოცემის შემდეგ დაიწყო 2027 წლის საახალწლო ღონისძიებებთან დაკავშირებული საკოორდინაციო და მოსამზადებელი პროცესი. აღნიშნული პროცესის დასრულებისა და შესაბამისი საორგანიზაციო საკითხების დაზუსტების შემდეგ გახდა შესაძლებელი შესყიდვის ობიექტების საბოლოო მოცულობებისა და ტექნიკური მოთხოვნების განსაზღვრა.<br />
+<br />
+შესაბამისად, განკარგულების გამოცემამდე და შემდგომი მოსამზადებელი პროცესის დასრულებამდე შემსყიდველ ორგანიზაციას არ ჰქონდა ობიექტური შესაძლებლობა, წინასწარ განესაზღვრა შესყიდვების კონკრეტული მოცულობები და ტექნიკური მახასიათებლები, დაეგეგმა შესაბამისი შესყიდვები და დროულად განეხორციელებინა ელექტრონული პროცედურები. ღონისძიებების მოახლოებული ვადებისა და მათი შეუფერხებლად ჩატარების აუცილებლობიდან გამომდინარე, საჭირო გახდა შესაბამისი მომსახურებების შესყიდვისა და მოსამზადებელი სამუშაოების შეზღუდულ ვადებში განხორციელება</span>
+				
+			<div class="hst-blk" id="hst-1051249"></div>
+			</p>
+
+		</section><section class="question" id="que600">
+
+			
+
+			<p class="q">4. რა პერიოდია გათვალისწინებული ღონისძიების ჩასატარებლად?</p>
+			<p class="a">
+				<span>2027 წლის საახალწლო ღონისძიებების ჩატარება გათვალისწინებულია 2026 წლის 15 დეკემბრიდან 31 დეკემბრის ჩათვლით პერიოდში.</span>
+				
+			<div class="hst-blk" id="hst-1051250"></div>
+			</p>
+
+		</section><section class="question" id="que610">
+
+			
+
+			<p class="q">5. გთხოვთ მიუთითოთ ღონისძიების ჩასატარებლად საჭირო შესყიდვის ობიექტ(ებ)ის ჩამონათვალი, ოდენობა (მოცულობა).</p>
+			<p class="a">
+				<span>2027 წლის საახალწლო ღონისძიებების ორგანიზებისა და შეუფერხებლად ჩატარების უზრუნველსაყოფად, საქართველოს სხვადასხვა რეგიონში გათვალისწინებულია შემდეგი მომსახურებების სახელმწიფო შესყიდვა:<br />
+<br />
+ა) სატელევიზიო ვიდეორგოლის გავრცელების მომსახურება;<br />
+<br />
+ბ) სოლო შემსრულებლების, წამყვანების, ჯგუფების, ბენდებისა და ანსამბლების მომსახურება;<br />
+<br />
+გ) პატარა კონცერტების პიროტექნიკით მომსახურება;<br />
+<br />
+დ) დიდი კონცერტების პიროტექნიკით მომსახურება;<br />
+<br />
+ე) რკინის ჯებირებით მომსახურება;<br />
+<br />
+ვ) სხვადასხვა ტიპის ინვენტარით მომსახურება;<br />
+<br />
+ზ) დიდი კონცერტების სხვადასხვა ტექნიკური რესურსით მომსახურება;<br />
+<br />
+თ) პატარა კონცერტების სხვადასხვა ტექნიკური რესურსით მომსახურება (ლოტი 1);<br />
+<br />
+ი) პატარა კონცერტების სხვადასხვა ტექნიკური რესურსით მომსახურება (ლოტი 2);<br />
+<br />
+კ) პატარა კონცერტების სხვადასხვა ტექნიკური რესურსით მომსახურება (ლოტი 3).<br />
+<br />
+შესყიდვის ობიექტების რაოდენობრივი მოცულობები, კონკრეტული ტექნიკური მახასიათებლები და მოთხოვნები განსაზღვრულია თითოეული მომსახურებისთვის მომზადებულ შესაბამის ტექნიკურ დავალებებში, რომლებიც წარმოდგენილია დანართების სახით.</span>
+				
+			<div class="hst-blk" id="hst-1051252"></div>
+			</p>
+
+		</section><section class="question" id="que621">
+
+			
+
+			<p class="q">6. რატომ გამოიწვევს ღონისძიების ჩატარებასთან დაკავშირებული შესყიდვის ობიექტების ელექტრონული ტენდერის ან კონკურსის პროცედურების მეშვეობით შესყიდვა ამ ღონისძიების არსებითი შეფერხებით ჩატარებას, ჩაშლას ან/და მისი უწყვეტად ჩატარების ხელშეშლას?</p>
+			<p class="a">
+				<span>ღონისძიებების შეზღუდული ვადებისა და მასშტაბის გათვალისწინებით, ელექტრონული ტენდერის ან კონკურსის პროცედურების განხორციელება მოითხოვს კანონმდებლობით განსაზღვრული ვადებისა და ეტაპების დაცვას, რაც მნიშვნელოვნად შეამცირებს ღონისძიებების მოსამზადებლად დარჩენილ პერიოდს და ვერ უზრუნველყოფს საჭირო მომსახურებების დროულ მობილიზებას. შესაბამისად, 2027 წლის საახალწლო ღონისძიებების სათანადოდ და დადგენილ ვადებში ჩატარების უზრუნველსაყოფად, მიზანშეწონილია საჭირო მომსახურებების სახელმწიფო შესყიდვა განხორციელდეს გამარტივებული შესყიდვის საშუალებით.</span>
+				
+			<div class="hst-blk" id="hst-1051255"></div>
+			</p>
+
+		</section><section class="question" id="que630">
+
+			
+
+			<p class="q">7. გთხოვთ ატვირთოთ საქართველოს მთავრობის, ავტონომიური რესპუბლიკის მთავრობის ან საქართველოს ეროვნული ბანკის საბჭოს სამართლებრივი აქტის პროექტი.</p>
+			<p class="a">
+				
+				<span><a target="blank" href="library/files.php?mode=smp&file=1051253&code=1796249150&type=3"><img src="images/file_lock0.png"> საქართველოს მთავრობის განკარგულების პროექტი.pdf</a></span>
+			<div class="hst-blk" id="hst-1051253"></div>
+			</p>
+
+		</section><section class="question" id="que641">
+
+			
+
+			<p class="q">8. გთხოვთ ატვირთოთ გამარტივებული შესყიდვის შესახებ ხელშეკრულების/ჩარჩოშეთანხმების დადებასთან დაკავშირებული გადაწყვეტილება</p>
+			<p class="a">
+				
+				<span><a target="blank" href="library/files.php?mode=smp&file=1051256&code=1796251538&type=3"><img src="images/file_lock0.png"> სსიპ შემოქმედებითი საქართველოს დირექტორის ბრძანება.pdf</a></span>
+			<div class="hst-blk" id="hst-1051256"></div>
+			</p>
+
+		</section>
+
+		<hr>
+
+		<div>
+			<p class="color-2">სტატუსების ქრონოლოგია</p>
+			<div class="question">
+				<p>გამოქვეყნებულია <span class="date">02.12.2026 22:58 :: თანამშრომელი</span></p>
+				<i></i>
+			</div>
+		</div>
+
+	</div>
+
+	<div id="comment">
+		<p class="color-1">კომენტარები არ გაკეთებულა.</p>
+
+		
+
+
+	</div>
+
+</div>
+
+
+<script type="text/javascript">
+
+	var interval;
+
+	$(document).ready(function () {
+
+		$('#smp_tabs').tabs();
+
+		$('#smscodebtn').button();
+
+		$('#smp_agree').change(function () {
+			if ($(this).prop('checked')) {
+				$('#fullname').prop('disabled', false);
+				$('#phone').prop('disabled', false);
+			} else {
+				$('#phone').val('');
+				$('#phone').prop('disabled', true);
+				$('#fullname').val('');
+				$('#fullname').prop('disabled', true);
+			}
+		})
+
+		$('.hst-icon').click(function () {
+			$(this).toggleClass('open');
+			var idstr = $(this).attr("id");
+			var id = idstr.split('-')[1];
+			if ($(this).hasClass('open')) {
+				ShowAnswerHistory(id);
+			} else {
+				$('#hst-' + id).html('');
+			}
+		});
+
+		var smp_id = eval('82639');
+		$('#go_back').button({ icons: { primary: "ui-icon-triangle-1-w" } }).click(function () {
+			$('#smpitem').hide();
+			$('#smplist').show();
+			$.get('library/smp/smp_controller.php', { action: 'smp_list', smp_page: 'current' }, function (res) { $('#smplist').html(res); });
+		}).next().button({ icons: { primary: "ui-icon-refresh" } }).click(function () {
+			ShowSMP(smp_id)
+		}).parent().buttonset();
+
+
+		$('#recaptcha').button({ text: false, icons: { primary: "ui-icon-refresh" } })
+		$('#smp_add_comment_btn').button({ icons: { primary: "ui-icon-disk" } });
+		$('#smp_comment_frm').submit(function () {
+			$(this).ajaxSubmit({ beforeSubmit: validate_form, success: response_comment, dataType: 'json' }); //,target: '#sspitem' //
+			return false;
+		});
+		$('#smscodebtn').click(function () {
+			var phone = $('#phone').val();
+			var captcha = $('#profile_captcha').val();
+			var phonePattern = /^5\d{8}$/;
+			if (phonePattern.test(phone)) {
+				$.get('library/smp/smp_controller.php', {
+					action: 'get_sms_code',
+					captcha: captcha,
+					phone: phone,
+					smp_id: 82639
+				}, function (data) {
+					$('#captcha').html('<img src=\'library/captcha.php?' + Math.random() + '\'>');
+					$('#profile_captcha').val('');
+					var result = JSON.parse(data);
+					if (result.error_code != 0) {
+						alert(result.error_msg);
+						return;
+					}
+					$('#phone').prop('disabled', true);
+					$('#smscodebtn').button({
+						disabled: true
+					});
+					var countdown = 60;
+					interval = setInterval(function () {
+						countdown--;
+						$('#smscodesent').html('კოდი გამოგზავნილია (' + countdown + ')');
+						if (countdown <= 0) {
+							clearInterval(interval);
+							$('#phone').prop('disabled', false);
+							$('#smscodebtn').button({
+								disabled: false
+							});
+							$('#smscodesent').html('');
+						}
+					}, 1000);
+				});
+			} else {
+				alert('ტელეფონის ნომერი უნდა იყოს 5XXXXXXXX ფორმატში');
+			}
+		})
+
+		var validator = $("#smp_comment_frm").validate({ focusCleanup: false, meta: "validate" });
+
+		GeoKBD.map('smp_comment_frm', ['fullname', 'smp_comment']);
+
+	});
+
+	function validate_form(formData, jqForm, options) {
+		return jqForm.valid();
+	}
+
+	/*************  ✨ Codeium Command ⭐  *************/
+	/**
+	 * Called after comment is added to SMP.
+	 * @param {Object} responseText server response
+	 * @param {String} statusText status of the request
+	 */
+	/******  30c2beed-db2e-49e2-a5cb-450d5c824d5e  *******/
+	function response_comment(responseText, statusText) {
+		clearInterval(interval);
+		$('#phone').prop('disabled', false);
+		$('#smscodebtn').button({
+			disabled: false
+		});
+		$('#smscodesent').html('');
+		if (responseText.error_code != 0) {
+			alert(responseText.error_msg);
+			$('#captcha').html('<img src=\'library/captcha.php?' + Math.random() + '\'>')
+		} else {
+			ShowSMP(responseText.smp_id, 1);
+		}
+	}
+
+	function ShowAnswerHistory(quid) {
+		$.get('library/smp/smp_controller.php', {
+			action: 'answer_history',
+			quid: quid
+		}, function (data) {
+			$('#hst-' + quid).html(data);
+		});
+	}
+
+</script>

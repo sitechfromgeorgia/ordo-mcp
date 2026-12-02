@@ -1,10 +1,18 @@
-# AGENTS.md — Ordo (Georgian legal research MCP)
+# AGENTS.md — Ordo (Georgian public-data research MCP)
 
 ## What this is
 
-Python wrappers for Georgia's legal ecosystem, plus a single MCP server exposing everything as
-tools/resources/prompts for AI agents that assist lawyers (the server is built for *other people's*
-agents — keep tool descriptions self-explanatory and outputs citeable):
+Python wrappers for Georgia's public data — legislation and courts, registries, accounting / audit
+supervision, public procurement, municipal platforms — plus a single MCP server exposing everything as
+tools/resources/prompts for AI agents that assist lawyers, analysts and researchers (the server is
+built for *other people's* agents — keep tool descriptions self-explanatory and outputs citeable).
+
+**Scope rule (owner, 2026-12-03):** wrap every anonymous capability of a source (searches with all
+their filters incl. city / municipality, calculators, statistics, classifiers, news, document lists);
+never drop a source or a page for "low legal value". The hard limits stay: no CAPTCHA / login /
+access-control bypass, polite pacing, no bulk / "all pages" helpers, personal-data rules below.
+
+Modules:
 
 - **`matsne_api.py`** — matsne.gov.ge legislation (საკანონმდებლო მაცნე)
 - **`matsne_reconstruct.py`** — unofficial "current wording of one article" for paywalled subordinate acts:
@@ -36,6 +44,23 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   insolvency practitioners / private enforcers (NBE), auditors (SARAS), GIAC arbitrators, Revenue
   Service special-status lists, plus companyinfo.ge (Transparency International's company/people
   graph) and the Geostat business register
+- **`saras_api.py`** — SARAS (saras.gov.ge) beyond the auditor registers: `SarasRegistersAPI` (public
+  notices served by publication, certified accountants, AML/CFT registers of accountants and accounting
+  firms) and `SarasGuidanceAPI` (FAQ, document / list pages, news)
+- **`reportal_api.py`** — `ReportalAPI`: reportal.ge (SARAS reporting portal), anonymous content only:
+  SARAS orders with the parsed order PDF, the reporting-entity register (search, autocomplete,
+  per-entity audit and group tabs, slow profile), the public-interest-entity list, disclosure
+  statistics, form option lists, news / pages / site search / static documents, `size_category` from
+  the LIVE law (matsne 3311504)
+- **`municipal_api.py`** — MSDA platforms on api.municipal.gov.ge: `TbilisiComplaintDecisionsAPI`
+  (decisions.tbilisi.gov.ge), `MsdaSiteAPI` (msda.ge CMS + service centres), `MunicipalCalendarAPI`
+  (calendar.ms.gov.ge events), `MunicipalInfrastructureAPI` (build.municipal.gov.ge works, tenders,
+  contractors), `MunicipalPetitionsAPI` (idea.municipal.gov.ge petitions)
+- **`procurement_api.py`** — public procurement: `ProcurementAgencySiteAPI` (procurement.gov.ge news,
+  market-research notices, document pages), `DrcSiteAPI` (Dispute Resolution Council e-library + news),
+  `ConstructionPricesAPI` (cpp.procurement.gov.ge reference prices), `EProcurementAPI`
+  (tenders.procurement.gov.ge guest view: tenders, bids, results, contracts + payments, CMR, CON, SMP,
+  ePLAN, market research, organisations, CPV)
 - **`person_search.py`** — `PersonSearch`: one cross-registry person lookup (pure aggregation over
   the wrapper instances; no HTTP of its own)
 - **`deadlines.py`** — `DeadlineCalculator`: procedural deadlines computed from the LIVE norms
@@ -54,7 +79,7 @@ agents — keep tool descriptions self-explanatory and outputs citeable):
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 420 tests in 15 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 552 tests in 19 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -101,6 +126,10 @@ python ip_api.py                            # live test: Sakpatenti (paced 3 s)
 python deadlines.py                         # live test: deadline calculations
 python state_fee.py                         # live test: state-fee calculations
 python registries_api.py                    # live test: all registries (prints CHECK lines; exit 1 on failure)
+python saras_api.py                         # live test: SARAS notices, registers, FAQ, documents, news (paced 1 s, ~45 s)
+uv run --no-project --with pypdfium2 python reportal_api.py  # live test: reportal.ge (~20 requests; the order PDF needs pypdfium2)
+python municipal_api.py                     # live test: MSDA platforms (decisions, msda.ge, calendar, build, idea)
+python procurement_api.py                   # live test: procurement site, DRC, cpp, e-procurement (paced 1.5 s)
 python person_search.py                     # live test: person_find fan-out
 uv run python pdf_text.py                   # live test: PDF extraction (needs pypdfium2)
 uv run mcp_server.py                        # start MCP server (stdio transport)
@@ -114,12 +143,16 @@ login / paywall / `changes`), `test_parliament`,
 `test_research`, `test_matsne_reconstruct` (33; parser patterns, statuses / confidence, law ground
 truth, disk cache + incremental refresh, per-call cap, consolidated short-circuit, nothing written in the repo),
 `test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (38; agencies, regulators,
-SAO report page), `test_registries` (38), `test_person_search`, `test_party_declarations`,
+SAO report page), `test_registries` (43; incl. the supplier-list `q=` path), `test_saras` (22),
+`test_reportal` (29), `test_municipal` (45), `test_procurement` (31), `test_person_search`
+(22 sources), `test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
 argument must exist on the wrapper method it calls). `tests/_harness.py` is the tiny runner that
 lets each file run without pytest. Fixtures under `tests/fixtures/` are verbatim captured pages /
 JSON (deadline norms in `fixtures/deadlines/norms.json` — rebuild with a script calling
-`DeadlineCalculator._article` if a norm is renumbered).
+`DeadlineCalculator._article` if a norm is renumbered). The `saras`, `reportal`, `municipal` and
+`procurement` fixtures have personal numbers, private names, e-mails and phones replaced by synthetic
+values (tests enforce it for `municipal`) — keep it that way when re-capturing.
 
 ### Claude Desktop config
 
@@ -504,10 +537,13 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   regions: თბილისი / აჭარა / რაიონები; `offset` up to the region size returns all bureaus in one call;
   the `address` / `phoneNumber` keys no longer exist); `ProcurementListsAPI` — procurement.gov.ge
   `/ka/News/List?category=4|3|5` (black/white/warned; pager gives total_pages, pages past the end repeat
-  the last page)
+  the last page). `search()` uses the site's server-side `q=` first for queries of 3+ characters
+  (`search_mode: "server"`, <= 20 result pages; "ვერ მოიძებნა" = a real "not listed") and scans every
+  page (`"scan"`) only for shorter queries or when the q request failed / was ignored; hits carry
+  `matched_in` (title | text) and `match`
 - `MediatorRegistryAPI` (mediators.ge HTML), `InsolvencyPractitionerAPI` (`api.nbe.gov.ge/api/public-info/insolvent`
-  and `/private-executor`, header `locale: ka`), `AuditorRegistryAPI` (saras.gov.ge `/ka/Auditors`,
-  `/ka/Companies`, `/Info/{id}`, `/Sanctions/{id}`), `ArbitratorRosterAPI` (giac.ge/arbitrators),
+  and `/private-executor`, header `locale: ka`), `AuditorRegistryAPI` (saras.gov.ge auditors / audit
+  firms with all filters and detail tabs — see the SARAS section), `ArbitratorRosterAPI` (giac.ge/arbitrators),
   `RevenueServiceListsAPI` (rs.ge jsGrid `RsGe.Module/<Controller>/<Action>` with the page's own
   `__RequestVerificationToken`; individuals' rows are returned without name / personal number)
 - `CompanyInfoAPI` — api.companyinfo.ge `/api/*` JSON (TI Georgia, monthly NAPR mirror +
@@ -522,12 +558,210 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   `size`, `isActive`, head / partner name), `/representatives`, `/full-name-web`, `/address-web`,
   `/activities`, `/locations/regions`; license: cite საქსტატი
 
+### SARAS (`registries_api.AuditorRegistryAPI` + `saras_api.py`)
+
+- saras.gov.ge is ASP.NET MVC 4.8: server-side GET filters, 10 rows/page (PagedList pager; `_last_page`
+  ignores the «/first links), unknown detail ids → HTTP 500 (YSOD → "not found"). Downloads send the FILE
+  NAME as Content-Type — check `%PDF`. Sanction and notice files are scanned PDFs (no text layer). Pacing 1 s
+- `AuditorRegistryAPI`: `/ka/Auditors` filters `LastName`, `WorkingPlace`, `CityId`, `Statutory`,
+  `NonStatutory`, `IsIndividual`, `WorkingProcess`, `HasQualityControl`; `/ka/Companies`: `IdCode`, `Name`,
+  `CityId`, `Statutory`, `NonStatutory`, `HasQaulityControl` (sic), `WorkingProcess`, `IsAuthority` (PIE
+  audit authority). Checkboxes: send `X=true` only. `cities()` reads the live form (60 cities, 1 h cache).
+  Detail tabs are HTML fragments: `/ka/Auditors/{PersonalInfo,WorkPlace,Connection,Registration,
+  ProfOrganisation,Quality,Sanctions}/{id}` (`auditor()`; addresses reduced to the city) and
+  `/ka/Companies/{Info,EmployedAuditors,Owners,Insurance,Incomes,Employee,Quality,Sanctions}/{id}`
+  (`firm(detail_id, sections)`; default `info,sanctions` = the old shape; Incomes has unclosed `<tr>` —
+  `_tables` splits on `<tr`). Quality modals `/ka/Companies/DealPartners?companyQualityId=N` and
+  `DealPartnersAuthority?companyQualityId=N`, capped at 5 per call. Old positional order is kept
+  (`auditors(last_name, page)`, `firms(id_code, name, page)`)
+- `SarasRegistersAPI`: notices `/ka/Message?SearchName&SearchIDCode&SelectedMessageType=1..4&page`
+  (`SearchIDCode` = SUBSTRING of the SARAS reg no SARAS-A-/F-, not a company code; no total; ~20 live
+  rows, removed ids → 500 — NOT an archive), detail `/ka/Message/Details/{id}`, file
+  `/ka/Message/Download/{id}`. Served date = publication + 10 days = Law on Accounting, Reporting and
+  Auditing (matsne 3311504) art. 22¹(4); art. 22¹(7) is the same rule for reportal.ge. Certified
+  accountants `/ka/CertifiedAccountant?Firstname&Lastname&WorkplaceName&CertificateNumber&page` (no total,
+  ~99 pages), detail `/ka/CertifiedAccountant/DetailsFully/{id}` (phones withheld). AML registers
+  `/ka/Aml?Lastname&Firstname&RegNumber` and `/ka/AmlFirms?RegNumber&IdentificationNumber&Name`
+  ("ყველა ჩანაწერი : N" = total). `/ka/Aml/DetailsInfo` (private e-mail) is NEVER fetched.
+  `/ka/AmlFirms/DetailsInfo/{id}` shows managers' / partners' personal numbers → field
+  `id_number_as_published`. Owner decision (2026-12-03): numbers a public register PUBLISHES are
+  returned unmasked (researchers / journalists need them to confirm identity);
+  `SarasRegistersAPI.MASK_PERSONAL_NUMBERS` stays `False`
+- `SarasGuidanceAPI` (`authority_level 1`, `kind: regulator`): FAQ `/ka/Faq` (the page repeats its 4
+  tabs 4 times — deduped by panel id, 63 Q&A; local word search, 1 h cache); news
+  `/ka/News/AllNews?str=&page=` (GET, 6/page, no total; `/ka/News` is 404; an unknown detail id answers
+  200 with no title); `documents(section)` over 25 sections (`sections()`): `/ka/Home/*`, `/ka/FinAudit`
+  → `/ka/FinAudit/Pdf/{id}`, `/ka/Ifrs` → `/ka/Ifrs/Pdf/{id}`, `/ka/CertificateProgram`,
+  `/ka/ExaminationProcess`, `/ka/ContinuingEducation?year=` (rows carry `data-year`; other years are
+  hidden by JS and dropped), `/ka/Vacancy`, `/ka/PublicInfo` → `/ka/PublicInfo/FilesList/{n}` →
+  `/ka/PublicInfo/ShowFiles/{id}`. IFRS / ISA translations carry a copyright notice: links only
+- Not wrapped: `/ms/` (contact form), `saras.gov.ge/app`, `/company`, `/aml`, `/amlfirms` (login /
+  registration portals)
+- **robots.txt:** `*` is allowed, but named AI agents are disallowed (ClaudeBot, anthropic-ai, GPTBot,
+  ChatGPT-User …). Owner decision (2026-12-03): keep wrapping it — Ordo uses its own UA for on-demand
+  single lookups: pacing, cache, no bulk helpers, tab fan-out only for the sections asked
+
+### reportal.ge (`reportal_api.py`)
+
+- `ReportalAPI(_RegistryBase)`, one `_http`, paced 1 s; errors `{error, error_code, warning}` with
+  `bad_input` / `not_found` / `timeout` / `http_error` / `network_error` / `layout_changed` / `pdf_error`
+  / `dependency_missing`. robots.txt is 404
+- Orders: `GET /ka/PublicInfo/PublicOrders?searchName=&searchCode=&reportYear=&actionTypeId=&pageNumber=
+  &pageSize=` (HTML; total in "მოიძებნა : N", last page in "Page X of Y"; no match = one "შედეგი არ
+  მოიძებნა" row). `actionTypeId` 100 deficiency, 200 warning, 300 fine, 400 double fine, 600 five-fold
+  fine (missing from the dropdown; 500 = nothing). `pageSize` 10/20/50/100. "Served" = published + 10 days
+  as the page states. PDF `GET /ka/PublicInfo/DownloadPdf?orderId=N` is a text PDF (`sanction_order()`
+  → `parse_order_text()`: number, date, fine GEL, legal basis, deadline clauses, appeal); unknown id = 404
+- Entity register: `POST /ka/Reports/List` JSON `{orgName, year, catgoryId[] (sic), naceCodes[],
+  legalFormId[], emitent, page}` → HTML, 20 rows/page, pager window of 10 pages and NO total; no match and
+  a page past the end are both 14 bytes of CRLF; `year` = filed for that year; the category shown is the
+  current one; the wrapper requires a filter (query or issuer, or two structured filters; category / NACE
+  need a year). Autocomplete `POST /ka/Reports/Search {"q"}` → JSON, <= 10 rows. There is NO region /
+  city / auditor filter (`filters().no_filter_for`)
+- Entity page: `GET /ka/Reports/OrgReports?q=ID` (year buttons `data-year`), `GET
+  /ka/Reports/OrgReportsByYear?q=ID&year=Y` (`#table-audit`, `#reports-group-tbody`; the group table
+  repeats rows — deduped; shares use a decimal comma; a year without a filing returns the same empty
+  template; an unknown entity's `/ka/Reports/Report?q=` is 404). `entity()` returns `chain` hints for
+  `registry_auditor_search`
+- Profile `GET /ka/Reports/GetProfileData?q=ID` (JSON; ~1 s for a bank, 40+ s or no answer for small
+  companies → 20 s timeout, `error_code: timeout`, never "not found"); `directors` / `govern_boards` and
+  any 11-digit number are dropped
+- PIE list `POST /ka/Pie/List {Page, Sid, Name, PieTypeId[]}` (10/page, ~147 entities); stats `GET
+  /ka/Stats/List?year=Y`; news `GET /ka/News/List?page=N` (9/page; the NewsList page is a JS shell);
+  site search `GET /ka/Base/Search?q=&page=` (the form's anti-forgery POST only redirects to it); static
+  pages `/ka/page/<slug>`, `/ka/VideoBlog`, rms.reportal.ge home (filing rules PDF, form templates)
+- `size_category()` — **no thresholds stored**: reads art. 2(1)(ტ)–(ქ) and art. 3(11), (12), (14), (15),
+  (18) of matsne 3311504 via `MatsneAPI.get_article` (1 h cache), regex-checks them ("at least two"
+  criteria; ≤ for IV/III/II, > for I; IV < III < II) and returns `not_computed` on any mismatch;
+  the two-period rule compares each period's classification with `previous_category` (`needs_input`
+  when the previous period is missing). The site's `/ka/Calculator` JS (dated 2020) is NOT copied
+- Login-only, NOT wrapped: the report FILES (financial / management statements, audit reports — the
+  "sign in" tab and the SMS-code `/ka/Reports/RequestCode` + `/ka/Reports/DownloadReport`),
+  `/ka/Reports/GetNbgProfile`, rms.reportal.ge filing, sign-up (CAPTCHA) and login. A "user's own free
+  account" mode is an open owner decision — not built
+
+### MSDA municipal platforms (`municipal_api.py`)
+
+- Shared base `_MunicipalBase(_AgencyBase)`: api.municipal.gov.ge, one request at a time >= 1 s apart,
+  the calling site's Origin / Referer; 4xx never retried, network errors and 429/502/503/504 once. API
+  errors arrive as `{"errors":[{"keyword"}]}` also inside HTTP 200 → `api_error` + `api_keyword`. The
+  API's `page.number` is junk (total/size) — totals are recomputed. Search endpoints (msda, calendar)
+  return every match regardless of paging → paged locally, cached 30 min. `error_code` ∈ `bad_input`,
+  `http_error`, `network_error`, `api_error`, `layout_changed`, `not_found`
+- Municipality ids: `calendar.ms.gov.ge/assets/files/municipalities.json` (64 clientIds shared by
+  calendar / build / idea: Tbilisi 41, Kutaisi 110, Rustavi 2748) — this is the city filter
+- `TbilisiComplaintDecisionsAPI` (decisions.tbilisi.gov.ge, "MS DECISIONS"): `POST /ad/public/all` body
+  `{"data":{} | {"typeList":["CONSTRUCTION","OTHER","ADMINISTRATIVE"]},"paging":{"page":N,"size":M},
+  "sort":[{"property":"createDate"|"orderDate","direction"}]}` → Spring Page in `result.data`; `GET
+  /ad/public/search?code=&caseNo=` (both required; a miss = `data: []`, HTTP 200). The server does not
+  cap `size` (wrapper: 50); unknown `data` keys are silently ignored (no case-number / date filter); bad
+  `typeList` → 400 `WRONG_OBJECT_TYPE`; dates are UTC → Georgia dates; ~2,760 rows visible, rows are
+  removed over time (not an archive). Deemed service is computed ONLY per the site's stated rule and
+  returned with the quote + norm: construction = 7th day (Spatial Planning, Architecture and Construction
+  Code, matsne 4276845, art. 128(1¹), (1⁴); the later of site / web posting counts), other = 30th day
+  (Code of Administrative Offences art. 268²(3)); for the TTUDA type the site names no norm ("PROBABLE").
+  The type → issuing body link is only the site's label (`site_notice_heading`); the lookup code is
+  masked everywhere. NOT wrapped by decision: the document gate (`/ad/public/check-pass?id=&code=` →
+  `/storage/downstream/main/{fileId}`), which releases the text only against the complainant's number
+- `MsdaSiteAPI` (msda.ge): `POST /msda/web/item/find?page=<0-based>&size=` `{"data":{"type":T}}` (LEGALACT,
+  PUBLICINFO, REPORT, NEWS, PRODUCT, SERVICE, VACANCY, PROJECT), `GET /msda/web/item/{id}` (unknown →
+  `data:null` → `not_found`), `POST /msda/web/item/search {"data":{"term"}}` (UTF-8 body). Files
+  `/storage/download/promise/main/{fileId}`; `fileMeta.name` is mojibake — the readable name is in
+  `fileName` / `oldMedia`. Service centres exist only in a route JS chunk: read LIVE (home → main.*.js →
+  runtime.*.js → chunk; 6 h cache; `layout_changed` if a pattern is gone; never embedded)
+- `MunicipalCalendarAPI` (calendar.ms.gov.ge): `POST /guest/calendar/events/find?page&size`
+  `{"data":{"flowStatus":"PUBLISHED","municipalities":[ids],"eventDateRange":{start,end}}}` —
+  `municipalities` is REQUIRED (total 0 without it); `GET /guest/calendar/event/{id}` (unknown → HTTP
+  500 → `not_found`); NEVER POST that path (it increments the view counter); pins are EPSG:3857 → lat/lon
+- `MunicipalInfrastructureAPI` (build.municipal.gov.ge): `POST /build/guest/projects/?size&page&clientId`
+  `{"data":{clientId, status (required: PLANNED | IN_PROGRESS | FINISHED), categoryId, regionIds, address,
+  startDate/endDate (filter the END date), startPrice/endPrice (finished only)}}`; `GET
+  /build/guest/project/{id}?clientId` (tender, contractor, CPV; unknown → 400 `PROJECT_NOT_FOUND`);
+  filters `/project/categories/statistic`, `/regions`, `/customers`. Tender numbers can carry a leading tab
+- `MunicipalPetitionsAPI` (idea.municipal.gov.ge): `POST /ideas?clientId` `{"data":{statusIds, categoryId,
+  keyword, id, startDate/endDate (epoch ms, end exclusive)}, "paging", "sort":[{property:
+  id|signerQuantity, direction}]}`; status tabs / labels copied from the bundle (`IDEA_TABS`,
+  `IDEA_STATUS_TEXT`; negative id = overdue). `data.employeeId` = the author filter (the site's
+  `/author-details/{id}` page); `POST /idea/employees/count?clientId` `{"data":{statusIds, categoryId}}`
+  = the public "ავტორები" list `[{id, firstName, lastName, count}]`, the whole list in one answer
+  (Tbilisi: 701 authors) → `authors()` pages / filters it locally, 6 h cache
+- **Personal data:** the anonymous calendar and petition APIs return publishers' / contact persons' /
+  authors' personal numbers, birth dates, phones and e-mails. The parsers WHITELIST fields (never pass
+  rows through); contractor mail / phone / address are dropped and an 11-digit contractor idNumber is
+  withheld. Petition signer lists are not wrapped. Petition AUTHORS: the site itself shows the
+  author's name and links the author page, so items carry `author {id, first_name, last_name, name,
+  url, match: "name_only"}` and `ms_idea_authors` lists authors with petition counts (owner request
+  2026-12-03, for repeat-author / coordination research); `author.id` (`employeeId`) is the "same
+  account" key. The API's `authorPid` / `authorBirthDate` / `authorPhone` / `authorEmail` /
+  `authorAddress` are NOT displayed by the site: dropped by default, the first four returned only on
+  `ms_idea_search(include_personal=True)` (owner decision 2026-12-03; `personal_data_origin` +
+  `personal_data_warning`: internal analysis only, never printed for publication); the address is
+  never returned
+- Not wrappable (login / CAPTCHA / personal identifier): parking.tbilisi.gov.ge (fines by plate),
+  taxi.tbilisi.gov.ge, consultant.tbilisi.gov.ge (403; the anonymous fee calculator depends on the
+  login-only map), chargers.tbilisi.gov.ge, letters.ms.gov.ge, ms.gov.ge (SSO landing), msda.ge contact /
+  vacancy forms (reCAPTCHA); maps.municipal.gov.ge is a GIS viewer, not a search. Not researched:
+  culture.tbilisi.gov.ge, my.tbilisi.gov.ge, goriparking.ge
+
+### Public procurement (`procurement_api.py`)
+
+- All classes subclass `sao_api._StrictBase`; `authority_level 1`; errors `{error, error_code}`:
+  `bad_input`, `not_found`, `ambiguous` (+ `candidates`), `layout_changed`, `site_error`, `blocked`,
+  `captcha_required`, `login_required`, `http_error`, `network_error`, `session_lost`, `rate_limited`
+- **ROBOTS POLICY — tenders.procurement.gov.ge (`User-agent: * / Disallow: /`).** The owner approved it
+  (2026-12-03) for ON-DEMAND SINGLE LOOKUPS only, as for Sakpatenti: one call = one page = one request
+  (plus the session GET, the filter POST + page GET for page N, and one autocomplete request for a
+  name → id lookup); pacing >= 1.5 s CLASS-level (`_SpaSession`); 1 h cache (256 entries); no UA tricks;
+  no bulk / "all pages" / export helpers; a CAPTCHA / login / block is returned as a structured error and
+  never worked around. The existing `ProcurementDisputeAPI` (`/dispute`) lives on the same host
+- `EProcurementAPI` mechanics: session `GET /public/?lang=ge` → `SPALITE` cookie; AJAX needs
+  `X-Requested-With`; searches are a filter POST then `GET ?action=<list>&page|ssp_page|smp_page|
+  splan_page=N` under a lock (the session holds the filter); the pager "N ჩანაწერი (გვერდი: p/P)" gives
+  the exact total; page sizes are FIXED (tenders 4, CMR 5, CON 4, SMP 5, plans 10, MRS 5); dates
+  `dd.mm.yyyy` (ISO is silently ignored → everything; the wrapper converts); end dates: tenders
+  (`app_date_tlll` — the site's typo), SMP and MRS EXCLUSIVE, CMR (CONTRACT date) and CON inclusive — the
+  wrapper always takes an inclusive period; the plan date filter is broken on the site (not offered);
+  `app_reg_id` matches digits only (prefix filtered locally); inline PHP / ORA / TinyButStrong errors are
+  stripped (`_strip_noise`); SMP pages hold an image captcha for POSTING comments — not a block; an unknown
+  tender id answers a card with number "N/A" → `not_found`. There is NO region / city filter
+- Modules: tenders (`action=search_app`, tabs `app_main` / `app_docs` / `app_bids` / `agency_docs` /
+  `agr_docs`, `view_bid`, `app_tdocs`, `show_qa`), CMR simplified purchases (`ssp_controller.php`), CON
+  consolidated-tender contracts (`con_controller.php`, sums of contract amounts and payments), SMP consent
+  requests (`smp_controller.php`), ePLAN (`splan_controller.php`), MRS market research
+  (`qep_controller.php`), organisations (`library/list_org.php` → `id|name|code`, `action=profile`), CPV
+  (`library/cpv/cpv_search.php`, words only), `classifiers(module)` (option lists + 273 CPV divisions),
+  `lastevents`. File links `library/files.php?mode=…`, `contract.php`, `getnbsfile.php` download
+  anonymously (readable with pdf_text)
+- Organisation filters take a name, a 9/11-digit code or `id:N`; ambiguous names → `candidates`, nothing
+  searched. CMR / SMP supplier names resolve through `library/ssp/list_org_by_name.php` (`match:
+  name_only`); a code is used as is (`id_confirmed`)
+- Personal data: CMR rows of individual suppliers carry `supplier_personal_number` + `supplier_kind:
+  natural_person_or_ie` + WARNING. DROPPED: officials' names (who recorded / edited a notice, uploaded a
+  document, edited a plan line), organisation phone / fax / e-mail / contact persons; lines with an
+  e-mail or mobile number in documentation / Q&A / SMP texts become `[contact details omitted]`
+- `ProcurementAgencySiteAPI`: `/ka/News/List?page=&category=&q=` (category 1 news, 2 market-research
+  notices; `q` >= 3 chars = server-side search over titles AND bodies; "სიახლეები ვერ მოიძებნა" = empty;
+  a page past the end re-serves the last page); document pages `/ka/page/<slug>` (32 sections in
+  `guidance_sections()`; files `/Files/ShowFiles?id=<GUID>`)
+- `DrcSiteAPI` (drc.gov.ge): e-library `/e-library/<slug>` (5 categories; "generalized practice" and
+  "FAQ" are empty on the site), news `/posts` (`/posts/page/N` re-served page 1 on 2026-12-03 →
+  `posts(2)` errors instead of returning duplicates). drc.gov.ge does NOT replace the dispute engine
+- `ConstructionPricesAPI` (cpp.procurement.gov.ge): JSON `/reference-tables/search?q=&per_page=&page=`
+  (no total, `next_page_url`), tables `/tables/<uuid>?page=&q=`; export not wrapped
+- Not wrappable / dead (2026-12-03): ctd.cpb.gov.ge (login); opendata.spa.ge, charts.procurement.gov.ge,
+  emarket.spa.ge (connection timeout); stats.spa.ge (503 maintenance); vod.spa.ge (revoked TLS
+  certificate); procurement.gov.ge/ka/rss (404); `today_bids` (Facebook login). Not verified live:
+  `tender_qa` parsing, CON payment rows, SMP comments with an Agency answer; `supplier_result="won"`
+  sends code 200 = "contract concluded"
+
 ### Person search (`person_search.py`)
 
 - `PersonSearch.find(first_name, last_name, number, sources, timeout)` → MCP tool `person_find`.
   **Name mode** needs first AND last name (letters only, no wildcards/digits); **number mode** takes an
   11-digit personal number or 9-digit ID code; exactly one mode per call
-- `PERSON_SOURCES` maps source → modes / host / `opt_in` / label. Defaults = every non-opt-in source valid
+- `PERSON_SOURCES` (22 sources; the saras.gov.ge host group holds `auditors`, `certified_accountants`,
+  `aml_accountants`, `saras_notices` — name mode, run one at a time) maps source → modes / host /
+  `opt_in` / label. Defaults = every non-opt-in source valid
   for the mode; `asset_declarations` (paced 5 s) and `sakpatenti` (robots-restricted) are OPT-IN (only
   when listed in `sources`). Court sources, professional lists, geostat and property applications are
   name mode only; `movable_pledges` number mode only; invalid names go to `skipped_sources`
@@ -552,16 +786,23 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **147 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
+- **226 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
   verify_act, notices_search, notice_types, hearings_search) + 2 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`
   (`verify_citation`, `verify_citations`) + `research_article`; 5 `deadline_*`; 3 `fee_*`; 2 `pdf_*`;
-  23 `registry_*`; 4 `companyinfo_*`; 5 `geostat_*`; 4 `ip_*`; administrative bodies: 4 `tax_*`
+  28 `registry_*` (incl. `registry_auditor_get`, `registry_certified_accountants` (+ `_get`),
+  `registry_aml_accountants`, `registry_aml_firm_get`); 7 `saras_*` (cities, public_notices (+ `_get`),
+  faq_search, documents, news (+ `_get`)); 15 `reportal_*`; public procurement: 29 `procurement_*`
+  (news, market_research_notices, entry, guidance_sections, guidance, 9 tender tools, cmr / con / smp /
+  plan / market_research search + get, org_find, org_profile, cpv_search, classifiers, latest_events),
+  3 `drc_*`, 3 `construction_prices_*`; municipal: 2 `tbilisi_complaint_*`, 4 `msda_*`, 5
+  `ms_calendar_*`, 3 `ms_infrastructure_*`, 3 `ms_idea_*`; 4 `companyinfo_*`; 5 `geostat_*`; 4 `ip_*`;
+  administrative bodies: 4 `tax_*`
   (`tax_dispute_*`, `tax_guidance_*`), 3 `rs_*` (`rs_dispute_*` x2 + `rs_status_lists`), 2
   `competition_*`, 2 `ombudsman_*`, 2 `procurement_dispute_*`, 1 `bar_ethics_search`; regulators: 2
   `comcom_*`, 3 `nbg_*`, 2 `gnerc_*`, 2 `hcoj_*`, 1 `csb_library_search`; 8 `pdp_*`; 4 `sao_*`;
-  3 `asset_declaration_*`; 6 `political_finance_*`; 1 `fara_search`; 1 `person_find`
+  3 `asset_declaration_*`; 6 `political_finance_*`; 1 `fara_search`; 1 `person_find` (22 sources)
 - 3 prompts: `legal_memo`, `case_analysis` (IRAC), `law_change_review` — they share `_RULES`
 - 6 resources: `matsne://today` (concrete) + 5 templates `matsne://document/{doc_id}`,
   `court://decision/{decision_document_id}/{instance_id}`, `supreme://case/{case_id}/{palata}`,
@@ -706,10 +947,14 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   bypass them:** enreg `show_legal_person` / `show_app` / extracts (`enteredCaptcha`); naprweb and naprlmr
   `/api/app/{id}`; the NBE debtors registry and execution-proceedings search (my.gov.ge services 38/41,
   reCAPTCHA v3); rs.ge `TaxPayersRegistry` (taxpayer / VAT-payer / lien check, reCAPTCHA); reportal.ge
-  financial statements (login); my.gov.ge personal services (login); eservices.rs.ge (login); FARA
+  report FILES (financial / management statements, audit reports: login or an SMS code — everything
+  else on reportal.ge is wrapped in `reportal_api.py`); the MS DECISIONS document gate (complainant's
+  personal number); MSDA parking / taxi / consultant portals; ctd.cpb.gov.ge (login); saras.gov.ge
+  `/app`, `/company`, `/aml` portals; my.gov.ge personal services (login); eservices.rs.ge (login); FARA
   `GetFaraByID` / `GeteFilesByRegistrantID` / `GetOrgNameByUserID` (401); cesko.ge, labour.gov.ge,
   moh.gov.ge (Cloudflare managed challenge); companyinfo individual-entrepreneur pages and `/uploads/`
-  (robots); Sakpatenti is allowed only for single lookups (robots policy above); declaration.acb robots
+  (robots); Sakpatenti and tenders.procurement.gov.ge are allowed only for single lookups (robots
+  policies above); declaration.acb robots
   `Crawl-delay: 480` → 5 s pacing, never bulk
 - **Exclusive end dates:** enreg `s_app_to_date`, mmr `s_app_to_date`, naprweb `dateto`, naprlmr `flTdate` are all
   EXCLUSIVE — the wrappers send end+1 day and report the inclusive period
@@ -734,7 +979,13 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
 - **Geostat API:** `X-RateLimit-Limit` 300 per 60 s on entity endpoints, 600 on lookups — 0.4 s spacing;
   it returns directors' personal numbers and phones (public; `head_id_number`, `phone`); `size=4` (unknown) and
   `isActive=false` are no-ops; `/representatives` has no paging (BoG: 475 rows)
-- procurement list titles of individual entrepreneurs include personal numbers
+- procurement list titles of individual entrepreneurs include personal numbers; the supplier-list
+  `q=` search also matches entry BODIES (`matched_in: "text"` = the query is only mentioned there)
+- e-procurement date ends differ per module and ISO dates are silently ignored (see the Public
+  procurement section); tender search returns 4 rows per page — a supplier's full history is many
+  calls, never loop over all pages
+- reportal.ge / saras.gov.ge "served" dates (publication + 10 days) and the MS DECISIONS deemed-service
+  dates are the SITE's statements: return them with the note / norm, never as certain
 
 ### Administrative bodies and regulators gotchas
 

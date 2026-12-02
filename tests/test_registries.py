@@ -10,6 +10,7 @@ to large companies — no personal data). Run from the repo root:
 
 import json
 import sys
+import urllib.parse
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -435,16 +436,37 @@ def _proc_page(page: int, last: int, per=5) -> str:
     return f'{items}<ul class="pagination"><li class="page-item active"><a class="page-link">{page}</a></li>{links}</ul>'
 
 
-def _proc(monkeypatch, last=82):
+def _proc(monkeypatch, last=82, server="fail"):
+    """server: "fail" (the q request errors), "ignore" (the site answers q with the unfiltered
+    list) or "work" (a real server-side substring search over titles)."""
     api = ProcurementListsAPI(rate_limit=0)
-    calls = []
+    calls, qcalls = [], []
+    every = [(p, i) for p in range(1, last + 1) for i in range(5)]
 
     def fake_fetch(url, data=None, headers=None, retries=2):
         p = int(url.split("page=")[1].split("&")[0])
-        calls.append(p)
-        return _proc_page(min(p, last), last)          # the site repeats the last page past the end
+        if "q=" not in url:
+            calls.append(p)
+            return _proc_page(min(p, last), last)          # the site repeats the last page past the end
+        q = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)["q"][0]
+        qcalls.append((p, q))
+        if server == "fail":
+            return "ERROR: HTTP Error 500: Internal Server Error"
+        if server == "ignore":
+            return _proc_page(min(p, last), last)
+        rows = [e for e in every if q in f"შპს მიმწოდებელი {e[0]}-{e[1]} (ს/ნ: 4000{e[0]:03d}{e[1]:02d})"]
+        if not rows:
+            return '<div class="col-md-12"><h4> სიახლეები ვერ მოიძებნა</h4></div>'
+        pages = (len(rows) + 4) // 5
+        cur = min(p, pages)
+        items = "".join(f'<a href="/ka/n/e{a}-{i}">შპს მიმწოდებელი {a}-{i} (ს/ნ: 4000{a:03d}{i:02d})</a>'
+                        f'<span class="DateBox"> 12.11.2026 </span>' for a, i in rows[(cur - 1) * 5:cur * 5])
+        links = "".join(f'<li class="page-item"><a class="page-link" href="/ka/n/BlackList?page={n}">{n}</a></li>'
+                        for n in range(1, pages + 1) if n != cur)
+        return f'{items}<ul class="pagination"><li class="page-item active"><a class="page-link">{cur}</a></li>{links}</ul>'
 
     monkeypatch.setattr(api, "_fetch", fake_fetch)
+    api.qcalls = qcalls
     return api, calls
 
 
@@ -457,10 +479,12 @@ def test_procurement_total_pages_and_past_end(monkeypatch):
 
 
 def test_procurement_search_scans_whole_list_once(monkeypatch):
-    api, calls = _proc(monkeypatch, last=82)
+    api, calls = _proc(monkeypatch, last=82)           # the q request fails → scan fallback
     res = api.search("400008204")                      # an entry on the last (oldest) page
+    assert res["search_mode"] == "scan"
     assert res["complete"] is True and res["total"] == 1 and res["entries_scanned"] == 410
     assert sorted(calls) == list(range(1, 83))         # each page once, no rescans
+    assert res["items"][0]["match"] == "id_confirmed" and res["items"][0]["matched_in"] == "title"
     res = api.search("400008204", max_pages=10)        # cached full scan answers
     assert res["complete"] is True
     assert "error" in api.search("x", list_type="x")
@@ -469,7 +493,49 @@ def test_procurement_search_scans_whole_list_once(monkeypatch):
 def test_procurement_partial_scan_is_flagged(monkeypatch):
     api, _ = _proc(monkeypatch, last=82)
     res = api.search("nothing", max_pages=15)
-    assert res["complete"] is False and "INCOMPLETE" in res["note"]
+    assert res["complete"] is False and "INCOMPLETE" in res["note"] and res["search_mode"] == "scan"
+
+
+def test_procurement_search_uses_server_q(monkeypatch):
+    api, calls = _proc(monkeypatch, last=82, server="work")
+    res = api.search("400008204")
+    assert res["search_mode"] == "server" and res["complete"] is True
+    assert res["total"] == 1 and res["items"][0]["url"].endswith("/ka/n/e82-4")
+    assert calls == [] and len(api.qcalls) == 1          # one request, no scan
+    res = api.search("მიმწოდებელი 8-")                   # 5 hits on page 8 → 1 result page
+    assert res["total"] == 5 and res["search_mode"] == "server"
+    assert all(i["match"] == "name_only" for i in res["items"])
+
+
+def test_procurement_server_empty_answer_is_no_hit(monkeypatch):
+    api, calls = _proc(monkeypatch, last=82, server="work")
+    res = api.search("999999999")
+    assert res["search_mode"] == "server" and res["total"] == 0 and res["complete"] is True
+    assert res["note"] == "not on this list"
+    assert calls == []                                   # no 82-page scan for a real "no hits"
+
+
+def test_procurement_server_pages_and_cap(monkeypatch):
+    api, calls = _proc(monkeypatch, last=82, server="work")
+    res = api.search("შპს")                              # every entry: 82 result pages
+    assert res["search_mode"] == "server" and res["complete"] is False
+    assert res["pages_scanned"] == api.SERVER_MAX_PAGES and res["total"] == 5 * api.SERVER_MAX_PAGES
+    assert "INCOMPLETE" in res["note"] and calls == []
+    res = api.search("მიმწოდებელი 1", max_pages=2)
+    assert res["pages_scanned"] == 2 and res["complete"] is False
+
+
+def test_procurement_ignored_q_falls_back_to_scan(monkeypatch):
+    api, calls = _proc(monkeypatch, last=30, server="ignore")
+    res = api.search("400003001")
+    assert res["search_mode"] == "scan" and res["total"] == 1 and res["complete"] is True
+    assert set(calls) == set(range(1, 31))
+
+
+def test_procurement_short_query_scans(monkeypatch):
+    api, calls = _proc(monkeypatch, last=5, server="work")
+    res = api.search("4-")
+    assert res["search_mode"] == "scan" and api.qcalls == [] and res["total"] == 5
 
 
 # ── companyinfo.ge ──────────────────────────────────────────────
