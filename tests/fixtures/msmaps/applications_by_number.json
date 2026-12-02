@@ -1,0 +1,120 @@
+{
+ "result": {
+  "dataType": "PAGE",
+  "data": [
+   {
+    "id": 35647514,
+    "documentNo": "1426336394-91",
+    "caseId": 35647514,
+    "deadLineDate": "2026-12-09",
+    "documentStatus": 1,
+    "caseNo": "1426336394-91",
+    "incomingTypeId": 2,
+    "clientId": 2715,
+    "resultTypeId": null,
+    "registrationDate": "2026-12-02T10:43:18.507+0000",
+    "whenUserOpenTheDoc": null,
+    "answered": null,
+    "documentTransactions": null,
+    "organizationName": null,
+    "orgCode": null,
+    "firstName": "სახელი",
+    "lastName": "გვარი",
+    "caseNomenclatures": [
+     {
+      "categories": [
+       {
+        "unitId": 109818,
+        "clientId": null,
+        "categoryParentId": 0,
+        "categoryId": 207801,
+        "translationKeyword": "DOCFLOW_643307c8-8b84-41e4-b53f-c923a0ebc9a3",
+        "isDocflow": null,
+        "isInner": null,
+        "isChancellery": null,
+        "destinationId": null,
+        "categoryTarget": null,
+        "actionIdInHr": null,
+        "subActionIdInHr": null,
+        "isFree": 0,
+        "categoryTemplateId": null,
+        "categoryTemplateName": null,
+        "enableChangeSendForm": null
+       },
+       {
+        "unitId": 109818,
+        "clientId": null,
+        "categoryParentId": 207801,
+        "categoryId": 207829,
+        "translationKeyword": "DOCFLOW_ec8be39f-d091-4b42-b982-c63172e67dd5",
+        "isDocflow": null,
+        "isInner": null,
+        "isChancellery": null,
+        "destinationId": null,
+        "categoryTarget": null,
+        "actionIdInHr": null,
+        "subActionIdInHr": null,
+        "isFree": 0,
+        "categoryTemplateId": null,
+        "categoryTemplateName": null,
+        "enableChangeSendForm": null
+       },
+       {
+        "unitId": 109818,
+        "clientId": null,
+        "categoryParentId": 207829,
+        "categoryId": 208319,
+        "translationKeyword": "DOCFLOW_63fed686-3423-4a0b-ab54-2a0938b57b39",
+        "isDocflow": null,
+        "isInner": null,
+        "isChancellery": null,
+        "destinationId": null,
+        "categoryTarget": null,
+        "actionIdInHr": null,
+        "subActionIdInHr": null,
+        "isFree": 0,
+        "categoryTemplateId": 17,
+        "categoryTemplateName": "მშენებლობა და ურბანული განვითარება",
+        "enableChangeSendForm": null
+       }
+      ],
+      "action": {
+       "id": 83464,
+       "translationKeyword": "DOCFLOW_d5341ce3-0a78-451e-9566-ddeb495de59f"
+      },
+      "buildingPermitClass": null,
+      "buildingStatus": null,
+      "legalizationType": null,
+      "stages": [
+       {
+        "id": 1182,
+        "translationKeyword": "DOCFLOW_643307c8-8b84-41e4-b53f-c923a0ebc9a3"
+       }
+      ],
+      "documentTypeId": null,
+      "caseId": null,
+      "classId": 2,
+      "isFree": null,
+      "parentAction": {
+       "id": 83451,
+       "translationKeyword": "DOCFLOW_e1aac1c1-a728-4ba2-a414-06b4b4b07775"
+      }
+     }
+    ],
+    "daysLeft": null,
+    "person": true
+   }
+  ],
+  "page": {
+   "total": 1,
+   "number": 0,
+   "size": 3
+  },
+  "sort": [
+   {
+    "direction": "DESC",
+    "property": "registrationDate"
+   }
+  ]
+ }
+}

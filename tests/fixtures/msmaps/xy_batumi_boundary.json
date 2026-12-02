@@ -1,0 +1,34 @@
+{
+ "naprTchParcel": null,
+ "userLrItemsResult": {
+  "lrId": null,
+  "lrName": null,
+  "lrNameEn": null,
+  "layerRecords": null,
+  "error": null
+ },
+ "msMapsSearchResult": [
+  {
+   "lrId": 260825,
+   "lrName": "მუნიციპალური  საზღვარი",
+   "lrNameEn": "Municipal Boundary",
+   "layerRecords": [
+    {
+     "raioni": "baTUmi",
+     "sys_geometry_type": "MultiPolygon",
+     "shape_star": 25496803.5041,
+     "regioni": "aWaris avtonomiuri respublika",
+     "shape_stle": 44025.6771804,
+     "geometry": "MULTIPOLYGON(((41.6919550488161 41.655427134288075,41.693219742065054 41.65451583155138,41.69370080357309 41.65386118062119,41.6934379443123 41.65365288858731,41.69253630792308 41.6541267699532,41.69185486561248 41.65454782739387,41.691073241138696 41.65408957",
+     "municipal_": "2715",
+     "senisvna": "regionaluri da municipaluri sazRvrebi dauzustebelia, maTi msxvil masStabSi gamoyenebisas SesaZloa gamovlindes calkeuli uzustobebi",
+     "sakrebulo_": "2716",
+     "objectid": 54
+    }
+   ],
+   "error": null
+  }
+ ],
+ "architectureLayerDataResult": [],
+ "universalIntegrationLayerDataResult": []
+}

@@ -1,0 +1,154 @@
+{
+ "naprTchParcel": {
+  "lrId": 261415,
+  "lrName": "რეგისტრირებული მიწის ნაკვეთები",
+  "lrNameEn": "Registered Land Plots",
+  "layerRecords": [
+   {
+    "cadCode": "01.13.07.019.049",
+    "appId": 31087261,
+    "appRegNum": "882025746689",
+    "wktShape": "POLYGON ((44.78788460445709 41.72358881931011, 44.78788218608159 41.723587900625915, 44.78776493824792 41.72354334040557, 44.78775941678734 41.72355228596301, 44.78775750767477 41.72355554030342, 44.78774872550254 41.723552101386225, 44.787681707364776 41.7236",
+    "result": null
+   }
+  ],
+  "error": null
+ },
+ "userLrItemsResult": {
+  "lrId": null,
+  "lrName": null,
+  "lrNameEn": null,
+  "layerRecords": null,
+  "error": null
+ },
+ "msMapsSearchResult": [],
+ "architectureLayerDataResult": [
+  {
+   "lrId": 261644,
+   "lrName": "მშენებლობის ნებართვები",
+   "lrNameEn": "Construction Permits",
+   "layerRecords": [
+    {
+     "docNo": "AR11111300",
+     "address": "ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 1ა/ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 3/ქალაქი თბილისი , სლავა მეტრეველის ქუჩა N9",
+     "link": "http://tas.ge/?p=publicpage&documentId=1111300",
+     "docClass": 4
+    },
+    {
+     "docNo": "AR11049849",
+     "address": "ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 1ა/ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 3/ქალაქი თბილისი , სლავა მეტრეველის ქუჩა N9",
+     "link": "http://tas.ge/?p=publicpage&documentId=1049849",
+     "docClass": 4
+    },
+    {
+     "docNo": "AR1965968",
+     "address": "ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 1ა/ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 3/ქალაქი თბილისი , სლავა მეტრეველის ქუჩა N9",
+     "link": "http://tas.ge/?p=publicpage&documentId=965968",
+     "docClass": 4
+    },
+    {
+     "docNo": "AR1957054",
+     "address": "ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 1ა/ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 3/ქალაქი თბილისი , სლავა მეტრეველის ქუჩა N9",
+     "link": "http://tas.ge/?p=publicpage&documentId=957054",
+     "docClass": 4
+    },
+    {
+     "docNo": "AR1837015",
+     "address": "ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 1ა/ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 3/ქალაქი თბილისი , სლავა მეტრეველის ქუჩა N9",
+     "link": "http://tas.ge/?p=publicpage&documentId=837015",
+     "docClass": 1
+    }
+   ],
+   "error": null
+  },
+  {
+   "lrId": 261814,
+   "lrName": "ქალაქგეგმარებითი ინფორმაცია",
+   "lrNameEn": "Urban Planning Information",
+   "layerRecords": [
+    {
+     "docNo": "AR1403665",
+     "address": "ვაგზლის მიმდებარე ტერიტორია",
+     "link": "http://tas.ge/?p=publicpage&documentId=403665",
+     "docClass": 0
+    },
+    {
+     "docNo": "AR1366959",
+     "address": "ქალაქი თბილისი , გამზირი აკ. წერეთელი , N 2 ,   (ნაკვეთი N 019/023) ",
+     "link": "http://tas.ge/?p=publicpage&documentId=366959",
+     "docClass": 0
+    },
+    {
+     "docNo": "AR1249842",
+     "address": "ქალაქი თბილისი , გამზირი აკ. წერეთელი , N 2 ,   (ნაკვეთი N 019/023) ",
+     "link": "http://tas.ge/?p=publicpage&documentId=249842",
+     "docClass": 0
+    }
+   ],
+   "error": null
+  },
+  {
+   "lrId": 261849,
+   "lrName": "I კლასი მცირე არქიტექტურული ობიექტები",
+   "lrNameEn": "Class I Small Architectural Objects",
+   "layerRecords": [
+    {
+     "docNo": "AR1622163",
+     "address": "ქალაქი თბილისი , გამზირი აკ. წერეთელი , N 2 ,   (ნაკვეთი N 019/023)",
+     "link": "http://tas.ge/?p=publicpage&documentId=622163",
+     "docClass": 0
+    }
+   ],
+   "error": null
+  },
+  {
+   "lrId": 261853,
+   "lrName": " კულტურული მემკვიდრეობის უძრავი ძეგლები",
+   "lrNameEn": "Cultural Heritage Immovable Monuments",
+   "layerRecords": [
+    {
+     "docNo": "AR1134583",
+     "address": "დ. აღმაშენებლის გამზ. 191",
+     "link": "http://tas.ge/?p=publicpage&documentId=134583",
+     "docClass": 1
+    }
+   ],
+   "error": null
+  },
+  {
+   "lrId": 261865,
+   "lrName": "მიწის ნაკვეთის საზღვრების მომზადება",
+   "lrNameEn": "Preparation of Land Plot Boundaries",
+   "layerRecords": [
+    {
+     "docNo": "AR1395343",
+     "address": "ქალაქი თბილისი , გამზირი აკ. წერეთელი , N 2 ,   (ნაკვეთი N 019/023) ",
+     "link": "http://tas.ge/?p=publicpage&documentId=395343",
+     "docClass": 0
+    }
+   ],
+   "error": null
+  },
+  {
+   "lrId": 261875,
+   "lrName": "მიწის ნაკვეთის გამოყენების პირობები",
+   "lrNameEn": "Land Plot Usage Conditions",
+   "layerRecords": [
+    {
+     "docNo": "AR1974100",
+     "address": "ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 1ა/ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 3/ქალაქი თბილისი , სლავა მეტრეველის ქუჩა N9",
+     "link": "http://tas.ge/?p=publicpage&documentId=974100",
+     "docClass": 0
+    },
+    {
+     "docNo": "AR1799801",
+     "address": "ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 1ა/ქალაქი თბილისი, ვლადიმერ მაიაკოვსკის ქუჩა, N 3/ქალაქი თბილისი , სლავა მეტრეველის ქუჩა N9",
+     "link": "http://tas.ge/?p=publicpage&documentId=799801",
+     "docClass": 0
+    }
+   ],
+   "error": null
+  }
+ ],
+ "universalIntegrationLayerDataResult": []
+}

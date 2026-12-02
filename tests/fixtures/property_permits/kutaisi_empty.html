@@ -1,0 +1,69 @@
+<html><body>
+<form method="get" action="https://kutaisi.gov.ge/documents/searchDocument" id="sajaroform" >
+                            <div class="row clearfix">
+                                <div class="col-md-4 col-sm-4 col-xs-12 form-group">
+                                    <input type="text" name="document_type" placeholder="მოძებნეთ დოკუმენტი დასახელებით ან აღწერით">
+                                </div>
+
+                                <div class="col-md-3 col-sm-3 col-xs-12 form-group">
+                                    <select name="document_type">
+                                        <option value="">დოკუმენტის ტიპი</option>
+                                        <option value="ALL" >ყველა</option>
+                                        <option value="71" >განმარტებითი ბარათი</option>
+                                        <option value="21" selected>განკარგულება</option>
+                                        <option value="53" >ანგარიში</option>
+                                        <option value="57" >ბიუჯეტი</option>
+                                        <option value="24" >ბრძანება</option>
+                                        <option value="65" >განკარგულების დანართი</option>
+                                        <option value="28" >დადგენილება</option>
+                                        <option value="63" >დადგენილების დანართი</option>
+                                        <option value="62" >დანართი</option>
+                                        <option value="52" >დებულება</option>
+                                        <option value="69" >დოკუმენტი</option>
+                                        <option value="18" >კანონპროექტი</option>
+                                        <option value="54" >ოქმი</option>
+                                        <option value="70" >პროექტი</option>
+                                        <option value="27" >საკრებულოს სხდომის ოქმი</option>
+                                        <option value="67" >სხვა</option>
+                                        <option value="56" >წერილი</option>
+                                    </select>
+                                </div>
+
+                                <div class="col-md-4 col-sm-4 col-xs-12 form-group">
+                                    <input type="text" name="gancxadebis_nomeri" placeholder="განცხადების ნომერი">
+                                </div>
+                                
+                               
+
+
+                                <div class="col-md-3 col-sm-3 col-xs-12 form-group">
+                                    <select name="document_mimgebi">
+                                        <option value="">დოკუმენტის მიმღები</option>
+                                        <option value="ALL" >ყველა</option>
+                                        <option value="23" >ქუთაისის მერია</option>
+                                        <option value="17" selected>ქუთაისის საკრებულო</option>
+                                    </select>
+                                </div>
+
+                                
+                                <div class="col-md-4 col-sm-4 col-xs-12 form-group">
+                                    <input type="text" name="migebis_tarigi" id="date" placeholder="დოკუმენტის მიღების თარიღი" autocomplete="off">
+                                </div>
+
+
+                                <div class="col-lg-2 col-md-2 col-sm-12 col-xs-12 form-group">
+                                    <button class="theme-btn btn-success" type="submit" name="submit-form">ძებნა</button>
+                                </div>
+
+
+                              
+
+                                <div class="col-lg-2 col-md-2 col-sm-12 col-xs-12 form-group">
+                                    <button class="theme-btn btn-danger" type="button" id="cbutton" name="submit-form" onClick="location.href = 'https://kutaisi.gov.ge/documents';">გასუფთავება</button>
+                                </div>
+
+                            </div>
+                        </form>
+<table><tbody>
+</tbody></table>
+</body></html>

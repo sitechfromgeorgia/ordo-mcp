@@ -1,0 +1,644 @@
+{
+ "success": true,
+ "errors": null,
+ "data": [
+  {
+   "id": 1,
+   "title": "მშენებლობის ნებართვა",
+   "permitTypeId": null,
+   "departmentId": 2,
+   "childrenPermitTypes": [
+    {
+     "id": 2,
+     "title": "განსაკუთრებული მნიშვნელობის შენობა-ნაგებობები (N257 დადგენილებით)",
+     "permitTypeId": 1,
+     "departmentId": 2,
+     "childrenPermitTypes": [
+      {
+       "id": 4,
+       "title": "მიწის ნაკვეთის სამშენებლოდ გამოყენების პირობები (I სტადია)",
+       "permitTypeId": 2,
+       "departmentId": 2,
+       "childrenPermitTypes": [
+        {
+         "id": 6,
+         "title": "პირობების დამტკიცება (I სტადია)",
+         "permitTypeId": 4,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 7,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 6,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 9,
+           "title": "რეკონსტრუქცია",
+           "permitTypeId": 6,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 214,
+         "title": "პირობებში ცვლილება (I სტადია)",
+         "permitTypeId": 4,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 215,
+           "title": "პირობებში ცვლილება (I სტადია)",
+           "permitTypeId": 214,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 10000,
+           "title": "სამშენებლო დოკუმენტის ცვლილება",
+           "permitTypeId": 214,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": 5,
+       "title": "პროექტის შეთანხმება და მშენებლობის ნებართვა (II და III სტადია)",
+       "permitTypeId": 2,
+       "departmentId": 2,
+       "childrenPermitTypes": [
+        {
+         "id": 11,
+         "title": "პროექტის შეთანხმება (II სტადია)",
+         "permitTypeId": 5,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 18,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 11,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 19,
+           "title": "შენობა-ნაგებობის რეკონსრუქცია",
+           "permitTypeId": 11,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 20,
+           "title": "დემონტაჟი",
+           "permitTypeId": 11,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 12,
+         "title": "მშენებლობის ნებართვის გაცემა (III სტადია)",
+         "permitTypeId": 5,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 21,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 12,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 22,
+           "title": "შენობა-ნაგებობის რეკონსრუქცია",
+           "permitTypeId": 12,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 23,
+           "title": "დემონტაჟი",
+           "permitTypeId": 12,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 13,
+         "title": "პროექტის შეთანხმება და მშენებლობის ნებართვის გაცემა (გაერთიანებული II და III სტადია)",
+         "permitTypeId": 5,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 24,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 13,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 25,
+           "title": "შენობა-ნაგებობის რეკონსრუქცია",
+           "permitTypeId": 13,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 26,
+           "title": "დემონტაჟი",
+           "permitTypeId": 13,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 14,
+         "title": "საპროექტო დოკუმენტაციაში ცვლილების შეტანა (II სტადია)",
+         "permitTypeId": 5,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 27,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 14,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 28,
+           "title": "შენობა-ნაგებობის რეკონსრუქცია",
+           "permitTypeId": 14,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 29,
+           "title": "დემონტაჟი",
+           "permitTypeId": 14,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 16,
+         "title": "კორექტირებული პროექტის შეთანხმება და ნებართვის გაცემა (გაერთიანებული II და III სტადია)",
+         "permitTypeId": 5,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 31,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 16,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 32,
+           "title": "შენობა-ნაგებობის რეკონსტრუქცია",
+           "permitTypeId": 16,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 33,
+           "title": "დემონტაჟი",
+           "permitTypeId": 16,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 17,
+         "title": "მშენებლობის ნებართვის ვადის გაგრძელება",
+         "permitTypeId": 5,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 35,
+           "title": "მშენებლობის ნებართვის ვადის გაგრძელება",
+           "permitTypeId": 17,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 10011,
+           "title": "მშენებლობის ნებართვა დარჩენილ სამუშაოებზე",
+           "permitTypeId": 17,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": 176,
+       "title": "მშენებლობის ნებართვის გამარტივებული წესით გაცემა",
+       "permitTypeId": 2,
+       "departmentId": 2,
+       "childrenPermitTypes": [
+        {
+         "id": 177,
+         "title": "ახალი მშენებლობა",
+         "permitTypeId": 176,
+         "departmentId": 2,
+         "childrenPermitTypes": []
+        },
+        {
+         "id": 204,
+         "title": "რეკონსტრუქცია",
+         "permitTypeId": 176,
+         "departmentId": 2,
+         "childrenPermitTypes": []
+        }
+       ]
+      },
+      {
+       "id": 178,
+       "title": "ექსპლუატაციაში მიღება",
+       "permitTypeId": 2,
+       "departmentId": 2,
+       "childrenPermitTypes": [
+        {
+         "id": 179,
+         "title": "შენობა-ნაგებობების ექსპლუატაციაში მიღება",
+         "permitTypeId": 178,
+         "departmentId": 2,
+         "childrenPermitTypes": []
+        },
+        {
+         "id": 10012,
+         "title": "შენობა-ნაგებობების ნაწილ(ებ)ის ექსპლუატაციაში მიღება",
+         "permitTypeId": 178,
+         "departmentId": 2,
+         "childrenPermitTypes": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": 157,
+     "title": "განსაკუთრებული მნიშვნელობის შენობა-ნაგებობები (N57 დადგენილებით)",
+     "permitTypeId": 1,
+     "departmentId": 2,
+     "childrenPermitTypes": [
+      {
+       "id": 158,
+       "title": "მიწის ნაკვეთის სამშენებლოდ გამოყენების პირობები (I სტადია)",
+       "permitTypeId": 157,
+       "departmentId": 2,
+       "childrenPermitTypes": [
+        {
+         "id": 161,
+         "title": "პირობების დამტკიცება (I სტადია)",
+         "permitTypeId": 158,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 171,
+           "title": "პირობებში ცვლილება (I სტადია)",
+           "permitTypeId": 161,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": 165,
+       "title": "პროექტის შეთანხმება და მშენებლობის ნებართვა (II და III სტადია)",
+       "permitTypeId": 157,
+       "departmentId": 2,
+       "childrenPermitTypes": [
+        {
+         "id": 167,
+         "title": "პროექტის შეთანხმება (II სტადია)",
+         "permitTypeId": 165,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 180,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 167,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 181,
+           "title": "შენობა-ნაგებობის რეკონსრუქცია",
+           "permitTypeId": 167,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 10006,
+           "title": "დემონტაჟი",
+           "permitTypeId": 167,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 184,
+         "title": "მშენებლობის ნებართვის გაცემა (III სტადია)",
+         "permitTypeId": 165,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 185,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 184,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 186,
+           "title": "შენობა-ნაგებობის რეკონსრუქცია",
+           "permitTypeId": 184,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 187,
+           "title": "დემონტაჟი",
+           "permitTypeId": 184,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 188,
+         "title": "პროექტის შეთანხმება და მშენებლობის ნებართვის გაცემა (გაერთიანებული II და III სტადია)",
+         "permitTypeId": 165,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 189,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 188,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 190,
+           "title": "შენობა-ნაგებობის რეკონსრუქცია",
+           "permitTypeId": 188,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 191,
+           "title": "დემონტაჟი",
+           "permitTypeId": 188,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 192,
+         "title": "საპროექტო დოკუმენტაციაში ცვლილების შეტანა (II სტადია)",
+         "permitTypeId": 165,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 193,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 192,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 194,
+           "title": "შენობა-ნაგებობის რეკონსრუქცია",
+           "permitTypeId": 192,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 195,
+           "title": "დემონტაჟი",
+           "permitTypeId": 192,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 196,
+         "title": "კორექტირებული პროექტის შეთანხმება და ნებართვის გაცემა (გაერთიანებული II და III სტადია)",
+         "permitTypeId": 165,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 197,
+           "title": "ახალი მშენებლობა",
+           "permitTypeId": 196,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 198,
+           "title": "შენობა-ნაგებობის რეკონსტრუქცია",
+           "permitTypeId": 196,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          },
+          {
+           "id": 199,
+           "title": "დემონტაჟი",
+           "permitTypeId": 196,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        },
+        {
+         "id": 200,
+         "title": "მშენებლობის ნებართვის ვადის გაგრძელება",
+         "permitTypeId": 165,
+         "departmentId": 2,
+         "childrenPermitTypes": [
+          {
+           "id": 201,
+           "title": "მშენებლობის ნებართვის ვადის გაგრძელება",
+           "permitTypeId": 200,
+           "departmentId": 2,
+           "childrenPermitTypes": []
+          }
+         ]
+        }
+       ]
+      },
+      {
+       "id": 205,
+       "title": "მშენებლობის ნებართვის გამარტივებული წესით გაცემა",
+       "permitTypeId": 157,
+       "departmentId": 2,
+       "childrenPermitTypes": [
+        {
+         "id": 206,
+         "title": "ახალი მშენებლობა",
+         "permitTypeId": 205,
+         "departmentId": 2,
+         "childrenPermitTypes": []
+        },
+        {
+         "id": 209,
+         "title": "რეკონსტრუქცია",
+         "permitTypeId": 205,
+         "departmentId": 2,
+         "childrenPermitTypes": []
+        }
+       ]
+      },
+      {
+       "id": 207,
+       "title": "ექსპლუატაციაში მიღება",
+       "permitTypeId": 157,
+       "departmentId": 2,
+       "childrenPermitTypes": [
+        {
+         "id": 208,
+         "title": "ექსპლუატაციაში მიღება",
+         "permitTypeId": 207,
+         "departmentId": 2,
+         "childrenPermitTypes": []
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "id": 10013,
+     "title": "გუდაურის სარეკრეაციო ტერიტორიაზე I კლასის მახასიათებლების მქონე შენობა-ნაგებობების წერილობითი დადასტურება",
+     "permitTypeId": 1,
+     "departmentId": 1,
+     "childrenPermitTypes": [
+      {
+       "id": 10015,
+       "title": "60 მ2-მდე სართულების იატაკის დონეებზე განაშენიანების ჯამური ფართობის, 5 მ-მდე სიმაღლისა და გრუნტის ზედაპირიდან საშუალოდ 2 მ-მდე ჩაღრმავების მქონე შენობა",
+       "permitTypeId": 10013,
+       "departmentId": 2,
+       "childrenPermitTypes": []
+      },
+      {
+       "id": 10016,
+       "title": "20 მ2-მდე მოცულობის, 10 მ-მდე სიმაღლისა და გრუნტის ზედაპირიდან საშუალოდ 10 მ-მდე ჩაღრმავების მქონე ნაგებობა",
+       "permitTypeId": 10013,
+       "departmentId": 2,
+       "childrenPermitTypes": []
+      },
+      {
+       "id": 10017,
+       "title": "გრუნტის ზედაპირიდან 4 მ-მდე სიმაღლის მქონე ღობე",
+       "permitTypeId": 10013,
+       "departmentId": 2,
+       "childrenPermitTypes": []
+      },
+      {
+       "id": 10018,
+       "title": "შენობა-ნაგებობა, რომლის მალის, ფერმის ან სხვა კონსტრუქციული ელემენტის სიგრძე ნაკლები ან ტოლია 5 მ-ისა",
+       "permitTypeId": 10013,
+       "departmentId": 2,
+       "childrenPermitTypes": []
+      },
+      {
+       "id": 10019,
+       "title": "ელექტროსადგურები (ჰიდროელექტროსადგური 50 კვტ-მდე, მზისა და ბიოგაზის დანადგარი)",
+       "permitTypeId": 10013,
+       "departmentId": 2,
+       "childrenPermitTypes": []
+      },
+      {
+       "id": 10020,
+       "title": "კავშირგაბმულობის ხაზის (ქსელის) გაყვანა/მონტაჟი არსებული ინფრასტრუქტურის გამოყენებით ან კავშირგაბმულობის ხაზის (ქსელის) გაყვანა/მონტაჟისათვის ტრანშეის/თხრილის მოწყობა",
+       "permitTypeId": 10013,
+       "departmentId": 2,
+       "childrenPermitTypes": []
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": 38,
+   "title": "სამრეწველო დანიშნულების ფეთქებადი მასალების გამოყენების ნებართვა",
+   "permitTypeId": null,
+   "departmentId": 1,
+   "childrenPermitTypes": [
+    {
+     "id": 39,
+     "title": "სამრეწველო დანიშნულების ფეთქებადი მასალების გამოყენების ნებართვა",
+     "permitTypeId": 38,
+     "departmentId": 1,
+     "childrenPermitTypes": []
+    }
+   ]
+  },
+  {
+   "id": 40,
+   "title": "მომეტებული საფრთხის შემცველი ობიექტის რეგისტრაცია",
+   "permitTypeId": null,
+   "departmentId": 1,
+   "childrenPermitTypes": [
+    {
+     "id": 41,
+     "title": "მაღარო",
+     "permitTypeId": 40,
+     "departmentId": 1,
+     "childrenPermitTypes": []
+    },
+    {
+     "id": 42,
+     "title": "შახტი",
+     "permitTypeId": 40,
+     "departmentId": 1,
+     "childrenPermitTypes": []
+    },
+    {
+     "id": 43,
+     "title": "ბუნებრივი გამოქვაბული და მღვიმე, სადაც ხდება ადამიანთა ორგანიზებული დაშვება",
+     "permitTypeId": 40,
+     "departmentId": 1,
+     "childrenPermitTypes": []
+    },
+    {
+     "id": 44,
+     "title": "ჟანგბადის წარმოება და მასთან დაკავშირებული სხვა აფეთქებასაფრთხიანი პროცესი",
+     "permitTypeId": 40,
+     "departmentId": 1,
+     "childrenPermitTypes": []
+    },
+    {
+     "id": 45,
+     "title": "თხევადი ჟანგბადის წარმოება",
+     "permitTypeId": 40,
+     "departmentId": 1,
+     "childrenPermitTypes": []
+    },
+    {
+     "id": 46,
+     "title": "რეზერვუარში/ცილინდრში ჟანგბადის ჩაჭირხვნა",
+     "permitTypeId": 40,
+     "departmentId": 1,
+     "childrenPermitTypes": []
+    }
+   ]
+  }
+ ]
+}

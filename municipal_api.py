@@ -1165,6 +1165,26 @@ BUILD_WARNING = {
 }
 
 
+# project detail: (stage, source block, [(file-id field, label)]) — files the municipality uploaded
+BUILD_DOC_FIELDS = (
+    ("planning", "planning", [("agreementFileId", "შეთანხმება / ხელშეკრულება (დაგეგმვა)"),
+                              ("presumablePriceDocFileId", "სავარაუდო ღირებულების დოკუმენტი"),
+                              ("priceDocFileId", "ღირებულების დოკუმენტი"),
+                              ("taskDocFileId", "საპროექტო დავალება"),
+                              ("elVersionFileId", "ელექტრონული ვერსია"),
+                              ("deliveryAndAcceptanceDocFileId", "მიღება-ჩაბარების აქტი (დაგეგმვა)")]),
+    ("planned", "planned", [("defectActDocFileId", "დეფექტური აქტი")]),
+    ("tender", "tender", [("defectActDocFileId", "დეფექტური აქტი (ტენდერი)"),
+                          ("presumablePriceDocFileId", "სავარაუდო ღირებულება (ტენდერი)")]),
+    ("in_progress", "in_progress", [("agreementFileId", "ხელშეკრულება"),
+                                    ("priceByAgreementDocFileId", "სახელშეკრულებო ღირებულების დოკუმენტი")]),
+    ("finished", "finished", [("form2FileId", "ფორმა №2"),
+                              ("deliveryAndAcceptanceDocFileId", "მიღება-ჩაბარების აქტი"),
+                              ("priceDocFileId", "საბოლოო ღირებულების დოკუმენტი")]),
+    ("project", "project", [("shapeFileId", "shapefile (გეომეტრია)")]),
+)
+
+
 class MunicipalInfrastructureAPI(_MunicipalBase):
     """build.municipal.gov.ge — infrastructure projects of a municipality (planned / in progress /
     finished), with tender number, contractor, prices and dates. Anonymous `guest` endpoints only;
@@ -1255,7 +1275,23 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
             item["agreement_number"] = prog.get("agreementNumber") or planning.get("agreementNumber")
             item["images"] = [u for u in (_file_url(i.get("fileId")) for i in (p.get("images") or [])
                                           if isinstance(i, dict)) if u][:20]
-            item["has_geometry"] = bool(p.get("wktGeometriesList"))
+            geoms = [g for g in (p.get("wktGeometriesList") or []) if isinstance(g, str) and g.strip()]
+            item["has_geometry"] = bool(geoms)
+            # WGS84 lon lat; long outlines are cut (the shapefile has the full geometry)
+            item["geometry_wkt"] = [g if len(g) <= 4000 else g[:4000] + " …" for g in geoms[:5]]
+            docs = []
+            for stage, src, fields in BUILD_DOC_FIELDS:
+                blk = {"planning": planning, "planned": plan, "in_progress": prog, "finished": fin,
+                       "tender": tender, "project": p}[src]
+                for key, label in fields:
+                    u = _file_url(blk.get(key))
+                    if u:
+                        docs.append({"stage": stage, "kind": key[:-6] if key.endswith("FileId") else key,
+                                     "label": label, "url": u})
+            item["documents"] = docs
+            item["work_types"] = [{"code": c.get("code"), "name": c.get("name")}
+                                  for c in (tender.get("classificators") or [])
+                                  if isinstance(c, dict) and c.get("code")][:20]
         else:
             pic = p.get("profilePicture") if isinstance(p.get("profilePicture"), dict) else {}
             item["image"] = _file_url(pic.get("fileId"))
@@ -1345,7 +1381,10 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
 
     def project(self, project_id: int, municipality_id: int = 41) -> dict:
         """One project in full: tender (number, URL, dates, estimated / contract price, money left,
-        contractor name + company code), CPV code, agreement number, final price, images."""
+        contractor name + company code), CPV code, agreement number, final price, images,
+        documents [{stage, kind, label, url}] (contract, cost estimates, defect act, form 2,
+        acceptance act, shapefile - whatever the municipality uploaded; PDFs read with the PDF
+        tools), geometry_wkt (WGS84 lon lat) and work_types (CPV codes of the tender)."""
         if isinstance(project_id, str) and project_id.strip().isdigit():
             project_id = int(project_id.strip())
         if not _is_int(project_id):
@@ -1367,6 +1406,38 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
             return self._fail("unexpected project answer — layout changed", "layout_changed")
         return {"source": "build.municipal.gov.ge", "item": self._project(data, cid, full=True),
                 "warning": self.WARNING}
+
+    def statistics(self, municipality_id: int = 41) -> dict:
+        """Project counts of a municipality per category and status (the site's dashboard):
+        {categories: [{id, name, planned, in_progress, finished, total}], totals}. 3 requests,
+        cached 6 h. A municipality that does not use the platform returns zeros."""
+        cid = self._client(municipality_id)
+        if not cid:
+            return self._fail(f"municipality_id must be a positive integer, got {municipality_id!r}")
+        hit = self._cached(("stats", cid), self.LIST_TTL)
+        if hit is not None:
+            return hit
+        cats: dict = {}
+        for key, st in BUILD_STATUSES.items():
+            res = self._call("/build/guest/project/categories/statistic", params={"clientId": cid},
+                             body={"data": {"statuses": [st]}})
+            if "error" in res:
+                return {**res, "warning": self.WARNING}
+            rows = self._data(res)
+            if not isinstance(rows, list):
+                return self._fail("statistic answer has no list — layout changed", "layout_changed")
+            for c in rows:
+                if isinstance(c, dict) and c.get("id") is not None:
+                    row = cats.setdefault(c["id"], {"id": c["id"], "name": c.get("name"),
+                                                    **{k: 0 for k in BUILD_STATUSES}})
+                    row[key] = c.get("count") if isinstance(c.get("count"), int) else 0
+        items = list(cats.values())
+        for r in items:
+            r["total"] = sum(r[k] for k in BUILD_STATUSES)
+        totals = {k: sum(r[k] for r in items) for k in (*BUILD_STATUSES, "total")}
+        return self._store(("stats", cid), {"source": "build.municipal.gov.ge", "municipality_id": cid,
+                                            "categories": items, "totals": totals,
+                                            "warning": self.WARNING})
 
     def filters(self, municipality_id: int = 41) -> dict:
         """Filter values for projects(): categories with project counts (all statuses), regions

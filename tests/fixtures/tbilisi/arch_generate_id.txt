@@ -1,0 +1,5 @@
+throw 'allowScriptTagRemoting is false.';
+//#DWR-INSERT
+dwr.engine.remote.handleNewScriptSession("6342CC85484CC4859A9FA237617FD996");
+//#DWR-REPLY
+dwr.engine.remote.handleException("0","0",{cause:null,localizedMessage:"Method name not found. See logs for details",message:"Method name not found. See logs for details",stackTrace:[null,null],suppressed:[]});

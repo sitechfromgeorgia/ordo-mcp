@@ -60,7 +60,7 @@ Please walk me through each step and check as we go.
 
 **ახალი მიმართულებები (არა მხოლოდ იურისტებისთვის — ანალიტიკოსებისა და მკვლევრებისთვისაც):** სახელმწიფო შესყიდვები (ტენდერები, პრეტენდენტები, ხელშეკრულებები და ფაქტობრივი გადახდები, გამარტივებული შესყიდვები, სააგენტოსთან შეთანხმების მოთხოვნები, წლიური გეგმები, CPV, სამშენებლო ფასების პორტალი, დავების საბჭოს ბიბლიოთეკა), ბუღალტრული აღრიცხვისა და აუდიტის ზედამხედველობა (saras.gov.ge: საჯარო გამოქვეყნებები, აუდიტორები, სერტიფიცირებული ბუღალტრები, AML რეესტრები, კითხვა-პასუხი, დოკუმენტები; reportal.ge: სანქციების ბრძანებები, ანგარიშვალდებული სუბიექტები, აუდიტი და ჯგუფის სტრუქტურა, სდპ-ების სია, სტატისტიკა, ზომის კატეგორიის კალკულატორი ცოცხალი კანონიდან) და მუნიციპალური პლატფორმები (თბილისის ადმინისტრაციულ საჩივრებზე გადაწყვეტილებები, ინფრასტრუქტურული სამუშაოები, პეტიციები, ღონისძიებების კალენდარი, msda.ge) — მუნიციპალიტეტის მიხედვით ძიებით.
 
-**ინსტრუმენტების სრული სია** (226 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
+**ინსტრუმენტების სრული სია** (255 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
 
 - ყოველ სასამართლო/ორგანოს შედეგს აქვს `authority_level` (7 ECHR → 6 საკონსტიტუციო → 5 უზენაესის დიდი პალატა → 4 უზენაესი → 3 სააპელაციო → 2 პირველი ინსტანცია → 1 ადმინისტრაციული ორგანოები და რეესტრები).
 - **შეცდომა არ ნიშნავს „შედეგი არ არის“.** ინსტრუმენტები ცალკე აბრუნებენ `error`-ს; AI-მ უნდა თქვას, რა ვერ შესრულდა.
@@ -90,7 +90,7 @@ How the tools behave:
 - Deadlines and state fees are computed from the live text of the law (quoted, with a warning) and never come from stored numbers.
 - Person data: a name match is not an identity match. Registry-type tools tag hits `id_confirmed` or `name_only`, and every such result carries a personal-data warning.
 
-### Tools (226)
+### Tools (255)
 
 #### Legislation — matsne.gov.ge (21)
 
@@ -364,7 +364,7 @@ The report files themselves (financial statements, management and audit reports)
 
 The e-procurement system's robots.txt disallows automated access. Ordo performs single on-demand lookups only (one page per call, 1.5 s pacing, cached) and has no bulk mode. The system has no region or city filter; tender search returns 4 rows per page with an exact total.
 
-#### Municipal platforms — MSDA (16)
+#### Municipal platforms — MSDA (18)
 
 | Tool | Purpose |
 |---|---|
@@ -376,6 +376,7 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 | `ms_idea_search` | Citizens' petitions with status, signature counts and the author as the site shows it (name + author id); filter by author |
 | `ms_idea_authors` | Petition authors of a municipality with their petition counts (repeat authors) |
 | `ms_idea_categories` | Petition categories |
+| `ms_infrastructure_statistics` | Project counts per category and status |
 | `ms_calendar_events` | Municipal events by municipality and date |
 | `ms_calendar_search` | Full-text search over events |
 | `ms_calendar_event` | One event |
@@ -385,6 +386,27 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 | `msda_search` | msda.ge site search |
 | `msda_item` | One msda.ge item with files |
 | `msda_service_centres` | MSDA service centres in Tbilisi |
+
+#### Construction, maps and municipal property (28)
+
+| Tool | Purpose |
+|---|---|
+| `ms_map_point_info` | What is at a point or cadastral code: parcel, zoning, permits, restriction zones |
+| `ms_map_search` | Cadastral code, permit number or street on the national municipal map |
+| `ms_map_layers` / `ms_map_views` | Layer catalogue and saved map views |
+| `ms_application_kinds` | The 32 kinds of municipal applications (permit, GAP, legalisation, advertising …) |
+| `ms_permits_search` | Permits and applications of any municipality by city, cadastral code, area, street, dates |
+| `ms_application_list` | Public register of online applications to a municipality |
+| `ms_application_get` | One case: status, the municipality's answer, drawings and other files |
+| `tbilisi_architecture_search` | Tbilisi Architecture Service: permits, approvals, GAP by number, cadastral code, applicant, architect, dates |
+| `tbilisi_architecture_decision` | Text of the decision PDF (personal data masked by default) |
+| `tbilisi_architecture_filters` | Status and case-kind lists |
+| `tbilisi_council_acts` / `tbilisi_council_sessions` | Tbilisi City Council ordinances, resolutions, drafts, agendas, minutes |
+| `tbilisi_property_sold_auctions` / `_auction_lots` / `_lot` / `_documents` | Tbilisi municipal property auctions and agency orders |
+| `eauction_search` / `eauction_lot` / `eauction_filters` | eauction.ge lots (Batumi, Kutaisi, Adjara, state property) |
+| `tcsa_permits_search` / `tcsa_object_register` / `tcsa_permit_types` / `tcsa_regions` / `tcsa_case_decisions` | Construction supervision agency: special-importance permits, technical objects |
+| `kutaisi_documents` / `kutaisi_document_types` | Kutaisi City Hall and Council documents |
+| `poti_documents` | Poti municipality documents |
 
 #### Company intelligence (9)
 
@@ -406,7 +428,7 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 |---|---|
 | `person_find` | One call across registries, professional registers (auditors, accountants), court notices, hearings and political donations. Name mode (first + last name) or number mode (11-digit personal number / 9-digit ID code). Name hits are `name_only` candidates with `candidate_identities`; number hits are `id_confirmed`. Lists `missing_sources` when a registry failed. Asset declarations and Sakpatenti are opt-in only |
 
-Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 29 + 22 + 35 + 17 + 9 + 1 = 226.
+Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 29 + 22 + 35 + 18 + 28 + 9 + 1 = 255.
 
 #### Prompts (3)
 

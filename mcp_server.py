@@ -61,6 +61,9 @@ from reportal_api import ReportalAPI
 from procurement_api import ProcurementAgencySiteAPI, DrcSiteAPI, ConstructionPricesAPI, EProcurementAPI
 from municipal_api import (TbilisiComplaintDecisionsAPI, MsdaSiteAPI, MunicipalCalendarAPI,
                            MunicipalInfrastructureAPI, MunicipalPetitionsAPI)
+from msmaps_api import MsMapsAPI, MsApplicationsAPI
+from tbilisi_api import TbilisiArchitectureAPI, TbilisiCouncilAPI, TbilisiPropertyAuctionAPI
+from property_permits_api import EAuctionAPI, TcsaAPI, KutaisiDocumentsAPI, PotiDocumentsAPI
 from court_registers_api import PublicNotificationAPI, InsolvencyAPI, HearingScheduleAPI
 from ip_api import SakpatentiAPI
 from sao_api import DataProtectionAPI, StateAuditAPI, OldPdpArchiveAPI, PdpJournalAPI
@@ -113,6 +116,15 @@ msda = MsdaSiteAPI()
 ms_calendar = MunicipalCalendarAPI()
 ms_infra = MunicipalInfrastructureAPI()
 ms_idea = MunicipalPetitionsAPI()
+ms_letters = MsApplicationsAPI()
+ms_maps = MsMapsAPI(letters=ms_letters)
+eauction = EAuctionAPI()
+tbilisi_arch = TbilisiArchitectureAPI()
+tbilisi_council = TbilisiCouncilAPI()
+tbilisi_auction = TbilisiPropertyAuctionAPI()
+tcsa = TcsaAPI()
+kutaisi_docs = KutaisiDocumentsAPI()
+poti_docs = PotiDocumentsAPI()
 proc_site = ProcurementAgencySiteAPI()
 drc_site = DrcSiteAPI()
 cpp = ConstructionPricesAPI()
@@ -159,7 +171,12 @@ app = FastMCP(
         "calculator), public procurement (procurement_*: tenders, bids, contracts and payments, "
         "simplified purchases, consent requests, annual plans, organisations, CPV, guidance; drc_*; "
         "construction_prices_*), municipal platforms (tbilisi_complaint_*, ms_infrastructure_*, "
-        "ms_idea_*, ms_calendar_*, msda_* - filter by municipality id), deadline and state-fee "
+        "ms_idea_*, ms_calendar_*, msda_* - filter by municipality id), construction and urban "
+        "planning (ms_map_point_info = what is at a point / cadastral code; ms_permits_search = "
+        "permits of any municipality; ms_application_get = one case with drawings; "
+        "tbilisi_architecture_* = Tbilisi permits and decisions; tcsa_* = special-importance "
+        "objects), municipal property and acts (eauction_*, tbilisi_property_*, tbilisi_council_*, "
+        "kutaisi_documents, poti_documents), deadline and state-fee "
         "calculators (deadline_*, fee_*), PDF reading (pdf_*) and cross-source research "
         "(verify_citation, verify_citations, research_article). person_find fans out a person "
         "search across registries, court notices and political donations in one call. "
@@ -1244,9 +1261,14 @@ def ms_infrastructure_projects(status: str, municipality_id: int = 41, category_
                              price_from=price_from, price_to=price_to, page=page, limit=limit)
 
 
-@app.tool(description="One MS INFRASTRUCTURE project in full: tender number/URL/dates, estimated and contract price, money left, contractor (name + company code), CPV code, agreement number, final price, photos. Confirm prices/contractor on the tender page (tender.url).")
+@app.tool(description="One MS INFRASTRUCTURE project in full: tender number/URL/dates, estimated and contract price, money left, contractor (name + company code), CPV code, agreement number, final price, photos, documents (contract, cost estimates, defect act, form 2, acceptance act, shapefile - whatever was uploaded; read PDFs with pdf_get_text), geometry_wkt (WGS84) and the tender's CPV work types. Confirm prices/contractor on the tender page (tender.url).")
 def ms_infrastructure_project(project_id: int, municipality_id: int = 41) -> dict:
     return ms_infra.project(project_id, municipality_id=municipality_id)
+
+
+@app.tool(description="MS INFRASTRUCTURE dashboard: how many infrastructure projects a municipality has per category and status (planned / in_progress / finished) with totals. Zeros = the municipality does not publish projects on the platform (e.g. Batumi 2715).")
+def ms_infrastructure_statistics(municipality_id: int = 41) -> dict:
+    return ms_infra.statistics(municipality_id=municipality_id)
 
 
 @app.tool(description="Filter values for ms_infrastructure_projects: categories with project counts, regions (Tbilisi districts) and customers (ordering bodies) of a municipality.")
@@ -1269,6 +1291,188 @@ def ms_idea_authors(municipality_id: int = 41, name: str = "", status: str = "",
                     min_petitions: int = 1, page: int = 1, limit: int = 50) -> dict:
     return ms_idea.authors(municipality_id=municipality_id, name=name, status=status,
                            category_id=category_id, min_petitions=min_petitions, page=page, limit=limit)
+
+
+@app.tool(description="MS MAPS (ms.gov.ge/msmap, the national municipal map): WHAT IS AT A PLACE. Give lon + lat (WGS-84, e.g. Batumi lon 41.63366 lat 41.64596) or a cadastral_code. Returns the registered parcel, the municipality, applications recorded on the spot (construction permits, land-use conditions / GAP, legalisation, outdoor advertising, fines ... with document numbers, case_id and links), Tbilisi Architecture Service documents, zoning (Tbilisi functional zones with K1/K2/K3) and restriction zones. layer_group: comma list of applications, zoning, restrictions, property, boundaries, infrastructure; 'planning' (default) = the first three; 'all'. Several requests, 10-20 s. Reference map only - the underlying document prevails.")
+def ms_map_point_info(lon: float = 0, lat: float = 0, cadastral_code: str = "",
+                      layer_group: str = "planning") -> dict:
+    return ms_maps.point_info(lon=lon, lat=lat, cadastral_code=cadastral_code, layer_group=layer_group)
+
+
+@app.tool(description="MS MAPS text search: a cadastral code (parcel + coordinates), a municipal application / permit number (e.g. 1426336394-91 -> kind + link), a Tbilisi Architecture Service number (AR...) or a street name. 3+ characters. Follow with ms_map_point_info or ms_application_get.")
+def ms_map_search(text: str) -> dict:
+    return ms_maps.search(text)
+
+
+@app.tool(description="MS MAPS layer catalogue (700+ layers for all municipalities): zoning and general plans, restriction zones, municipal property, infrastructure, boundaries, application layers. Filter by group (top-group words), query (layer name words) or source_type. Tells which data exists for a city before using ms_map_point_info.")
+def ms_map_layers(group: str = "", query: str = "", source_type: str = "", page: int = 1,
+                  limit: int = 50) -> dict:
+    return ms_maps.layers(group=group, query=query, source_type=source_type, page=page, limit=limit)
+
+
+@app.tool(description="MS MAPS saved map views per municipality (general plans, development plans of Poti, Kutaisi, Rustavi ...): name, municipality, centre lon/lat, zoom, URL.")
+def ms_map_views(municipality: str = "") -> dict:
+    return ms_maps.views(municipality=municipality)
+
+
+@app.tool(description="The kinds of municipal applications drawn on MS MAPS (32: construction permit, land-use conditions / GAP, class I objects, legalisation, outdoor advertising, commissioning, fines, enforcement, zonal agreement ...) with the group id used as 'kind' in ms_permits_search.")
+def ms_application_kinds() -> dict:
+    return ms_maps.kinds()
+
+
+@app.tool(description="Construction permits and other municipal applications of a city / area from MS MAPS, newest first, exact total. At least one of: municipality_id (platform id: Batumi 2715, Kutaisi 110, Rustavi 2748 - ms_calendar_municipalities), cadastral_code, bbox ('lon_min,lat_min,lon_max,lat_max'), street (a street name the map knows), document_no (exact or prefix*). kind: group id or name words from ms_application_kinds ('' = all). date_from/date_to: YYYY-MM-DD (day recorded on the map). limit <= 100, paged. Rows: document_no, kind, address, cadastral_code, dates, case_id, url, lon/lat. Open a row with ms_application_get(case_id) for status, the municipality's answer and drawings. Tbilisi's own permits are NOT here: use tbilisi_architecture_search.")
+def ms_permits_search(municipality_id: int = 0, kind: str = "", cadastral_code: str = "", bbox: str = "",
+                      date_from: str = "", date_to: str = "", document_no: str = "", street: str = "",
+                      page: int = 1, limit: int = 20) -> dict:
+    return ms_maps.permits_search(municipality_id=municipality_id, kind=kind, cadastral_code=cadastral_code,
+                                  bbox=bbox, date_from=date_from, date_to=date_to,
+                                  document_no=document_no, street=street, page=page, limit=limit)
+
+
+@app.tool(description="Public register of online applications to a municipality (letters.ms.gov.ge; Batumi ~27,000, Tbilisi ~150,000), newest first: number, registration date, deadline, status, categories (e.g. construction permit), whether answered, applicant type and organisation. The only server filter is document_no. A private applicant's name is returned only with include_personal=True (private citizens - use for a concrete research question, do not print in output meant for publication).")
+def ms_application_list(municipality_id: int = 41, document_no: str = "", page: int = 1, limit: int = 20,
+                        include_personal: bool = False) -> dict:
+    return ms_letters.list(municipality_id=municipality_id, document_no=document_no, page=page,
+                           limit=limit, include_personal=include_personal)
+
+
+@app.tool(description="One municipal application case (case_id from ms_permits_search / ms_map_point_info / ms_application_list): status, the chain of documents incl. the municipality's answer, form fields (object, address, cadastral code), fees and the attached FILES with download URLs - architectural drawings, schedules, the signed municipal answer (read PDFs with pdf_get_text). document_id picks another document of the case. Identity documents and powers of attorney are never listed; applicant / owner names, original file names and the applicant's own application PDF only with include_personal=True.")
+def ms_application_get(case_id: int, document_id: int = 0, include_personal: bool = False) -> dict:
+    return ms_letters.get(case_id, document_id=document_id, include_personal=include_personal)
+
+
+@app.tool(description="Tbilisi Architecture Service public search (docs.tbilisi.gov.ge/architect; ~500,000 applications since 2012): construction permits, project approvals, land-use conditions (GAP), legalisation - with the decision text. Filters: document_no (AR...), decision_no, cadastral_code, applicant_first_name + applicant_last_name (both needed unless another filter is given; rows are match name_only - a name match is not an identity match), architect, date_from/date_to (application date), issued_from/issued_to (decision date), status (tbilisi_architecture_filters; 'all' = every public status), building_class 2, 3 or 4. 25 rows per page, exact total, the site's own order (no sort). Rows: number, dates, status, address, case kind / category / class / stages, handling official, decision_text, decision_pdf_url. Dates YYYY-MM-DD.")
+def tbilisi_architecture_search(document_no: str = "", decision_no: str = "", cadastral_code: str = "",
+                                applicant_first_name: str = "", applicant_last_name: str = "",
+                                architect: str = "", date_from: str = "", date_to: str = "",
+                                issued_from: str = "", issued_to: str = "", status: str = "all",
+                                building_class: int | None = None, page: int = 1, limit: int = 25) -> dict:
+    return tbilisi_arch.search(document_no=document_no, decision_no=decision_no, cadastral_code=cadastral_code,
+                               applicant_first_name=applicant_first_name,
+                               applicant_last_name=applicant_last_name, architect=architect,
+                               date_from=date_from, date_to=date_to, issued_from=issued_from,
+                               issued_to=issued_to, status=status, building_class=building_class,
+                               page=page, limit=limit)
+
+
+@app.tool(description="The decision document of one Tbilisi Architecture Service application (document_id from tbilisi_architecture_search): full text of the decision / order PDF plus parsed fields (number, decision no., issued, result, cadastral codes, address, land purpose, area). Paged with max_chars / offset. Natural persons' names, personal numbers and home addresses in the text are masked by default; include_personal=True returns the raw text (private citizens' data - only for a concrete research question, never print it in output meant for publication). Legal entities and officials are always shown. No decision yet / unknown id -> not_found.")
+def tbilisi_architecture_decision(document_id: int, include_personal: bool = False, max_chars: int = 20000,
+                                  offset: int = 0) -> dict:
+    return tbilisi_arch.decision(document_id, include_personal=include_personal, max_chars=max_chars,
+                                 offset=offset)
+
+
+@app.tool(description="Option lists for tbilisi_architecture_search: status filters (approved, refused, in_progress, ...) and the case kinds / building classes of the Tbilisi Architecture Service.")
+def tbilisi_architecture_filters() -> dict:
+    return {"statuses": tbilisi_arch.statuses(), "case_kinds": tbilisi_arch.case_kinds()}
+
+
+@app.tool(description="Tbilisi City Council (tbsakrebulo.gov.ge) acts: kind='ordinance' (განკარგულება - individual acts: property transfers, consents, appointments; ~5,300 since 2018; NOT on matsne), 'resolution' (დადგენილება, normative) or 'draft'. Filter by year, number, query (title words). Items: number, year, title, pdf_url. The PDFs are scans without a text layer - the title carries the substance.")
+def tbilisi_council_acts(kind: str = "ordinance", year: int | None = None, number: str = "",
+                         query: str = "", page: int = 1, limit: int = 20) -> dict:
+    return tbilisi_council.acts(kind=kind, year=year, number=number, query=query, page=page, limit=limit)
+
+
+@app.tool(description="Tbilisi City Council sessions: kind='agenda' (titles) or 'minutes' (PDF, scanned), newest first.")
+def tbilisi_council_sessions(kind: str = "agenda", page: int = 1, limit: int = 20) -> dict:
+    return tbilisi_council.sessions(kind=kind, page=page, limit=limit)
+
+
+@app.tool(description="Tbilisi municipal property auctions (auction.tbilisi.gov.ge): FINISHED auctions, 10 per page (pages 1-11 only): auction_id, auction number, end date, seller. Follow with tbilisi_property_auction_lots. Single on-demand lookups only (the site's robots.txt disallows crawling): call sequentially, never loop over pages.")
+def tbilisi_property_sold_auctions(page: int = 1) -> dict:
+    return tbilisi_auction.sold_auctions(page=page)
+
+
+@app.tool(description="Lots of one Tbilisi municipal property auction (auction_id from tbilisi_property_sold_auctions), 6 per page: lot_id, title, status, cadastral code, area, functional zone, start price, step, number of bids, current price.")
+def tbilisi_property_auction_lots(auction_id: int, page: int = 1) -> dict:
+    return tbilisi_auction.auction_lots(auction_id, page=page)
+
+
+@app.tool(description="One Tbilisi municipal property lot: start price, step, deposit, dates, cadastral code, area, functional zone, transfer form (sale / lease), owner body, conditions, and the bids as time + amount (bidder aliases and contact persons are not returned), current price.")
+def tbilisi_property_lot(lot_id: int) -> dict:
+    return tbilisi_auction.lot(lot_id)
+
+
+@app.tool(description="Tbilisi Property Management Agency documents on auction.tbilisi.gov.ge: kind='orders' (the agency's orders, ~160 PDFs) or 'legal_acts' (resolutions and rules, with matsne links). query filters titles.")
+def tbilisi_property_documents(kind: str = "orders", query: str = "", page: int = 1, limit: int = 20) -> dict:
+    if str(kind or "").strip().lower() in ("legal_acts", "resolutions"):
+        return tbilisi_auction.resolutions(page=page, limit=limit, query=query)
+    return tbilisi_auction.orders(page=page, limit=limit, query=query)
+
+
+@app.tool(description="eauction.ge - the state / municipal e-auction platform: property sold or leased by Kutaisi and Batumi City Halls, the Adjara Ministry of Finance, the National Agency of State Property and its regional centres, the enforcement bureau and others. One page = 20 lots with the exact total. seller / city / category: id or name from eauction_filters (ambiguous name -> candidates). status: current (default), all_finished, sold, not_sold, cancelled. price_from/price_to GEL, ends_from/ends_to YYYY-MM-DD (<= 1 year), auction_no, lot_no, name. cadastral_code or address use the site's quick search over current AND finished lots and cannot be combined with other filters. The final sale price and bids are not public. Private sellers' names only with include_personal=True.")
+def eauction_search(seller: str = "", city: str = "", category: str = "", status: str = "",
+                    price_from: float | None = None, price_to: float | None = None,
+                    ends_from: str = "", ends_to: str = "", auction_no: str = "", lot_no: str = "",
+                    cadastral_code: str = "", address: str = "", name: str = "", page: int = 1,
+                    include_personal: bool = False) -> dict:
+    return eauction.search(seller=seller, city=city, category=category, status=status,
+                           price_from=price_from, price_to=price_to, ends_from=ends_from, ends_to=ends_to,
+                           auction_no=auction_no, lot_no=lot_no, cadastral_code=cadastral_code,
+                           address=address, name=name, page=page, include_personal=include_personal)
+
+
+@app.tool(description="One eauction.ge lot (lot_id from eauction_search): seller, auction / lot numbers, start and end, status, start price, bid step, deposit, city, address, area, cadastral code, the disposing ORDER number, conditions and attached files (order PDF - read with pdf_get_text). Final price is not shown by the site.")
+def eauction_lot(lot_id: int, include_personal: bool = False) -> dict:
+    return eauction.lot(lot_id, include_personal=include_personal)
+
+
+@app.tool(description="Filter values for eauction_search read live from eauction.ge: sellers (68 bodies incl. Kutaisi and Batumi City Halls, Adjara Ministry of Finance, National Agency of State Property), cities (89), categories (land, buildings, lease, superficies ...), sale types and statuses.")
+def eauction_filters() -> dict:
+    return eauction.filters()
+
+
+@app.tool(description="Technical and Construction Supervision Agency (tcsa.gov.ge): construction permits for objects of SPECIAL IMPORTANCE (stages I-III, commissioning, simplified permits) - the agency's public answers, newest first, exact total. Filters: case_no, permit_type_id (LEAF id from tcsa_permit_types), region / city (id or name from tcsa_regions), cadastral_code, object_name, address, date_from/date_to (YYYY-MM-DD), status (approved, refused, conditional, finished, in_progress, deficient, unexamined, void). limit <= 50. The public list starts in 2026. A private applicant's name only with include_personal=True; legal entities are always shown.")
+def tcsa_permits_search(case_no: str = "", permit_type_id: int | None = None, region: str = "",
+                        city: str = "", cadastral_code: str = "", object_name: str = "", address: str = "",
+                        date_from: str = "", date_to: str = "", status: str = "", page: int = 1,
+                        limit: int = 20, include_personal: bool = False) -> dict:
+    return tcsa.permits_search(case_no=case_no, permit_type_id=permit_type_id, region=region, city=city,
+                               cadastral_code=cadastral_code, object_name=object_name, address=address,
+                               date_from=date_from, date_to=date_to, page=page, limit=limit,
+                               include_personal=include_personal, status=status)
+
+
+@app.tool(description="TCSA register of high-risk technical objects (lifts, cranes, boilers, pressure vessels ...): same filters as tcsa_permits_search, with object_type_id instead of permit_type_id.")
+def tcsa_object_register(case_no: str = "", object_type_id: int | None = None, region: str = "",
+                         city: str = "", cadastral_code: str = "", object_name: str = "", address: str = "",
+                         date_from: str = "", date_to: str = "", status: str = "", page: int = 1,
+                         limit: int = 20, include_personal: bool = False) -> dict:
+    return tcsa.object_register(case_no=case_no, object_type_id=object_type_id, region=region, city=city,
+                                cadastral_code=cadastral_code, object_name=object_name, address=address,
+                                date_from=date_from, date_to=date_to, page=page, limit=limit,
+                                include_personal=include_personal, status=status)
+
+
+@app.tool(description="TCSA permit / procedure types as a flat tree (id, title, parent_id, leaf, path). Only LEAF ids filter tcsa_permits_search.")
+def tcsa_permit_types() -> dict:
+    return tcsa.permit_types()
+
+
+@app.tool(description="TCSA regions (12) and municipalities (71) with ids for the region / city filters.")
+def tcsa_regions() -> dict:
+    return tcsa.regions()
+
+
+@app.tool(description="The agency-issued documents of one TCSA case (case_id from tcsa_permits_search): orders, deficiency letters, extension orders with PDF links (pdf_get_text). Applicant uploads (identity documents, powers of attorney, project files) are never listed - only counted.")
+def tcsa_case_decisions(case_id: int) -> dict:
+    return tcsa.case_decisions(case_id)
+
+
+@app.tool(description="Kutaisi City Hall and City Council document register (kutaisi.gov.ge): ordinances, mayor's orders, resolutions, minutes, budget, privatisation plans - with PDF links. doc_type: id or name from kutaisi_document_types ('' = all); body: council, city_hall or id; number; date YYYY-MM-DD. 16 rows per page; only total_pages is known. No free-text search on the site.")
+def kutaisi_documents(doc_type: str = "", body: str = "", number: str = "", date: str = "",
+                      page: int = 1) -> dict:
+    return kutaisi_docs.search(doc_type=doc_type, body=body, number=number, date=date, page=page)
+
+
+@app.tool(description="Document types and issuing bodies of the Kutaisi document register (for kutaisi_documents).")
+def kutaisi_document_types() -> dict:
+    return kutaisi_docs.types()
+
+
+@app.tool(description="Poti municipality (poti.gov.ge): text search over its published PDFs (council ordinances, mayor's orders, privatisation and auction acts, budgets; ~5,000 files) or its pages (kind='page'). Exact total; limit <= 50.")
+def poti_documents(query: str, page: int = 1, limit: int = 20, kind: str = "pdf") -> dict:
+    return poti_docs.search(query, page=page, limit=limit, kind=kind)
 
 
 @app.tool(description="Petition categories of a municipality on MS IDEA with the number of public petitions in each.")

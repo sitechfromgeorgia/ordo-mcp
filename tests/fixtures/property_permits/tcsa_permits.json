@@ -1,0 +1,549 @@
+{
+ "success": true,
+ "errors": null,
+ "data": {
+  "result": [
+   {
+    "id": 27223,
+    "permitTypeId": 7,
+    "permitTypeTitle": "ახალი მშენებლობა",
+    "region": null,
+    "city": "-261-,",
+    "cadastralCode": "74.06.12.060",
+    "address": "ნიმუშის ქ. 1",
+    "status": 1,
+    "dedline": "2027-01-15T15:53:04.3578211",
+    "createDate": "2026-12-02T15:53:04.3604711",
+    "finished": null,
+    "caseNumber": "27223-2026",
+    "createdAt": "2026-12-02T15:53:04.3604712",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "მცხეთა-მთიანეთი",
+    "citysNames": "ყაზბეგი",
+    "councilsNames": "გუდაური",
+    "populatedAreasNames": "გუდაური",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "გიორგი ნიმუშაძე",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "კატეგორიები და ქვეკატეგორიები:",
+      "value": "ო) შესაბამისი სამართლებრივი აქტით განსაზღვრული, გუდაურის სარეკრეაციო ტერიტორიაზე ასაშენებელი შენობა-ნაგებობები",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის დასახელება",
+      "value": "დასასვენებელი სახლი(კოტეჯი)",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ფუნქციური დანიშნულება, ობიექტის აღწერილობა / საქმიანობის სახეობა",
+      "value": "დასასვენებელი სახლი(კოტეჯი)",
+      "visibleOnTable": true
+     },
+     {
+      "key": "დამკვეთის პირადი ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის გვარი",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "გიორგი",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის გვარი",
+      "value": "ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის პირადი ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის დასახელება",
+      "value": "მრავალბინიანი საცხოვრებელი სახლი",
+      "visibleOnTable": true
+     }
+    ]
+   },
+   {
+    "id": 27216,
+    "permitTypeId": 52,
+    "permitTypeTitle": "ლიფტი",
+    "region": null,
+    "city": "-237-,",
+    "cadastralCode": "01.10.12.020.001",
+    "address": "ნიმუშის ქ. 1",
+    "status": 17,
+    "dedline": "2026-12-09T14:31:19.2243931",
+    "createDate": "2026-12-02T14:31:19.2270099",
+    "finished": null,
+    "caseNumber": "27216-2026",
+    "createdAt": "2026-12-02T14:31:19.2270099",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "თბილისი",
+    "citysNames": "თბილისი",
+    "councilsNames": "",
+    "populatedAreasNames": "",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "შპს ნიმუში დეველოპმენტი",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "ობიექტის ტიპი",
+      "value": "ლიფტი",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ძირითადი ტექნიკური მახასიათებლები",
+      "value": "ლიფტის მოდელი ---- სამგზავრო საქარხნო ნომერი ---- 869SU222AO დამამზადებელი -------- МОГИЛЕВСКИЙ ЗАВОД ЛИФТОВОГО МАШИНОСТРОЕНИЯ დამამზადებელი ქვეყანა -------- რუსეთი ტვირთამწეობა(კგ) ---------- 320 სიჩქარე( მ/წმ) ------ 1 სართულების რ-ბა/გაჩერებათა რიცხვი -- 9 აწევის სიმაღლე (მ) ------ 27",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის საიდენტიფიკაციო მონაცემები",
+      "value": "საქარხნო ნომერი : 869SU222AO",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის ფაქტიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის ფაქტრიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევის საკონტაქტო ელ-ფოსტა",
+      "value": "test@example.com",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის დასახელება",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ნებართვის მაძიებელი/მფლობელი ორგანიზაცია",
+      "value": "შპს ნიმუში დეველოპმენტი",
+      "visibleOnTable": false
+     },
+     {
+      "key": "საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ფუნქციური დანიშნულება",
+      "value": "საცხოვრებელი, ტელ: 599000000",
+      "visibleOnTable": true
+     }
+    ]
+   },
+   {
+    "id": 27193,
+    "permitTypeId": 58,
+    "permitTypeTitle": "წნევაზე მომუშავე ჭურჭელი",
+    "region": null,
+    "city": "-286-,",
+    "cadastralCode": "",
+    "address": "ნიმუშის ქ. 1",
+    "status": 3,
+    "dedline": "2026-12-09T08:12:59.2653237",
+    "createDate": "2026-12-02T08:12:59.2675138",
+    "finished": null,
+    "caseNumber": "27193-2026",
+    "createdAt": "2026-12-02T08:12:59.2675139",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "ქვემო ქართლი",
+    "citysNames": "რუსთავი",
+    "councilsNames": "",
+    "populatedAreasNames": "",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "ნინო ნიმუშაძე",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "ობიექტის ძირითადი ტექნიკური მახასიათებლები",
+      "value": "_ამიაკის წარმოება,ბლოკი №11, I აგრეგატი. საცავი,პოზ.  . D-303\n საქარხნო(ან რეგისტრაციის)  ნომერი №613 ქ.სვერდლოვსკის ქარხანა ,,ურალხიმმაში“ 1980 წ მაქსიმ.მუშა წნევა 3 ბარი , ტემპ +10 CO.მუშა არე:ამიაკი, აალებადი,ტოქსიკური . მოც. 12500 ლიტრი . I  ჯგუფი.\n",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის ფაქტიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ელ-ფოსტა",
+      "value": "test@example.com",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის ფაქტრიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევის საკონტაქტო ელ-ფოსტა",
+      "value": "test@example.com",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის სახელი",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის საიდენთიფიკაციო ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საიდენთიფიკაციო ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     }
+    ]
+   },
+   {
+    "id": 27191,
+    "permitTypeId": 58,
+    "permitTypeTitle": "წნევაზე მომუშავე ჭურჭელი",
+    "region": null,
+    "city": "-286-",
+    "cadastralCode": "",
+    "address": "ნიმუშის ქ. 1",
+    "status": 3,
+    "dedline": "2026-12-09T08:07:12.921189",
+    "createDate": "2026-12-02T08:07:12.9233411",
+    "finished": null,
+    "caseNumber": "27191-2026",
+    "createdAt": "2026-12-02T08:07:12.9233411",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "ქვემო ქართლი",
+    "citysNames": "რუსთავი",
+    "councilsNames": "",
+    "populatedAreasNames": "",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "გიორგი ნიმუშაძე",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "ობიექტის ძირითადი ტექნიკური მახასიათებლები",
+      "value": "_ამიაკის წარმოება,ბლოკი №11, I აგრეგატი. , საკონდენსაციო კოლონა,პოზ.  . E-211-I\n საქარხნო(ან რეგისტრაციის)  ნომერი №2005953KT-1 ქ.სვერდლოვსკის ქარხანა ,,ურალხიმმაში“ 1980 წ მაქსიმ.მუშა წნევა  284,2 ბარი , ტემპ -29 +35 CO.მუშა არე:აზოტ წყალბად ნარევი,ფეთქებადსაშიში,აალებადი, ტოქსიკური . მოც. 763 ლიტრი . I  ჯგუფი.\n",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის საიდენტიფიკაციო მონაცემები",
+      "value": "საქ ნომერი №2005953KT-1",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის ფაქტიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ელ-ფოსტა",
+      "value": "test@example.com",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის ფაქტრიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევის საკონტაქტო ელ-ფოსტა",
+      "value": "test@example.com",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის სახელი",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის საიდენთიფიკაციო ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საიდენთიფიკაციო ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     }
+    ]
+   },
+   {
+    "id": 27190,
+    "permitTypeId": 58,
+    "permitTypeTitle": "წნევაზე მომუშავე ჭურჭელი",
+    "region": null,
+    "city": "-286-",
+    "cadastralCode": "",
+    "address": "ნიმუშის ქ. 1",
+    "status": 3,
+    "dedline": "2026-12-09T08:05:01.7082054",
+    "createDate": "2026-12-02T08:05:01.7103448",
+    "finished": null,
+    "caseNumber": "27190-2026",
+    "createdAt": "2026-12-02T08:05:01.7103449",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "ქვემო ქართლი",
+    "citysNames": "რუსთავი",
+    "councilsNames": "",
+    "populatedAreasNames": "",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "შპს ნიმუში დეველოპმენტი",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "ობიექტის ძირითადი ტექნიკური მახასიათებლები",
+      "value": "_ამიაკის წარმოება,ბლოკი №11, II აგრეგატი. , მაცივარი,პოზ.  . E-221-II\n საქარხნო(ან რეგისტრაციის)  ნომერი №2005777-3 ქ.სვერდლოვსკის ქარხანა ,,ურალხიმმაში“ 1980 წ მაქსიმ.მუშა წნევა 19,6 ბარი , ტემპ +10 CO.მუშა არე:ამიაკი,აალებადი ტოქსიკური . მოც. 1985 ლიტრი . I  ჯგუფი.\n",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის საიდენტიფიკაციო მონაცემები",
+      "value": "საქ №2005777-3",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის ფაქტიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ელ-ფოსტა",
+      "value": "test@example.com",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის ფაქტრიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევის საკონტაქტო ელ-ფოსტა",
+      "value": "test@example.com",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის სახელი",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის საიდენთიფიკაციო ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საიდენთიფიკაციო ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": false
+     }
+    ]
+   }
+  ],
+  "totalCount": 1104
+ }
+}

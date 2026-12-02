@@ -1,0 +1,431 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "msm_z__uni_integration_item_letters.1096435",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       41.6558,
+       41.643
+      ],
+      [
+       41.6557,
+       41.6427
+      ],
+      [
+       41.6557,
+       41.6427
+      ],
+      [
+       41.6557,
+       41.6426
+      ],
+      [
+       41.6557,
+       41.6426
+      ],
+      [
+       41.6557,
+       41.6426
+      ],
+      [
+       41.6557,
+       41.6426
+      ],
+      [
+       41.6558,
+       41.6427
+      ],
+      [
+       41.6558,
+       41.6427
+      ],
+      [
+       41.6558,
+       41.6426
+      ],
+      [
+       41.6559,
+       41.6426
+      ],
+      [
+       41.6558,
+       41.6426
+      ],
+      [
+       41.6559,
+       41.6426
+      ],
+      [
+       41.6559,
+       41.6426
+      ],
+      [
+       41.6559,
+       41.6426
+      ],
+      [
+       41.6559,
+       41.6426
+      ],
+      [
+       41.656,
+       41.6426
+      ],
+      [
+       41.656,
+       41.6426
+      ],
+      [
+       41.656,
+       41.6426
+      ],
+      [
+       41.6562,
+       41.6426
+      ],
+      [
+       41.6562,
+       41.6426
+      ],
+      [
+       41.6562,
+       41.6425
+      ],
+      [
+       41.6562,
+       41.6425
+      ],
+      [
+       41.6562,
+       41.6425
+      ],
+      [
+       41.6561,
+       41.6424
+      ],
+      [
+       41.6564,
+       41.6423
+      ],
+      [
+       41.6564,
+       41.6424
+      ],
+      [
+       41.6564,
+       41.6424
+      ],
+      [
+       41.6565,
+       41.6424
+      ],
+      [
+       41.6566,
+       41.6423
+      ],
+      [
+       41.6567,
+       41.6423
+      ],
+      [
+       41.6567,
+       41.6424
+      ],
+      [
+       41.6566,
+       41.6424
+      ],
+      [
+       41.6566,
+       41.6425
+      ],
+      [
+       41.6567,
+       41.6425
+      ],
+      [
+       41.6567,
+       41.6425
+      ],
+      [
+       41.6567,
+       41.6425
+      ],
+      [
+       41.6567,
+       41.6426
+      ],
+      [
+       41.6567,
+       41.6426
+      ],
+      [
+       41.6568,
+       41.6427
+      ],
+      [
+       41.6568,
+       41.6428
+      ],
+      [
+       41.6566,
+       41.6428
+      ],
+      [
+       41.6565,
+       41.6428
+      ],
+      [
+       41.6558,
+       41.643
+      ]
+     ],
+     [
+      [
+       41.6565,
+       41.6425
+      ],
+      [
+       41.6566,
+       41.6425
+      ],
+      [
+       41.6566,
+       41.6425
+      ],
+      [
+       41.6566,
+       41.6425
+      ],
+      [
+       41.6566,
+       41.6425
+      ],
+      [
+       41.6566,
+       41.6425
+      ],
+      [
+       41.6565,
+       41.6425
+      ],
+      [
+       41.6565,
+       41.6425
+      ],
+      [
+       41.6565,
+       41.6425
+      ],
+      [
+       41.6565,
+       41.6425
+      ]
+     ],
+     [
+      [
+       41.6563,
+       41.6425
+      ],
+      [
+       41.6564,
+       41.6426
+      ],
+      [
+       41.6564,
+       41.6426
+      ],
+      [
+       41.6564,
+       41.6425
+      ],
+      [
+       41.6563,
+       41.6425
+      ]
+     ],
+     [
+      [
+       41.6559,
+       41.6427
+      ],
+      [
+       41.656,
+       41.6427
+      ],
+      [
+       41.656,
+       41.6426
+      ],
+      [
+       41.6559,
+       41.6427
+      ],
+      [
+       41.6559,
+       41.6427
+      ]
+     ]
+    ]
+   },
+   "geometry_name": "geometry",
+   "properties": {
+    "id": 1096435,
+    "uid": "c24ca73c-60fd-48b0-9d96-311d878bfa04",
+    "active": true,
+    "create_time": "2026-11-30T22:12:39.425Z",
+    "last_update_time": "2026-11-30T22:13:16.752Z",
+    "created_by": 1,
+    "updated_by": 1,
+    "client_id": 296639,
+    "universal_integration_group_id": 12510,
+    "client_object_id": 102964891,
+    "client_object_name": null,
+    "client_object_description": null,
+    "client_object_address": null,
+    "client_document_status_name": null,
+    "client_document_status_id": 1,
+    "client_document_no": "14263353-91",
+    "client_document_date": "2026-12-01T02:13:15.654Z",
+    "client_document_info": null,
+    "client_document_url": null,
+    "client_document_work_purpose": null,
+    "client_document_work_place": null,
+    "client_cadcode": "05.29.13.035",
+    "status": "ACTIVE",
+    "create_type": "CADCODE",
+    "sys_geometry_type": "Polygon",
+    "shape_file_id": null,
+    "bucket_name": null,
+    "client_object_parent_id": 35607566
+   },
+   "bbox": [
+    41.6557,
+    41.6423,
+    41.6568,
+    41.643
+   ]
+  },
+  {
+   "type": "Feature",
+   "id": "msm_z__uni_integration_item_letters.1096432",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       41.6331,
+       41.6418
+      ],
+      [
+       41.6331,
+       41.6419
+      ],
+      [
+       41.6331,
+       41.642
+      ],
+      [
+       41.6331,
+       41.642
+      ],
+      [
+       41.6329,
+       41.6419
+      ],
+      [
+       41.633,
+       41.6418
+      ],
+      [
+       41.633,
+       41.6418
+      ],
+      [
+       41.633,
+       41.6418
+      ],
+      [
+       41.633,
+       41.6418
+      ],
+      [
+       41.633,
+       41.6417
+      ],
+      [
+       41.6332,
+       41.6417
+      ],
+      [
+       41.6332,
+       41.6418
+      ],
+      [
+       41.6331,
+       41.6418
+      ]
+     ]
+    ]
+   },
+   "geometry_name": "geometry",
+   "properties": {
+    "id": 1096432,
+    "uid": "dd1f32cd-d8dd-4896-a31f-b35c8b80b480",
+    "active": true,
+    "create_time": "2026-11-30T21:38:19.064Z",
+    "last_update_time": "2026-11-30T21:38:47.168Z",
+    "created_by": 1,
+    "updated_by": 1,
+    "client_id": 296639,
+    "universal_integration_group_id": 12506,
+    "client_object_id": 102964885,
+    "client_object_name": null,
+    "client_object_description": null,
+    "client_object_address": null,
+    "client_document_status_name": null,
+    "client_document_status_id": 1,
+    "client_document_no": "14263352-91",
+    "client_document_date": "2026-12-01T01:38:46.072Z",
+    "client_document_info": null,
+    "client_document_url": null,
+    "client_document_work_purpose": null,
+    "client_document_work_place": null,
+    "client_cadcode": "05.27.14.081",
+    "status": "ACTIVE",
+    "create_type": "CADCODE",
+    "sys_geometry_type": "Polygon",
+    "shape_file_id": null,
+    "bucket_name": null,
+    "client_object_parent_id": 35607576
+   },
+   "bbox": [
+    41.6329,
+    41.6417,
+    41.6332,
+    41.642
+   ]
+  }
+ ],
+ "totalFeatures": 1888,
+ "numberMatched": 1888,
+ "numberReturned": 2,
+ "timeStamp": "2026-12-02T23:01:03.470Z",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:EPSG::4326"
+  }
+ },
+ "bbox": [
+  41.6329,
+  41.6417,
+  41.6568,
+  41.643
+ ]
+}

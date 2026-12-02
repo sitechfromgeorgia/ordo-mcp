@@ -1,0 +1,27 @@
+{
+ "naprTchParcel": {
+  "lrId": 261415,
+  "lrName": "რეგისტრირებული მიწის ნაკვეთები",
+  "lrNameEn": "Registered Land Plots",
+  "layerRecords": [
+   {
+    "cadCode": "05.22.37.001",
+    "appId": 1140628,
+    "appRegNum": "882008243745",
+    "wktShape": "POLYGON ((41.633663871421845 41.64585339073477, 41.633795224954056 41.64591229631961, 41.6336431995462 41.64610630614823, 41.63351184578105 41.646047400381505, 41.633663871421845 41.64585339073477))",
+    "result": null
+   }
+  ],
+  "error": null
+ },
+ "userLrItemsResult": {
+  "lrId": null,
+  "lrName": null,
+  "lrNameEn": null,
+  "layerRecords": null,
+  "error": null
+ },
+ "msMapsSearchResult": [],
+ "architectureLayerDataResult": [],
+ "universalIntegrationLayerDataResult": []
+}

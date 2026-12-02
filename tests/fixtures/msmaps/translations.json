@@ -1,0 +1,447 @@
+{
+ "result": {
+  "dataType": "LIST",
+  "data": [
+   {
+    "id": "57594933e4b04f801f9524fd",
+    "keyword": "DOCFLOW_02772d63-a6ff-41ee-b6ea-c70bc936e94f",
+    "translations": {
+     "ge": "ქალაქგეგმარება"
+    },
+    "applications": []
+   },
+   {
+    "id": "69c25741f539ab00070d210d",
+    "keyword": "DOCFLOW_0320bfc0-162e-46f6-8c93-342fc597f339",
+    "translations": {
+     "ge": "დამკვეთის ინფორმაცია (სახელი/გვარი უცხო ქვეყნის მოქალაქე)"
+    },
+    "applications": []
+   },
+   {
+    "id": "5773937ae4b0045d11f10bbd",
+    "keyword": "DOCFLOW_03be937e-a97b-4a62-8cb3-042b33735776",
+    "translations": {
+     "ge": "შენობის მაქსიმალური მალის სიგრძე (მ)"
+    },
+    "applications": []
+   },
+   {
+    "id": "577b6dfee4b0045d11f10c90",
+    "keyword": "DOCFLOW_0fcc90d6-79c7-4739-a65e-da2b80304dba",
+    "translations": {
+     "ge": "საინფორმაციო დაფა - ბანერის pdf ფაილი"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b306160cf2ab70f7dac3dc",
+    "keyword": "DOCFLOW_1233109a-5900-458d-afb6-a24635d809fc",
+    "translations": {
+     "ge": "მინდობილობა/რწმუნებულების pdf ფაილი"
+    },
+    "applications": []
+   },
+   {
+    "id": "5762807be4b0045d11f10b30",
+    "keyword": "DOCFLOW_1acd78d3-f816-4c99-af9b-1bf75b9fa57b",
+    "translations": {
+     "ge": "რეკონსტრუქცია"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b2be410cf2ab70f7dac3a4",
+    "keyword": "DOCFLOW_1c6d209e-e17c-4363-8d7a-5916ac1f8e7b",
+    "translations": {
+     "ge": "სატიტულო ინფორმაცია"
+    },
+    "applications": []
+   },
+   {
+    "id": "57738aa6e4b0045d11f10bab",
+    "keyword": "DOCFLOW_1f5922a0-b3c3-4e68-9e55-35309d416fbd",
+    "translations": {
+     "ge": "შენობის  K2 კოეფიციენტის საანგარიშო ფართობი (კვ.მ)"
+    },
+    "applications": []
+   },
+   {
+    "id": "58787cbf0cf226e99554e8f3",
+    "keyword": "DOCFLOW_220ff545-f158-443a-9e5d-943f26ba5820",
+    "translations": {
+     "ge": "ელექტრონული     ფოსტა"
+    },
+    "applications": []
+   },
+   {
+    "id": "5829b9b60cf226e99554e750",
+    "keyword": "DOCFLOW_27c0540f-2315-445c-8a39-43906beeaad2",
+    "translations": {
+     "ge": "გთხოვთ აღწეროთ თქვენი მოთხოვნა არჩეული განაცხადის ნომენკლატურის შესაბამისად "
+    },
+    "applications": []
+   },
+   {
+    "id": "577b6ddae4b0045d11f10c8f",
+    "keyword": "DOCFLOW_2b622164-5ac2-4a17-aa8b-d1b9fc5bafe4",
+    "translations": {
+     "ge": "საინფორმაციო დაფა - ბანერი"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b2fcfa0cf2ab70f7dac3d8",
+    "keyword": "DOCFLOW_34631b91-1e20-4344-8b34-bef9ed0997b4",
+    "translations": {
+     "ge": "მშენებლობის ნებართვის ბრძანების ნომერი"
+    },
+    "applications": []
+   },
+   {
+    "id": "5829ba7f0cf226e99554e753",
+    "keyword": "DOCFLOW_37005449-ddc9-4483-a45c-e536b9b07ae8",
+    "translations": {
+     "ge": "სურვილის შემთხვევაში დამატებით შეგიძლიათ მიამაგროთ ფაილ(ებ)ი. თუ ერთზე მეტი ფაილის მიბმა გსურთ საჭიროა მოამზადოთ დაარქივებული ფაილის სახით. მიმაგრებული ფაილ(ებ)ის გაფართოება თავისუფალია, ხოლო საერთო მოცულობა არ უნდა აღემატებოდეს 30 მეგაბაიტს"
+    },
+    "applications": []
+   },
+   {
+    "id": "577392a7e4b0045d11f10bb7",
+    "keyword": "DOCFLOW_3866451f-1b9c-4572-a0e4-84d0008062bc",
+    "translations": {
+     "ge": "შენობის საძირკვლის ტიპები"
+    },
+    "applications": []
+   },
+   {
+    "id": "577b68d1e4b0045d11f10c87",
+    "keyword": "DOCFLOW_38a15b0e-d8f5-43d0-b994-40711a47cbdb",
+    "translations": {
+     "ge": "მშენებლობის ნებართვის ბრძანების თარიღი"
+    },
+    "applications": []
+   },
+   {
+    "id": "575942d0e4b04f801f9524d8",
+    "keyword": "DOCFLOW_412d9685-8aca-4d93-8054-074a9845a16f",
+    "translations": {
+     "ge": "მიწის ნაკვეთის სამშენებლოდ გამოყენების პირობების დადგენა"
+    },
+    "applications": []
+   },
+   {
+    "id": "57739418e4b0045d11f10bbf",
+    "keyword": "DOCFLOW_45181f3b-5cab-4e19-954f-347e970bc5dc",
+    "translations": {
+     "ge": "მოთხოვნის შინაარსი"
+    },
+    "applications": []
+   },
+   {
+    "id": "577b6e8fe4b0045d11f10c91",
+    "keyword": "DOCFLOW_472ac270-f96a-4697-a29d-43da4c18f535",
+    "translations": {
+     "ge": "მშენებლობის ორგანიზების კალენდარული გრაფიკი"
+    },
+    "applications": []
+   },
+   {
+    "id": "577b79f3e4b0045d11f10c9e",
+    "keyword": "DOCFLOW_47e28c1c-e795-45f7-9c70-0fdef291c782",
+    "translations": {
+     "ge": "თანამესაკუთრის თანხმობის pdf ფაილი"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b315eb0cf2ab70f7dac3fb",
+    "keyword": "DOCFLOW_5e197f23-14b2-409f-9450-4f1b72d69a24",
+    "translations": {
+     "ge": "ფაილი მიამაგრეთ სურვილის შემთხვევაში"
+    },
+    "applications": []
+   },
+   {
+    "id": "57738e29e4b0045d11f10bad",
+    "keyword": "DOCFLOW_5fd22dae-439b-4cfa-aec8-9c3e78670f7f",
+    "translations": {
+     "ge": "შენობის ჩაღრმავება მიწის ზედაპირიდან ქვემოთ (მ)"
+    },
+    "applications": []
+   },
+   {
+    "id": "576151a0e4b0045d11f10add",
+    "keyword": "DOCFLOW_613bbace-d825-46a7-a8a4-3a107e007d67",
+    "translations": {
+     "ge": "პროექტის შეთანხმება"
+    },
+    "applications": []
+   },
+   {
+    "id": "60c76a6e818aa70001c0cecc",
+    "keyword": "DOCFLOW_63cd0353-6def-4dc6-bfeb-3ea3956a86be",
+    "translations": {
+     "ge": "დამკვეთ(ებ)ის პირადი ნომერი"
+    },
+    "applications": []
+   },
+   {
+    "id": "575818d8e4b04f801f952457",
+    "keyword": "DOCFLOW_63fed686-3423-4a0b-ab54-2a0938b57b39",
+    "translations": {
+     "ge": "ოფისი"
+    },
+    "applications": []
+   },
+   {
+    "id": "575816b5e4b04f801f952448",
+    "keyword": "DOCFLOW_643307c8-8b84-41e4-b53f-c923a0ebc9a3",
+    "translations": {
+     "ge": "მშენებლობის ნებართვა"
+    },
+    "applications": []
+   },
+   {
+    "id": "57594791e4b04f801f9524f3",
+    "keyword": "DOCFLOW_6985e24f-c3b3-4f8e-8e4a-deb67943d08a",
+    "translations": {
+     "ge": "მიწის ნაკვეთის საზღვრების მომზადება"
+    },
+    "applications": []
+   },
+   {
+    "id": "5a3bc3f3e4b0de0772ec0288",
+    "keyword": "DOCFLOW_6f6eda7f-03d0-4656-8e30-9949b4c0a7de",
+    "translations": {
+     "ge": "​მიამაგრეთ თვალსაჩინო ადგილზე საინფორმაციო დაფის განთავსების დამადასტურებელი ფოტოსურათები. გადაღებული შორი და ახლო მანძილიდან. აწყობილი ერთი pdf ფაილის სახით. საინფორმაციო დაფის მინიმალური გაბარიტია A2 ზომის ფორმატი. საინფორმაციო დაფა შესაძლებელია მოიცავდეს მხოლოდ სავალდებულო მონაცემებს: ა) შენობა-ნაგებობის მისამართსა და ფუნქციას; ბ) დამკვეთის ვინაობას და საკონტაქტო ინფორმაციას; გ) მშენებლობის ნებართვის გამცემი ორგანოს დასახელებას, მისამართსა და არსებობის შემთხვევაში, ვებგვერდის მისამართს, სადაც შესაძლებელია ობიექტის მშენებლობის თაობაზე ინფორმაციის გაცნობა. pdf ფაილის მოცულობა არ უნდა აღემატებოდეს 3 მგ"
+    },
+    "applications": []
+   },
+   {
+    "id": "577b710ee4b0045d11f10c95",
+    "keyword": "DOCFLOW_781cd2cf-5d72-4e14-8b89-16d9b55ae825",
+    "translations": {
+     "ge": "მშენებლობის ორგანიზების პროექტი კალენდარული გრაფიკით pdf ფაილი"
+    },
+    "applications": []
+   },
+   {
+    "id": "583302230cf226e99554e7ad",
+    "keyword": "DOCFLOW_84f250fe-047c-4094-9574-3fffa3be7fd0",
+    "translations": {
+     "ge": "მიამაგრეთ თანამესაკუთრის თანხმობის ელექტრონული pdf ფაილი სამშენებლო სამუშაოების განხორციელების შესაძლებლობის შესახებ.  pdf ფაილის მოცულობა არ უნდა აღემატებოდეს 5 მგ"
+    },
+    "applications": []
+   },
+   {
+    "id": "57751ee0e4b0045d11f10c18",
+    "keyword": "DOCFLOW_8ca05b13-dfb5-4d64-9683-480bd071a78c",
+    "translations": {
+     "ge": "საიდენტიფიკაციო კოდი"
+    },
+    "applications": []
+   },
+   {
+    "id": "576280b6e4b0045d11f10b33",
+    "keyword": "DOCFLOW_8d786572-2197-47a2-be47-c34cfd3a836d",
+    "translations": {
+     "ge": "მზიდი ელემენტების, საყრდენი კედლის, დაზიანებული კედლის ან/და შენობის გამაგრება"
+    },
+    "applications": []
+   },
+   {
+    "id": "5d42c4c3ddf2b355606be0a0",
+    "keyword": "DOCFLOW_9f13efec-1ee2-40a2-8168-654e68451d48",
+    "translations": {
+     "ge": "ფოტოსურათების jpeg ფაილი"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b2bf740cf2ab70f7dac3a7",
+    "keyword": "DOCFLOW_a019b120-6426-4d8a-a751-65414ad14073",
+    "translations": {
+     "ge": "თანაავტორ(ებ)ის სახელი და გვარი"
+    },
+    "applications": []
+   },
+   {
+    "id": "577cdb72e4b0045d11f10cd5",
+    "keyword": "DOCFLOW_a3204084-e04f-4d2d-99ad-557aad0e4f3f",
+    "translations": {
+     "ge": "თავისუფალი ფაილის მიმაგრება"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b2bfc00cf2ab70f7dac3a8",
+    "keyword": "DOCFLOW_a476fc14-53ee-45b7-a3ee-23fb6527168f",
+    "translations": {
+     "ge": "ორგანიზაცია (არესბობის შემთხვევაში)"
+    },
+    "applications": []
+   },
+   {
+    "id": "5d40425761e78e07bb7498c3",
+    "keyword": "DOCFLOW_a879235b-7925-4cac-a097-4d83616c3a27",
+    "translations": {
+     "ge": "მიამაგრეთ არსებული სიტუაციის ამსახველი ფოტოსურათები, თარიღის ჩვენებით,  აწყობილი ერთი pdf ფაილის სახით. pdf ფაილის მოცულობა არ უნდა აღემატებოდეს 10 მგ"
+    },
+    "applications": []
+   },
+   {
+    "id": "5829ba190cf226e99554e751",
+    "keyword": "DOCFLOW_b7090efa-0ee8-47f8-be20-3c6f91dcfcf8",
+    "translations": {
+     "ge": "მიამაგრეთ წარმომადგენელის მინდობილობა/რწმუნებულება სკანირებული ფაილი. აწყობილი ერთი pdf ფაილის სახით. pdf ფაილის მოცულობა არ უნდა აღემატებოდეს 10 მგ"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b2c87f0cf2ab70f7dac3ae",
+    "keyword": "DOCFLOW_c9d9e542-6de9-4cdb-8e98-b5eccff8c97e",
+    "translations": {
+     "ge": "არსებული სიტუაციის ფოტოსურათები"
+    },
+    "applications": []
+   },
+   {
+    "id": "57760d48e4b0045d11f10c1a",
+    "keyword": "DOCFLOW_cd019bad-3482-4bf2-89b6-844d86f2d75e",
+    "translations": {
+     "ge": "დამკვეთის ინფორმაცია"
+    },
+    "applications": []
+   },
+   {
+    "id": "57738d37e4b0045d11f10bac",
+    "keyword": "DOCFLOW_d05d82d6-ef6f-49d0-9040-da3e3d25cff4",
+    "translations": {
+     "ge": "შენობის სიმაღლე მიწის ზედაპირიდან ზემოთ (მ)"
+    },
+    "applications": []
+   },
+   {
+    "id": "576280fce4b0045d11f10b37",
+    "keyword": "DOCFLOW_d5341ce3-0a78-451e-9566-ddeb495de59f",
+    "translations": {
+     "ge": "ვადაგაუსვლელი"
+    },
+    "applications": []
+   },
+   {
+    "id": "577b687ce4b0045d11f10c85",
+    "keyword": "DOCFLOW_d7f592f0-f4fa-4463-988b-241adb9575fe",
+    "translations": {
+     "ge": "მშენებლობის ნებართვის რეკვიზიტები"
+    },
+    "applications": []
+   },
+   {
+    "id": "60c76a81818aa70001c0cecd",
+    "keyword": "DOCFLOW_dbbee487-efc5-4883-94f5-d438a156e00e",
+    "translations": {
+     "ge": "დამკვეთ(ებ)ის სახელი და გვარი"
+    },
+    "applications": []
+   },
+   {
+    "id": "5fd72374291933000176e8ce",
+    "keyword": "DOCFLOW_e05de602-8a30-4d15-b24a-e7b2a8125146",
+    "translations": {
+     "ge": "მიწის ნაკვეთის დაყოფა"
+    },
+    "applications": []
+   },
+   {
+    "id": "576280ede4b0045d11f10b36",
+    "keyword": "DOCFLOW_e1aac1c1-a728-4ba2-a414-06b4b4b07775",
+    "translations": {
+     "ge": "მშენებლობის ნებართვის ვადის გაგრძელება"
+    },
+    "applications": []
+   },
+   {
+    "id": "57594349e4b04f801f9524dd",
+    "keyword": "DOCFLOW_e51e5773-dfee-436c-ada8-b4f5fc6464cb",
+    "translations": {
+     "ge": "მიწის ნაკვეთის სამშენებლოდ გამოყენების პირობებში ცვლილება"
+    },
+    "applications": []
+   },
+   {
+    "id": "593e86a40cf2c8d851493a1a",
+    "keyword": "DOCFLOW_e6316d0b-3a83-4ba6-a98b-f5b310279002",
+    "translations": {
+     "ge": "ბრძანების pdf ფაილი"
+    },
+    "applications": []
+   },
+   {
+    "id": "595f89530cf2c8d851493a8b",
+    "keyword": "DOCFLOW_e87ef303-aef2-4251-bdcb-4ca1669d34bf",
+    "translations": {
+     "ge": "შენობის კონსტრუქციული სიმაღლე"
+    },
+    "applications": []
+   },
+   {
+    "id": "57751be2e4b0045d11f10c10",
+    "keyword": "DOCFLOW_eb688c96-12f9-493c-8a13-a9303e0e22b4",
+    "translations": {
+     "ge": "ფუნქციური დანიშნულების სახეობა"
+    },
+    "applications": []
+   },
+   {
+    "id": "577b6001e4b0045d11f10c7f",
+    "keyword": "DOCFLOW_eb886b0f-0ee5-402e-a042-77c6c540bdd0",
+    "translations": {
+     "ge": "სპეციალისტის სახელი და გვარი"
+    },
+    "applications": []
+   },
+   {
+    "id": "57581819e4b04f801f952451",
+    "keyword": "DOCFLOW_ec8be39f-d091-4b42-b982-c63172e67dd5",
+    "translations": {
+     "ge": "ადმინისტრაციული - საქმიანი ობიექტები"
+    },
+    "applications": []
+   },
+   {
+    "id": "57600f90e4b0045d11f10adc",
+    "keyword": "DOCFLOW_eecb0338-b75a-4a17-9549-e9c7ff5e4409",
+    "translations": {
+     "ge": "მოთხოვნის ტექსტი"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b306800cf2ab70f7dac3dd",
+    "keyword": "DOCFLOW_f09f06b6-a86d-4698-99e7-0381cd6f20f6",
+    "translations": {
+     "ge": "არსებობის შემთხვევაში თანამესაკუთრის თანხმობა"
+    },
+    "applications": []
+   },
+   {
+    "id": "5fd723a3291933000176e8d0",
+    "keyword": "DOCFLOW_f703938c-5528-4d89-acd8-c9bd52b60d0f",
+    "translations": {
+     "ge": "მიწის ნაკვეთების გაერთიანება"
+    },
+    "applications": []
+   },
+   {
+    "id": "57b305f10cf2ab70f7dac3db",
+    "keyword": "DOCFLOW_ffcd8c67-6556-40a6-b2fb-d16e3eb352bb",
+    "translations": {
+     "ge": "წარმომადგენელის არსებობის შემთხვევაში მინდობილობა/რწმუნებულება"
+    },
+    "applications": []
+   }
+  ]
+ }
+}

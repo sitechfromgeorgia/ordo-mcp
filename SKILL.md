@@ -14,7 +14,7 @@ description: >
 ## Overview
 
 Every module is a stdlib-only wrapper (except `pdf_text.py`, which needs `pypdfium2`) over sites that have no
-official API. `mcp_server.py` exposes them as **226 tools, 3 prompts and 6 resources**. Run it with
+official API. `mcp_server.py` exposes them as **255 tools, 3 prompts and 6 resources**. Run it with
 `uv run mcp_server.py`. Everything below was reverse-engineered; endpoints can change, so every wrapper
 returns `{"error": ...}` (never a silent empty result) when a page does not parse. **An `error` is never "no
 results".** Offline tests: `uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests`.
@@ -795,7 +795,7 @@ Personal data: calendar and petition rows carry publishers' / authors' personal 
 Not wrappable: parking / taxi / consultant / chargers / letters portals and ms.gov.ge (login, CAPTCHA or personal identifiers); maps.municipal.gov.ge (GIS viewer).
 
 MCP tools: `tbilisi_complaint_decisions`, `tbilisi_complaint_decision_lookup`, `msda_content`, `msda_search`, `msda_item`, `msda_service_centres`, `ms_calendar_municipalities`, `ms_calendar_categories`,
-`ms_calendar_events`, `ms_calendar_search`, `ms_calendar_event`, `ms_infrastructure_projects`, `ms_infrastructure_project`, `ms_infrastructure_filters`, `ms_idea_search`, `ms_idea_authors`, `ms_idea_categories`.
+`ms_calendar_events`, `ms_calendar_search`, `ms_calendar_event`, `ms_infrastructure_projects`, `ms_infrastructure_project`, `ms_infrastructure_filters`, `ms_infrastructure_statistics`, `ms_idea_search`, `ms_idea_authors`, `ms_idea_categories`.
 
 ---
 
@@ -861,9 +861,30 @@ MCP tools: `pdf_get_text`, `pdf_search`.
 
 ---
 
+## Construction, maps and municipal property (`msmaps_api.py`, `tbilisi_api.py`, `property_permits_api.py`)
+
+| Source | Endpoint | Notes |
+|---|---|---|
+| ms.gov.ge/msmap | `GET /core-api/v1/layers-tree/`; `POST /core-api/v1/search/search-by-xy {lrIds,x,y,zoom}`; `POST /core-api/v1/search/unified-search {searchText}` | one national tree; <= ~170 layer ids per call and per data-source type; EPSG:4326 |
+| geoserver1.ms.gov.ge | WFS `ms_maps_main:msm_z__uni_integration_item_letters` (CQL, `resultType=hits`) | permits / applications of every municipality; CQL axis lat,lon; `client_object_parent_id` = letters case id |
+| letters.ms.gov.ge | `POST api.municipal.gov.ge/ms/public/case/applications`, `/case/{id}/documents`, `/case/{id}/document/{docId}` | only filter `documentNo`; files `/storage/download/promise/main/{fileId}` |
+| docs.tbilisi.gov.ge/architect | DWR `DocumentManager.getDocsForPublicInfo`; `GET /NewArchitectureResponse?documentId=` | ONLY these + `generateId` + `getNomenklatureCases`; `UserMethods.*` is forbidden (leaks credentials) |
+| tbsakrebulo.gov.ge | `index.php?m=501&service2_id=333|330|430`, `m=327&service1_id=247|412` | one page per list; PDFs are scans |
+| auction.tbilisi.gov.ge | `Pages/Sold/SoldAuction.aspx`, `Pages/Auctions/Lots.aspx`, `Lot.aspx` | robots `Disallow: /` → single lookups only |
+| eauction.ge | `GET /Home/Search/<base64 JSON>/<page>`, `/Home/EntityView/{id}`, `/Home/DownloadFile/?flId=` | `CategoryID` required; final price not public |
+| tcsa.gov.ge | `POST /api/GetAllCasePublic`, `GET /api/GetPermitTypeTree`, `/api/GetAllCaseSharedFileByCaseID` | leaf permit types only; agency-issued files only |
+| kutaisi.gov.ge | `GET /documents/searchDocument?document_type=&document_mimgebi=&gancxadebis_nomeri=&migebis_tarigi=&page=` | 16 rows/page, no total |
+| poti.gov.ge | `GET /wp-json/wp/v2/media?mime_type=application/pdf&search=` | `X-WP-Total` |
+
+Personal data: a private applicant's / owner's / seller's name and personal number only with `include_personal=True`; phones, e-mails, home addresses, identity documents and powers of attorney never.
+
+MCP tools: `ms_map_point_info`, `ms_map_search`, `ms_map_layers`, `ms_map_views`, `ms_application_kinds`, `ms_permits_search`, `ms_application_list`, `ms_application_get`, `tbilisi_architecture_search`, `tbilisi_architecture_decision`, `tbilisi_architecture_filters`, `tbilisi_council_acts`, `tbilisi_council_sessions`, `tbilisi_property_sold_auctions`, `tbilisi_property_auction_lots`, `tbilisi_property_lot`, `tbilisi_property_documents`, `eauction_search`, `eauction_lot`, `eauction_filters`, `tcsa_permits_search`, `tcsa_object_register`, `tcsa_permit_types`, `tcsa_regions`, `tcsa_case_decisions`, `kutaisi_documents`, `kutaisi_document_types`, `poti_documents`.
+
+---
+
 # MCP server (`mcp_server.py`)
 
-**226 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 28 registry, 7 saras, 15 reportal, 29 procurement + 3 drc + 3 construction_prices, 2 tbilisi_complaint, 4 msda, 5 ms_calendar, 3 ms_infrastructure, 2 ms_idea, 4 companyinfo,
+**255 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 28 registry, 7 saras, 15 reportal, 29 procurement + 3 drc + 3 construction_prices, 2 tbilisi_complaint, 4 msda, 5 ms_calendar, 4 ms_infrastructure, 3 ms_idea, 4 ms_map + ms_permits_search + 3 ms_application, 3 tbilisi_architecture, 2 tbilisi_council, 4 tbilisi_property, 3 eauction, 5 tcsa, 2 kutaisi, 1 poti, 4 companyinfo,
 5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find),
 **3 prompts** (`legal_memo`, `case_analysis`, `law_change_review`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
 `supreme://case/{case_id}/{palata}`, `constitutional://act/{legal_id}`, `echr://case/{itemid}`). Server instructions and `_RULES` tell agents: sources with URLs; apply the law as of the facts; check status; weigh by

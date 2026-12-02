@@ -489,6 +489,36 @@ def test_build_project_detail_keeps_contractor_name_and_code_only(monkeypatch):
     assert "synthetic" not in json.dumps(res, ensure_ascii=False)          # contractor address dropped
 
 
+def test_build_project_documents_and_geometry():
+    api = _build()
+    fid = "6687cca3ff736b6962209c14"
+    it = api._project({"id": 99, "status": "IN_PROGRESS", "shapeFileId": fid,
+                       "wktGeometriesList": ["POLYGON ((44.8 41.7, 44.9 41.7, 44.9 41.8, 44.8 41.7))", ""],
+                       "inProgressStageInfo": {"agreementFileId": fid, "priceByAgreementDocFileId": None},
+                       "finishedStageInfo": {"form2FileId": "not-an-id"},
+                       "tender": {"number": "NAT1", "classificators": [{"code": "45233000", "name": "გზა"}]}},
+                      41, full=True)
+    url = f"https://api.municipal.gov.ge/storage/download/promise/main/{fid}"
+    assert [(d["stage"], d["kind"], d["url"]) for d in it["documents"]] == [
+        ("in_progress", "agreement", url), ("project", "shape", url)]
+    assert all(d["label"] for d in it["documents"])
+    assert it["has_geometry"] and it["geometry_wkt"] == ["POLYGON ((44.8 41.7, 44.9 41.7, 44.9 41.8, 44.8 41.7))"]
+    assert it["work_types"] == [{"code": "45233000", "name": "გზა"}]
+
+
+def test_build_statistics(monkeypatch):
+    def page(n):
+        return json.dumps({"result": {"data": [{"id": 1, "name": "საგზაო ინფრასტრუქტურა", "count": n},
+                                               {"id": 2, "name": "საინჟინრო ობიექტები", "count": 1}]}}).encode("utf-8")
+    seen = _stub(monkeypatch, [page(3), page(5), page(7)])
+    res = _build().statistics()
+    assert res["categories"][0] == {"id": 1, "name": "საგზაო ინფრასტრუქტურა", "planned": 3,
+                                    "in_progress": 5, "finished": 7, "total": 15}
+    assert res["totals"] == {"planned": 4, "in_progress": 6, "finished": 8, "total": 18}
+    assert [r["body"]["data"]["statuses"] for r in seen] == [["PLANNED"], ["IN_PROGRESS"], ["FINISHED"]]
+    assert _build().statistics(municipality_id="x")["error_code"] == "bad_input"
+
+
 def test_build_contractor_personal_number_is_withheld():
     c = municipal_api.MunicipalInfrastructureAPI._contractor({"name": "ი/მ X", "idNumber": "01001012345"})
     assert c["id_code"] is None and "id_code_withheld" in c and "01001012345" not in json.dumps(c)

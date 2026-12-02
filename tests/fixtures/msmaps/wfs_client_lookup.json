@@ -1,0 +1,377 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "id": "msm_z__uni_integration_item_letters.1098871",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       41.6337,
+       41.6459
+      ],
+      [
+       41.6338,
+       41.6459
+      ],
+      [
+       41.6336,
+       41.6461
+      ],
+      [
+       41.6335,
+       41.646
+      ],
+      [
+       41.6337,
+       41.6459
+      ]
+     ]
+    ]
+   },
+   "geometry_name": "geometry",
+   "properties": {
+    "id": 1098871,
+    "uid": "f1388522-5cd2-4a02-bf6f-4c764b015e2b",
+    "active": true,
+    "create_time": "2026-12-02T10:42:56.078Z",
+    "last_update_time": "2026-12-02T10:43:19.584Z",
+    "created_by": 1,
+    "updated_by": 1,
+    "client_id": 296639,
+    "universal_integration_group_id": 12505,
+    "client_object_id": 102968345,
+    "client_document_no": "1426336394-91",
+    "status": "ACTIVE",
+    "create_type": "CADCODE",
+    "sys_geometry_type": "Polygon"
+   },
+   "bbox": [
+    41.6335,
+    41.6459,
+    41.6338,
+    41.6461
+   ]
+  },
+  {
+   "type": "Feature",
+   "id": "msm_z__uni_integration_item_letters.1099884",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       41.6362,
+       41.6368
+      ],
+      [
+       41.6364,
+       41.6368
+      ],
+      [
+       41.6363,
+       41.6369
+      ],
+      [
+       41.6363,
+       41.6369
+      ],
+      [
+       41.6363,
+       41.6369
+      ],
+      [
+       41.6362,
+       41.6369
+      ],
+      [
+       41.6362,
+       41.6368
+      ]
+     ]
+    ]
+   },
+   "geometry_name": "geometry",
+   "properties": {
+    "id": 1099884,
+    "uid": "3015a24f-7ec9-4399-9920-3e6b1c9c2e8e",
+    "active": true,
+    "create_time": "2026-12-02T19:49:18.080Z",
+    "last_update_time": "2026-12-02T19:52:43.414Z",
+    "created_by": 1,
+    "updated_by": 1,
+    "client_id": 296639,
+    "universal_integration_group_id": 12508,
+    "client_object_id": 102969973,
+    "client_document_no": "1426336729-91",
+    "status": "ACTIVE",
+    "create_type": "CADCODE",
+    "sys_geometry_type": "Polygon"
+   },
+   "bbox": [
+    41.6362,
+    41.6368,
+    41.6364,
+    41.6369
+   ]
+  },
+  {
+   "type": "Feature",
+   "id": "msm_z__uni_integration_item_letters.1099883",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       41.636,
+       41.637
+      ],
+      [
+       41.636,
+       41.637
+      ],
+      [
+       41.6358,
+       41.637
+      ],
+      [
+       41.6358,
+       41.637
+      ],
+      [
+       41.6359,
+       41.6368
+      ],
+      [
+       41.6361,
+       41.6368
+      ],
+      [
+       41.6361,
+       41.6369
+      ],
+      [
+       41.6362,
+       41.6369
+      ],
+      [
+       41.6363,
+       41.6369
+      ],
+      [
+       41.6363,
+       41.637
+      ],
+      [
+       41.6365,
+       41.637
+      ],
+      [
+       41.6364,
+       41.6372
+      ],
+      [
+       41.6361,
+       41.637
+      ],
+      [
+       41.636,
+       41.637
+      ],
+      [
+       41.636,
+       41.637
+      ]
+     ]
+    ]
+   },
+   "geometry_name": "geometry",
+   "properties": {
+    "id": 1099883,
+    "uid": "e997a6e4-a562-4972-b541-3f45bad883ba",
+    "active": true,
+    "create_time": "2026-12-02T19:49:17.586Z",
+    "last_update_time": "2026-12-02T19:52:43.107Z",
+    "created_by": 1,
+    "updated_by": 1,
+    "client_id": 296639,
+    "universal_integration_group_id": 12508,
+    "client_object_id": 102969971,
+    "client_document_no": "1426336729-91",
+    "status": "ACTIVE",
+    "create_type": "CADCODE",
+    "sys_geometry_type": "Polygon"
+   },
+   "bbox": [
+    41.6358,
+    41.6368,
+    41.6365,
+    41.6372
+   ]
+  },
+  {
+   "type": "Feature",
+   "id": "msm_z__uni_integration_item_letters.1099895",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       41.576,
+       41.5741
+      ],
+      [
+       41.576,
+       41.5741
+      ],
+      [
+       41.576,
+       41.5741
+      ],
+      [
+       41.576,
+       41.5741
+      ],
+      [
+       41.5762,
+       41.574
+      ],
+      [
+       41.5762,
+       41.5741
+      ],
+      [
+       41.5763,
+       41.5741
+      ],
+      [
+       41.5764,
+       41.5741
+      ],
+      [
+       41.5766,
+       41.574
+      ],
+      [
+       41.5766,
+       41.574
+      ],
+      [
+       41.5767,
+       41.574
+      ],
+      [
+       41.5767,
+       41.574
+      ],
+      [
+       41.5767,
+       41.5742
+      ],
+      [
+       41.5768,
+       41.5743
+      ],
+      [
+       41.5768,
+       41.5744
+      ],
+      [
+       41.5768,
+       41.5744
+      ],
+      [
+       41.5767,
+       41.5744
+      ],
+      [
+       41.5767,
+       41.5744
+      ],
+      [
+       41.5767,
+       41.5744
+      ],
+      [
+       41.5767,
+       41.5744
+      ],
+      [
+       41.5766,
+       41.5744
+      ],
+      [
+       41.5765,
+       41.5744
+      ],
+      [
+       41.5763,
+       41.5744
+      ],
+      [
+       41.5762,
+       41.5744
+      ],
+      [
+       41.5761,
+       41.5744
+      ],
+      [
+       41.5761,
+       41.5744
+      ],
+      [
+       41.576,
+       41.5742
+      ],
+      [
+       41.576,
+       41.5741
+      ]
+     ]
+    ]
+   },
+   "geometry_name": "geometry",
+   "properties": {
+    "id": 1099895,
+    "uid": "373ec95c-7ba6-4de6-9976-08e6579c635f",
+    "active": true,
+    "create_time": "2026-12-02T20:14:36.614Z",
+    "last_update_time": "2026-12-02T20:15:38.411Z",
+    "created_by": 1,
+    "updated_by": 1,
+    "client_id": 296639,
+    "universal_integration_group_id": 12508,
+    "client_object_id": 102969993,
+    "client_document_no": "14263372-91",
+    "status": "ACTIVE",
+    "create_type": "CADCODE",
+    "sys_geometry_type": "Polygon"
+   },
+   "bbox": [
+    41.576,
+    41.574,
+    41.5768,
+    41.5744
+   ]
+  }
+ ],
+ "totalFeatures": 4,
+ "numberMatched": 4,
+ "numberReturned": 4,
+ "timeStamp": "2026-12-02T23:00:35.640Z",
+ "crs": {
+  "type": "name",
+  "properties": {
+   "name": "urn:ogc:def:crs:EPSG::4326"
+  }
+ },
+ "bbox": [
+  41.576,
+  41.574,
+  41.6365,
+  41.6461
+ ]
+}

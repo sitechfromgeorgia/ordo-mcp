@@ -1,0 +1,93 @@
+{
+ "naprTchParcel": null,
+ "userLrItemsResult": {
+  "lrId": null,
+  "lrName": null,
+  "lrNameEn": null,
+  "layerRecords": null,
+  "error": null
+ },
+ "msMapsSearchResult": [
+  {
+   "lrId": 264010,
+   "lrName": "პირობადადებული ზონის ცვლილებები",
+   "lrNameEn": "Changes in Conditional Zone",
+   "layerRecords": [
+    {
+     "sys_geometry_type": "MultiPolygon",
+     "uniq_code_": "01.13.07.019.023, 01.13.07.019.033, 01.13.07.019.034",
+     "tariri": "08.09.2020",
+     "dadgenileb": "dadgenileba N 63-102",
+     "link": "https://urban.tbilisi.gov.ge/#/home/document/5488326",
+     "senisvna": "",
+     "piroba": "funqciuri zonis cvlileba dasaSvebia gancxadebaSi miTiTebuli mSeneblobis moculobis farglebSi da arsebuli mwvane nargavebis SenarCunebis pirobiT.",
+     "cvlileba": "sarekreacio zona-2 (rz-2)-is cvlileba sacxovrebeli zona-6 (sz-6)",
+     "shape_star": 4031.04199219,
+     "sakrebulo": "https://matsne.gov.ge/ka/document/view/4989003?publication=0",
+     "shape_stle": 423.776099401,
+     "geometry": "MULTIPOLYGON(((44.787884602055506 41.72358881840095,44.78797622654413 41.72362364049053,44.78797018985672 41.72363388753326,44.78800048242912 41.723644908661115,44.787999052551015 41.723647213641044,44.788011398997014 41.723652274987366,44.788016232056016 41.7",
+     "objectid": 4,
+     "ganacxadis": "01202303310-67",
+     "status": "aqtiuri"
+    }
+   ],
+   "error": null
+  },
+  {
+   "lrId": 257391,
+   "lrName": "საცხოვრებელი ზონა 6 (სზ-6)",
+   "lrNameEn": "Residential Zone 6 (SZ-6)",
+   "layerRecords": [
+    {
+     "sys_geometry_type": "MultiPolygon",
+     "sub_zone": "sacxovrebeli zona-6",
+     "k1": 0.5,
+     "k2": 2.5,
+     "fartobi": 5533.89269847,
+     "kve_zona": "sacxovrebeli zona-6",
+     "k3": 0.3,
+     "leb": "sz-6",
+     "link": "Documents\\zona_ganmarteba.pdf",
+     "senisvna": "",
+     "zona": "sacxovrebeli zona",
+     "shape_area": 5533.89269847,
+     "zone_": "sacxovrebeli zona",
+     "shape_len": 499.42089257,
+     "geometry": "MULTIPOLYGON(((44.78853261711627 41.72383913367801,44.78861312842506 41.723722806556694,44.7886179202978 41.72372477351396,44.78862034472618 41.72372128231992,44.7886527049887 41.72373462460482,44.788653394131096 41.72373492040431,44.78860926420798 41.72358564",
+     "qg_code": 225,
+     "objectid": 65788
+    }
+   ],
+   "error": null
+  },
+  {
+   "lrId": 264235,
+   "lrName": "თბილისის ფუნქციური ზონები",
+   "lrNameEn": "Tbilisi Functional Zones",
+   "layerRecords": [
+    {
+     "sys_geometry_type": "MultiPolygon",
+     "sub_zone": "sacxovrebeli zona-6",
+     "k1": 0.5,
+     "k2": 2.5,
+     "fartobi": 5533.89269847,
+     "kve_zona": "sacxovrebeli zona-6",
+     "k3": 0.3,
+     "leb": "sz-6",
+     "link": "Documents\\zona_ganmarteba.pdf",
+     "senisvna": "",
+     "zona": "sacxovrebeli zona",
+     "shape_area": 5533.89269847,
+     "zone_": "sacxovrebeli zona",
+     "shape_len": 499.42089257,
+     "geometry": "MULTIPOLYGON(((44.78853261711627 41.72383913367801,44.78861312842506 41.723722806556694,44.7886179202978 41.72372477351396,44.78862034472618 41.72372128231992,44.7886527049887 41.72373462460482,44.788653394131096 41.72373492040431,44.78860926420798 41.72358564",
+     "qg_code": 225,
+     "objectid": 65788
+    }
+   ],
+   "error": null
+  }
+ ],
+ "architectureLayerDataResult": [],
+ "universalIntegrationLayerDataResult": []
+}

@@ -1,0 +1,441 @@
+{
+ "success": true,
+ "errors": null,
+ "data": {
+  "result": [
+   {
+    "id": 27172,
+    "permitTypeId": 51,
+    "permitTypeTitle": "ამწე მოწყობილობა",
+    "region": null,
+    "city": "-257-,",
+    "cadastralCode": "57.35.52.000.137",
+    "address": "ნიმუშის ქ. 1",
+    "status": 3,
+    "dedline": "2026-12-09T22:12:56.8124308",
+    "createDate": "2026-12-01T22:12:56.8145969",
+    "finished": null,
+    "caseNumber": "27172-2026",
+    "createdAt": "2026-12-01T22:12:56.8145973",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "კახეთი",
+    "citysNames": "ყვარელი",
+    "councilsNames": "",
+    "populatedAreasNames": "",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "გიორგი ნიმუშაძე",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "ობიექტის ტიპი",
+      "value": "ხიდურა ამწე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ძირითადი ტექნიკური მახასიათებლები",
+      "value": "ამწის მოდელი ---- LH 20/5t.-11,2m-A3 ხიდურა ამწე საქარხნო ნომერი ---- 121224328 დამამზადებელი -------- Zhohgyuan shengqi CO, LTD ტვირთამწეობა (ტ) ---------- 20 აწევის სიმაღლე (მ) ------ 12 დამზადების წელი ------ 2012",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის საიდენტიფიკაციო მონაცემები",
+      "value": "საქარხნო ნომერი : 121224328",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის ფაქტიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის ფაქტრიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "გიორგი",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის გვარი",
+      "value": "ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის პირადი ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის დასახელება",
+      "value": "მრავალბინიანი საცხოვრებელი სახლი",
+      "visibleOnTable": true
+     }
+    ]
+   },
+   {
+    "id": 27171,
+    "permitTypeId": 51,
+    "permitTypeTitle": "ამწე მოწყობილობა",
+    "region": null,
+    "city": "-261-,",
+    "cadastralCode": "74.01.15.028",
+    "address": "ნიმუშის ქ. 1",
+    "status": 3,
+    "dedline": "2026-12-09T22:10:03.0265599",
+    "createDate": "2026-12-01T22:10:03.0293909",
+    "finished": null,
+    "caseNumber": "27171-2026",
+    "createdAt": "2026-12-01T22:10:03.0293912",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "მცხეთა-მთიანეთი",
+    "citysNames": "ყაზბეგი",
+    "councilsNames": "",
+    "populatedAreasNames": "",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "შპს ნიმუში დეველოპმენტი",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "ობიექტის ტიპი",
+      "value": "ხიდურა ამწე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ძირითადი ტექნიკური მახასიათებლები",
+      "value": "ამწის მოდელი ---- LH 20/5t.-11,2m-A3 ხიდურა ამწე საქარხნო ნომერი ---- 121224329 დამამზადებელი -------- Zhohgyuan shengqi CO, LTD ტვირთამწეობა (ტ) ---------- 20 აწევის სიმაღლე (მ) ------ 12 დამზადების წელი ------ 2012",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის საიდენტიფიკაციო მონაცემები",
+      "value": "საქარხნო ნომერი : 121224329",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის ფაქტიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის ფაქტრიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ნებართვის მაძიებელი/მფლობელი ორგანიზაცია",
+      "value": "შპს ნიმუში დეველოპმენტი",
+      "visibleOnTable": false
+     },
+     {
+      "key": "საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ფუნქციური დანიშნულება",
+      "value": "საცხოვრებელი, ტელ: 599000000",
+      "visibleOnTable": true
+     }
+    ]
+   },
+   {
+    "id": 27157,
+    "permitTypeId": 52,
+    "permitTypeTitle": "ლიფტი",
+    "region": null,
+    "city": "-237-,",
+    "cadastralCode": "01.10.17.002.027",
+    "address": "ნიმუშის ქ. 1",
+    "status": 3,
+    "dedline": "2026-12-08T11:58:42.5110048",
+    "createDate": "2026-12-01T11:58:42.5210267",
+    "finished": null,
+    "caseNumber": "27157-2026",
+    "createdAt": "2026-12-01T11:58:42.5210476",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "თბილისი",
+    "citysNames": "თბილისი",
+    "councilsNames": "",
+    "populatedAreasNames": "",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "ნინო ნიმუშაძე",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "ობიექტის ტიპი",
+      "value": "    სამგზავრო ლიფტი ",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ძირითადი ტექნიკური მახასიათებლები",
+      "value": "ლიფტის მოდელი _სამგზავრო ლიფტი MR \nსაქარხნო ნომერი  №  LPH-2026-003\nტვირთამწეობა __800 კგ.\nსიჩქარე __1 მ/წმ__\nსართულების რ-ბა/გაჩერებათა რიცხვი_7_\nაწევის სიმაღლე    21 მ____\n",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის ფაქტიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის ფაქტრიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის პირადი ნომერი",
+      "value": "00000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის დასახელება",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის გვარი",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     }
+    ]
+   },
+   {
+    "id": 27156,
+    "permitTypeId": 52,
+    "permitTypeTitle": "ლიფტი",
+    "region": null,
+    "city": "-237-",
+    "cadastralCode": "",
+    "address": "ნიმუშის ქ. 1",
+    "status": 3,
+    "dedline": "2026-12-07T16:23:48.4939953",
+    "createDate": "2026-11-30T16:23:48.4962228",
+    "finished": null,
+    "caseNumber": "27156-2026",
+    "createdAt": "2026-11-30T16:23:48.4962229",
+    "finishDate": null,
+    "objectRegistryID": null,
+    "regionsNames": "თბილისი",
+    "citysNames": "თბილისი",
+    "councilsNames": "",
+    "populatedAreasNames": "",
+    "conditionDeadline": null,
+    "finishedWithCondition": false,
+    "objectName": "",
+    "termOfPermitDate": null,
+    "request": "ნებართვის გაცემა (ნიმუში)",
+    "requesterId": "00000000-0000-0000-0000-000000000000",
+    "requesterName": "გიორგი ნიმუშაძე",
+    "objectOwnerContacInfo": "599000000",
+    "fullAdress": null,
+    "note": null,
+    "caseDetails": [
+     {
+      "key": "ობიექტის ტიპი",
+      "value": "    სამგზავრო ლიფტი ",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ძირითადი ტექნიკური მახასიათებლები",
+      "value": "ლიფტის მოდელი _სამგზავრო ლიფტი MR \nსაქარხნო ნომერი  №  0038/2021\nტვირთამწეობა __800 კგ.\nსიჩქარე __1 მ/წმ__\nსართულების რ-ბა/გაჩერებათა რიცხვი_6___\nაწევის სიმაღლე    25  მ____\n",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის საიდენტიფიკაციო მონაცემები",
+      "value": "საქ № 0038/2021",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის მფლობელის ფაქტიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის ფაქტრიური მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საკონტაქტო ტელეფონი",
+      "value": "599000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის საიდენტიფიკაციო კოდი",
+      "value": "000000000",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის დასახელება",
+      "value": "შპს ნიმუში",
+      "visibleOnTable": true
+     },
+     {
+      "key": "ობიექტის ექსპლუატაციის გამწევი პირის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის სახელი",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "ობიექტის მფლობელის დასახელება",
+      "value": "ნიმუში ნიმუშაძე",
+      "visibleOnTable": false
+     },
+     {
+      "key": "დამკვეთის იურიდიული მისამართი",
+      "value": "ქ. ნიმუში, ნიმუშის ქ. 1",
+      "visibleOnTable": false
+     }
+    ]
+   }
+  ],
+  "totalCount": 2654
+ }
+}

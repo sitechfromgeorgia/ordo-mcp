@@ -56,6 +56,16 @@ Modules:
   (decisions.tbilisi.gov.ge), `MsdaSiteAPI` (msda.ge CMS + service centres), `MunicipalCalendarAPI`
   (calendar.ms.gov.ge events), `MunicipalInfrastructureAPI` (build.municipal.gov.ge works, tenders,
   contractors), `MunicipalPetitionsAPI` (idea.municipal.gov.ge petitions)
+- **`msmaps_api.py`** — `MsMapsAPI` (ms.gov.ge/msmap, the national municipal map: what is at a point /
+  cadastral code, text search, layer catalogue, permits and other applications of any municipality) and
+  `MsApplicationsAPI` (letters.ms.gov.ge public register of online applications: one case with the
+  municipality's answer and the attached drawings)
+- **`tbilisi_api.py`** — `TbilisiArchitectureAPI` (docs.tbilisi.gov.ge/architect: permits, approvals,
+  GAP, decision PDFs), `TbilisiCouncilAPI` (tbsakrebulo.gov.ge ordinances, resolutions, drafts,
+  sessions), `TbilisiPropertyAuctionAPI` (auction.tbilisi.gov.ge finished auctions, lots, agency orders)
+- **`property_permits_api.py`** — `EAuctionAPI` (eauction.ge state / municipal property lots),
+  `TcsaAPI` (tcsa.gov.ge permits for special-importance objects + register of high-risk technical
+  objects), `KutaisiDocumentsAPI` (kutaisi.gov.ge document register), `PotiDocumentsAPI` (poti.gov.ge)
 - **`procurement_api.py`** — public procurement: `ProcurementAgencySiteAPI` (procurement.gov.ge news,
   market-research notices, document pages), `DrcSiteAPI` (Dispute Resolution Council e-library + news),
   `ConstructionPricesAPI` (cpp.procurement.gov.ge reference prices), `EProcurementAPI`
@@ -79,7 +89,7 @@ Modules:
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 552 tests in 19 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 645 tests in 22 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -144,7 +154,7 @@ login / paywall / `changes`), `test_parliament`,
 truth, disk cache + incremental refresh, per-call cap, consolidated short-circuit, nothing written in the repo),
 `test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (38; agencies, regulators,
 SAO report page), `test_registries` (43; incl. the supplier-list `q=` path), `test_saras` (22),
-`test_reportal` (29), `test_municipal` (45), `test_procurement` (31), `test_person_search`
+`test_reportal` (29), `test_municipal` (47), `test_msmaps` (24), `test_tbilisi` (34), `test_property_permits` (33), `test_procurement` (31), `test_person_search`
 (22 sources), `test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
 argument must exist on the wrapper method it calls). `tests/_harness.py` is the tiny runner that
@@ -703,6 +713,72 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   vacancy forms (reCAPTCHA); maps.municipal.gov.ge is a GIS viewer, not a search. Not researched:
   culture.tbilisi.gov.ge, my.tbilisi.gov.ge, goriparking.ge
 
+### Construction, maps and municipal property (`msmaps_api.py`, `tbilisi_api.py`, `property_permits_api.py`)
+
+Owner decisions (2026-12-03): object data always; a private applicant's / owner's / seller's name and
+personal number ONLY with `include_personal=True` (+ `personal_data_warning`); phones, e-mails, home
+addresses, identity documents and powers of attorney never; permit lists by area are allowed with every
+filter, paged and capped (no "all pages" helper); auction.tbilisi.gov.ge (`Disallow: /`) = on-demand
+single lookups like tenders / Sakpatenti. Each module's docstrings hold the full endpoint notes.
+
+- **FORBIDDEN endpoint:** `docs.tbilisi.gov.ge/architect/dwr` `UserMethods.*` (e.g.
+  `getUserDocumentLastMotion`) answers anonymously with applicants' and officials' credentials and
+  personal data. Ordo calls ONLY `__System.generateId`, `DocumentManager.getDocsForPublicInfo` and
+  `Administration.getNomenklatureCases`; a test checks the source for it. Never add another DWR method
+- `MsMapsAPI` (ms.gov.ge `core-api/v1`, GeoServer `geoserver1.ms.gov.ge/geoserver/ms_maps_main`): ONE
+  national layer tree (`/layers-tree/`, ~700 layers, body decoded as UTF-8, cached 6 h);
+  `POST /search/search-by-xy {lrIds, x, y, zoom}` (EPSG:4326; chunks of ~170 ids PER data-source type —
+  mixed types or too many ids answer HTTP 500; WFS `INTERSECTS` fallback); `POST /search/unified-search
+  {searchText}` (cadastral code, letters document number, Tbilisi AR number, street); application groups
+  are parsed from `filterGeneratedSql` (32 kinds: 12505 construction permit, 12509 GAP, 12526
+  legalisation, 12908 outdoor advertising, 12525 commissioning, 12527 fine …). `permits_search` = WFS
+  GetFeature on `msm_z__uni_integration_item_letters` (not in GetCapabilities, but the public map draws
+  it; owner approved): CQL axis order is lat,lon while GeoJSON is lon,lat; `resultType=hits` = total;
+  `client_object_parent_id` = the letters case id; old rows lack cadastral code / date. The map's own
+  client id differs from the platform id (Batumi 2715 ↔ 296639, Tbilisi 41 ↔ 264054) and is resolved from
+  data. Tbilisi's own permits are NOT in that layer (TBILISI_ARCHITECTURE layers → `tbilisi_api`).
+  Batumi has no zoning layer. MS_MAPS attribute text is Latin-keyboard Georgian (`to_georgian`).
+  401 / login, not wrapped: object attachments, file-manager, NAPR controller, 3D / oblique views
+- `MsApplicationsAPI` (api.municipal.gov.ge `/ms/public`): `POST /case/applications?page&size`
+  `{"data":{"clientIds":[id],"documentNo"}}` (the only filter; Batumi ~27,400, Tbilisi ~150,800),
+  `POST /case/{id}/documents`, `POST /case/{id}/document/{docId}` (form fields, `mapInfos`, files),
+  labels from `POST /translations/load-all` (`translations.ge`), files
+  `/storage/download/promise/main/{fileId}`. A case registered today can be on the map before its
+  public page exists (`found: false`). `documentStatus` / `resultTypeId` meanings are unknown (raw ids)
+- `TbilisiArchitectureAPI`: DWR 3 plaincall (text/plain body with `httpSessionId=`; the session id comes
+  from the `handleNewScriptSession("…")` in the `generateId` reply; the answer is JavaScript parsed by
+  `parse_dwr_reply`, never executed). `applicationId:2`; "all" sends the 14 public statuses (without
+  it drafts come back); building class works only as `caseId:1, categoryTypeId:1, classId:2|3|4`; no
+  sort; ~496,000 public rows. Decision PDF `GET /NewArchitectureResponse?documentId=N` (HTTP 500 = no
+  decision / unknown id → `not_found`); `mask_decision_text` hides natural persons' names, personal
+  numbers and home addresses unless `include_personal`. The XLS export is not wrapped
+- `TbilisiCouncilAPI`: each list is ONE page (`index.php?m=501&service2_id=333|330|430`), fetched once
+  (1 h cache), filtered locally; all PDFs are scans (no text layer); robots: `/pcms/`, `/cgi-bin/` off
+- `TbilisiPropertyAuctionAPI`: ASP.NET WebForms; finished-auction pager works for pages 1–11 only; lot
+  paging through `fldPagerRefresh` / `cmdPagerRefresh`; bids keep time + amount only (aliases dropped).
+  Not wrapped: winner protocols, ownership certificates, category / district search
+- `EAuctionAPI`: `GET /Home/Search/<base64(compact JSON [{key,value}])>/<page>`, 20 lots/page; the list
+  must carry `CategoryID` ("0" = all) or the site answers HTTP 500, and end with `ViewInResult:false,
+  DeepSearch:true`; cadastral code / address go through the quick search (current + finished lots).
+  Sellers: Kutaisi 9231, Batumi 11747, Adjara MoF 27, NASP 46 (`filters()` reads them live). Lot card
+  `/Home/EntityView/{id}` gives the disposing order number + files (`/Home/DownloadFile/?flId=`).
+  The FINAL price and bids are not visible anonymously. This is the only working Batumi / Adjara
+  property channel (batumi.gov.ge refuses connections, adjara.gov.ge has an expired certificate)
+- `TcsaAPI`: `POST /api/GetAllCasePublic` (`CreteByExpert:false` = agency answers, public list starts
+  2026; `MoveCaseToAgencyRegisterByExpert:true` = object register); only LEAF `permitTypeId`s filter;
+  dictionaries `GetAllDictionary?DictionaryTypeId=3|4`. `case_decisions` lists ONLY agency-issued files
+  (`internal` true, `documentType` non-zero, not secret) — the list endpoint also carries applicants'
+  identity documents and powers of attorney, which are never listed (only counted)
+- `KutaisiDocumentsAPI` (16 rows/page, no total, no working free-text search), `PotiDocumentsAPI`
+  (WordPress REST `wp/v2/media?mime_type=application/pdf&search=`, total in `X-WP-Total`)
+- `MunicipalInfrastructureAPI.project` now returns `documents` (stage files: contract, estimates, defect
+  act, form 2, acceptance act, shapefile), `geometry_wkt`, `work_types`; `statistics()` = counts per
+  category and status (Batumi: zeros — it does not use MS BUILD)
+- Not reachable / not found (2026-12-03): batumi.gov.ge, batumicc.ge (connection refused);
+  adjara.gov.ge, zugdidi / telavi `.mun.gov.ge` (expired certificates — not bypassed); telavi.gov.ge
+  (403); privatization.ge (WAF); no anonymous source for tree-cutting, street-trade or municipal
+  inspection data; rustavi / zugdidi / gori sites are static pages only
+
 ### Public procurement (`procurement_api.py`)
 
 - All classes subclass `sao_api._StrictBase`; `authority_level 1`; errors `{error, error_code}`:
@@ -786,7 +862,7 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **226 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
+- **255 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
   verify_act, notices_search, notice_types, hearings_search) + 2 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`
@@ -797,7 +873,10 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   (news, market_research_notices, entry, guidance_sections, guidance, 9 tender tools, cmr / con / smp /
   plan / market_research search + get, org_find, org_profile, cpv_search, classifiers, latest_events),
   3 `drc_*`, 3 `construction_prices_*`; municipal: 2 `tbilisi_complaint_*`, 4 `msda_*`, 5
-  `ms_calendar_*`, 3 `ms_infrastructure_*`, 3 `ms_idea_*`; 4 `companyinfo_*`; 5 `geostat_*`; 4 `ip_*`;
+  `ms_calendar_*`, 4 `ms_infrastructure_*`, 3 `ms_idea_*`; construction / property: 4 `ms_map_*`,
+  `ms_permits_search`, 3 `ms_application_*` (kinds, list, get), 3 `tbilisi_architecture_*`, 2
+  `tbilisi_council_*`, 4 `tbilisi_property_*`, 3 `eauction_*`, 5 `tcsa_*`, 2 `kutaisi_*`,
+  `poti_documents`; 4 `companyinfo_*`; 5 `geostat_*`; 4 `ip_*`;
   administrative bodies: 4 `tax_*`
   (`tax_dispute_*`, `tax_guidance_*`), 3 `rs_*` (`rs_dispute_*` x2 + `rs_status_lists`), 2
   `competition_*`, 2 `ombudsman_*`, 2 `procurement_dispute_*`, 1 `bar_ethics_search`; regulators: 2

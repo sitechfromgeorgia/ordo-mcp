@@ -1,0 +1,21 @@
+{
+ "msMapsSearchResult": [],
+ "naprSearchResult": {
+  "cadCode": null,
+  "appId": null,
+  "appRegNum": null,
+  "wktShape": null,
+  "result": null
+ },
+ "architectureResult": [
+  {
+   "objectid": 821084,
+   "appId": "AR11111300",
+   "type": "მშენებლობის ნებართვები",
+   "geometry": "POLYGON ((4985764.50787606 5119663.89815084, 4985764.23866373 5119663.76113, 4985751.18669459 5119657.11501947, 4985750.57204841 5119658.44923969, 4985750.35952697 5119658.93462109, 4985749.38190003 5119658.42171026, 4985741.92147506 5119674.95110922, 4985733.",
+   "appUrl": "http://tas.ge/?p=publicpage&documentId=1111300"
+  }
+ ],
+ "roadsResult": [],
+ "universalIntegrationResult": []
+}
