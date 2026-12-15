@@ -55,6 +55,9 @@ _STRONG = _KIND_ORDER[:4]
 _PN_RE = re.compile(r"(?<![+\d])\d{11}(?!\d)")       # a personal number; phones are kept as "+digits"
 NOT_WRAPPED = [
     {"source": "gcci.ge", "reason": "robots.txt: Disallow: / (the chamber's member list is not read)"},
+    {"source": "08.ge", "reason": "robots.txt: trailing User-agent: * / Disallow: /"},
+    {"source": "1020.ge", "reason": "robots.txt: trailing User-agent: * / Disallow: /"},
+    {"source": "dentos.ge", "reason": "robots.txt: trailing User-agent: * / Disallow: /"},
     {"source": "bia.ge", "reason": "paid service"},
     {"source": "infoshop.ge", "reason": "paid service"},
     {"source": "2gis.ge", "reason": "anti-bot challenge on the site; the data API is paid"},
@@ -498,9 +501,10 @@ class CompanyInfoSource(_RegistrySource):
 
 
 def load_adapters() -> list:
-    """Instances of every adapter class listed in the two adapter modules' SOURCES."""
+    """Instances of every adapter class listed in the business adapter modules' SOURCES."""
     out = []
-    for mod in ("business_directories_api", "business_catalogs_api"):
+    for mod in ("business_directories_api", "business_catalogs_api", "business_extra_dirs_api",
+                "business_verticals_api"):
         try:
             classes = list(getattr(__import__(mod), "SOURCES", []))
         except Exception:  # noqa: BLE001 - a broken adapter module must not take the server down

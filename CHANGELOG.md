@@ -4,6 +4,30 @@ All notable changes to Ordo (`ordo-mcp`) are documented in this file.
 
 ## [Unreleased] — 2026-12-16
 
+### Added — 10 Additional Georgian Business Sources (13 -> 23 live sources)
+
+- **`business_extra_dirs_api.py`** (4 general & regional directories):
+  - `infoajara` (`infoajara.com` — official Adjara Tourism Agency REST JSON API, ~2,439 entries across
+    13 municipalities: hotels, restaurants, travel agencies, entertainments, transports);
+  - `phonebook` (`phonebook.ge` — national B2B directory by NACE category × 83 municipalities, with
+    9-digit ID codes and `LocalBusiness` JSON-LD);
+  - `kompas` (`kompas.ge` — national city × category business portal with JSON-LD details);
+  - `ibn` (`ibn.ge` — curated Georgian business catalogue across 45 categories).
+- **`business_verticals_api.py`** (6 vertical sector portals, returning `not_applicable` with 0 HTTP
+  requests for unrelated categories):
+  - `doc100` (`100doc.ge` — ~1,222 medical & dental clinics);
+  - `medicard` (`medicard.ge` — clinics, dental, beauty & fitness via `/api/book/` allowed by `robots.txt`);
+  - `korter` (`korter.ge` — real estate & construction developers across Tbilisi, Batumi, Kutaisi, etc.);
+  - `wine_gov` (`wine.gov.ge` — National Wine Agency wineries register with 9-digit ID codes; natural
+    persons excluded);
+  - `getwine` (`getwine.ge` — 681 Georgian wineries; `robots.txt` sets `search=yes, ai-input=yes`);
+  - `fixup` (`fixup.ge` — auto services listing).
+- **Tests & fixtures**: 41 new offline tests across `tests/test_business_extra_dirs.py` (10) and
+  `tests/test_business_verticals.py` (31) backed by 29 new sanitized synthetic fixtures (total offline
+  suite: **794 tests** across 28 files).
+- **Deliberately not wrapped (verified `robots.txt`):** `08.ge`, `1020.ge`, `dentos.ge` (trailing
+  `User-agent: * / Disallow: /`).
+
 ### Added — Business Dossier & Website Tech Profile (Phase 2, 2 MCP tools, 261 -> 263)
 
 - **`business_dossier.py`**: `BusinessDossier` and pure `analyze_website_html`:

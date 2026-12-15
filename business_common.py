@@ -176,7 +176,9 @@ AGGREGATOR_HOSTS = ("booking.com", "tripadvisor.com", "airbnb.com", "google.com"
                     "wolt.com", "glovoapp.com", "bolt.eu", "sites.google.com", "business.site", "wixsite.com",
                     "blogspot.com", "wordpress.com", "ss.ge", "myhome.ge", "mymarket.ge", "extra.ge", "expedia.com",
                     "hotels.com", "agoda.com", "foursquare.com", "2gis.ge", "yell.ge", "compania.ge", "madloba.info",
-                    "biznesebi.ge", "city24.ge", "gobatumi.com", "tradewithgeorgia.com", "bit.ly")
+                    "biznesebi.ge", "city24.ge", "gobatumi.com", "tradewithgeorgia.com", "infoajara.com",
+                    "phonebook.ge", "kompas.ge", "ibn.ge", "100doc.ge", "medicard.ge", "korter.ge",
+                    "wine.gov.ge", "getwine.ge", "fixup.ge", "bit.ly")
 
 _LEGAL_FORMS = ("შპს", "სს", "ი/მ", "ი.მ.", "ი.მ", "იმ", "სპს", "კს", "ა(ა)იპ", "აიპ", "სსიპ", "კოოპერატივი",
                 "შეზღუდული პასუხისმგებლობის საზოგადოება", "სააქციო საზოგადოება", "ინდივიდუალური მეწარმე",

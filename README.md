@@ -456,9 +456,19 @@ Cross-source discovery, contact lookup, website digital-readiness profiling and 
 | `tradewithgeorgia` (`tradewithgeorgia.com`) | Tier 1 (default) | HTML | Exporters: name, sector, region; detail adds contacts & published `contact_person` | Exporters' sectors only (~1,290 companies); no city filter, no ID code |
 | `madloba` (`madloba.info`) | Tier 2 (default) | HTML + JSON-LD | Name, city, address, phones; detail adds website, socials, coords | `robots.txt` disallows `/search/*` and `?page=` — page 1 (16 items) & direct detail URLs only |
 | `compania` (`compania.ge`) | Tier 2 (opt-in) | HTML + JSON-LD | ID code, legal form, director, phone, email, website, coords | ToS restricts commercial scraping (opt-in); no city filter; no lookup by ID code alone; 11-digit IE pages never requested |
+| `infoajara` (`infoajara.com`) | Tier 1 (default) | JSON API | Name, phone, mobile, email, website, manager, address, coords | Adjara only (13 municipalities, ~2,439 entries: hotels, restaurants, agencies, entertainments, transports); no ID code |
+| `phonebook` (`phonebook.ge`) | Tier 1 (default) | HTML + JSON-LD | 9-digit ID code, legal name, phone, email, website, socials, address | `robots.txt` disallows `/search`; NACE category × 83 municipalities; Tbilisi split into districts (national list used) |
+| `kompas` (`kompas.ge`) | Tier 1 (default) | HTML + JSON-LD | Name, category, city, address, phone, email, website, socials, coords | `robots.txt` disallows `/search` and `/api/`; page 1 per city × category |
+| `ibn` (`ibn.ge`) | Tier 2 (default) | HTML | Curated list across 45 categories (name, website, description) | `robots.txt` disallows `/search/` and `/wp-json/`; no city filter, no phones or ID codes |
+| `doc100` (`100doc.ge`) | Tier 1 (default) | HTML + JSON-LD | ~1,222 medical & dental clinics (address, detail adds phone/email) | Medical & dental only; nationwide list is page 1 only; city lists paginate |
+| `medicard` (`medicard.ge`) | Tier 1 (default) | JSON API + HTML | Clinics, dental, beauty & fitness (phone, coords, detail adds email/site) | Uses `/api/book/` explicitly allowed by `robots.txt`; medical/dental/beauty/fitness only |
+| `korter` (`korter.ge`) | Tier 1 (default) | HTML | Real estate & construction developers (detail adds website & sales phone) | Developers only (city-based: Tbilisi, Batumi, Kutaisi, etc.) |
+| `wine_gov` (`wine.gov.ge`) | Tier 1 (default) | HTML | Official National Wine Agency wineries (9-digit ID code, legal form, address) | Wineries only; natural persons excluded (`excluded_natural_persons`); no `robots.txt` (404) |
+| `getwine` (`getwine.ge`) | Tier 1 (default) | HTML | 681 Georgian wineries (region, detail adds website) | Wineries only; `robots.txt` explicitly sets `search=yes, ai-input=yes`; regions rather than towns |
+| `fixup` (`fixup.ge`) | Tier 1 (default) | HTML | Auto services (first 24 cards of `/services` or one site category) | Auto services only; `/city/*` and `/service/*` are JS-only shells (no city filter or detail page) |
 | `bag`, `icca`, `eugbc`, `amcham` | Tier 2 (opt-in) | HTML / WP JSON | Business association member lists (names, websites, descriptions) | One static list page filtered locally by name; no phones/emails/ID codes |
 
-**Deliberately not wrapped:** `gcci.ge` (`robots.txt: Disallow: /`), `bia.ge` and `infoshop.ge` (paid subscriptions), `2gis.ge` (anti-bot challenge / paid API), `georgiayp.com` (HTTP 403). Personal data: business contacts only; 11-digit personal numbers are never returned. Disable the local TTL cache with `ORDO_BUSINESS_CACHE=off`.
+**Deliberately not wrapped:** `gcci.ge` (`robots.txt: Disallow: /`), `08.ge`, `1020.ge` and `dentos.ge` (trailing `User-agent: * / Disallow: /`), `bia.ge` and `infoshop.ge` (paid subscriptions), `2gis.ge` (anti-bot challenge / paid API), `georgiayp.com` (HTTP 403). Personal data: business contacts only; 11-digit personal numbers are never returned. Disable the local TTL cache with `ORDO_BUSINESS_CACHE=off`.
 
 Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 29 + 22 + 35 + 18 + 28 + 9 + 1 + 8 = 263.
 
@@ -606,7 +616,7 @@ Unset means direct requests (and the 403 stays). Any SOCKS5-only egress can be b
 ### Development and tests
 
 ```sh
-# offline suite (no network): 753 tests + 7 smoke checks
+# offline suite (no network): 794 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py
@@ -614,7 +624,7 @@ uv run python smoke_offline.py
 # live checks hit the real sites; each wrapper has one, e.g.
 python matsne_api.py
 python court_api.py
-python business_api.py                 # live smoke across all 13 business sources
+python business_api.py                 # live smoke across all 23 business sources
 python business_dossier.py             # live company dossier + website tech profile smoke
 python regulators_api.py               # about 10 minutes
 ```
