@@ -1,0 +1,16 @@
+{
+ "facilities": {
+  "current_page": 1,
+  "data": [],
+  "first_page_url": "https://gobatumi.com/api/catalog?page=1",
+  "from": null,
+  "last_page": 1,
+  "last_page_url": "https://gobatumi.com/api/catalog?page=1",
+  "next_page_url": null,
+  "path": "https://gobatumi.com/api/catalog",
+  "per_page": 30,
+  "prev_page_url": null,
+  "to": null,
+  "total": 0
+ }
+}

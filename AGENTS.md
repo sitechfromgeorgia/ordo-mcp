@@ -73,13 +73,23 @@ Modules:
   ePLAN, market research, organisations, CPV)
 - **`person_search.py`** — `PersonSearch`: one cross-registry person lookup (pure aggregation over
   the wrapper instances; no HTTP of its own)
+- **`business_common.py`** — shared contract for Georgian business search: normalized `record()`,
+  phone/email/domain/social/name/city normalization, identity keys, 30 canonical categories and 25 cities
+  (ka/en/ru), `BusinessSource` base class (fixed `OrdoMCP/0.5` UA, >= 1.3s pacing, structured errors)
+- **`business_api.py`** — `BusinessSearch`: parallel fan-out across registers + directories/catalogues,
+  union-find dedupe, SQLite TTL response cache (`state_dir()/business_cache.db`, `ORDO_BUSINESS_CACHE=off`),
+  SSRF- and robots-guarded `probe_website`, pure `dedupe_plan`, and live `health`
+- **`business_directories_api.py`** — directory adapters (`YellSource`, `BiznesebiSource`, `City24Source`,
+  `MadlobaSource`; `SOURCES`)
+- **`business_catalogs_api.py`** — catalogue and association adapters (`GoBatumiAPI`, `TradeWithGeorgiaAPI`,
+  `CompaniaAPI`, `BagAPI`, `IccaAPI`, `EugbcAPI`, `AmchamAPI`; `SOURCES`)
 - **`deadlines.py`** — `DeadlineCalculator`: procedural deadlines computed from the LIVE norms
 - **`state_fee.py`** — `FeeCalculator`: court state fees (სახელმწიფო ბაჟი) from the LIVE CPC art. 39
 - **`pdf_text.py`** — PDF text extraction/search with legacy Georgian font repair
 
 **Files:** the modules above, `SKILL.md` (reference docs), `mcp_server.py` (MCP server),
 `smoke_offline.py`, `tests/` (offline suite + `fixtures/`), `pyproject.toml`, `uv.lock`, `AGENTS.md`,
-`README.md`, `LICENSE`
+`README.md`, `CHANGELOG.md`, `LICENSE`
 
 ## Key facts
 
@@ -89,7 +99,7 @@ Modules:
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 645 tests in 22 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 732 tests in 25 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -141,6 +151,9 @@ uv run --no-project --with pypdfium2 python reportal_api.py  # live test: report
 python municipal_api.py                     # live test: MSDA platforms (decisions, msda.ge, calendar, build, idea)
 python procurement_api.py                   # live test: procurement site, DRC, cpp, e-procurement (paced 1.5 s)
 python person_search.py                     # live test: person_find fan-out
+python business_api.py                      # live smoke: all 13 business sources + Batumi hotels dedupe + cache check
+python business_directories_api.py          # live test: yell, biznesebi, city24, madloba
+python business_catalogs_api.py             # live test: gobatumi, tradewithgeorgia, compania, associations
 uv run python pdf_text.py                   # live test: PDF extraction (needs pypdfium2)
 uv run mcp_server.py                        # start MCP server (stdio transport)
 ```
@@ -155,14 +168,17 @@ truth, disk cache + incremental refresh, per-call cap, consolidated short-circui
 `test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (38; agencies, regulators,
 SAO report page), `test_registries` (43; incl. the supplier-list `q=` path), `test_saras` (22),
 `test_reportal` (29), `test_municipal` (47), `test_msmaps` (24), `test_tbilisi` (34), `test_property_permits` (33), `test_procurement` (31), `test_person_search`
-(22 sources), `test_party_declarations`,
+(22 sources), `test_business` (36; core, merge, cache, fan-out, probe_website, MCP tools),
+`test_business_catalogs` (31; gobatumi, tradewithgeorgia, compania, 4 associations),
+`test_business_directories` (20; yell, biznesebi, city24, madloba), `test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
 argument must exist on the wrapper method it calls). `tests/_harness.py` is the tiny runner that
 lets each file run without pytest. Fixtures under `tests/fixtures/` are verbatim captured pages /
 JSON (deadline norms in `fixtures/deadlines/norms.json` — rebuild with a script calling
-`DeadlineCalculator._article` if a norm is renumbered). The `saras`, `reportal`, `municipal` and
-`procurement` fixtures have personal numbers, private names, e-mails and phones replaced by synthetic
-values (tests enforce it for `municipal`) — keep it that way when re-capturing.
+`DeadlineCalculator._article` if a norm is renumbered). The `saras`, `reportal`, `municipal`,
+`procurement` and `business` fixtures have personal numbers, private names, e-mails and phones
+replaced by synthetic values (tests enforce it for `municipal` and `business`) — keep it that way
+when re-capturing.
 
 ### Claude Desktop config
 
@@ -849,6 +865,21 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   `candidate_identities` (+ `namesakes`) so the agent re-runs in number mode. The queried number is
   masked in the output (`_scrub`). `WARNING` extends `registries_api.WARNING`
 
+### Business search (`business_common.py`, `business_api.py`, `business_directories_api.py`, `business_catalogs_api.py`)
+
+- Pure search/research layer (no CRM writes, no persistent company database). SQLite TTL cache at
+  `state_dir()/business_cache.db` caches raw adapter responses only (`registry` 30d, `listing` 7d,
+  `detail`/`website` 14d; `ORDO_BUSINESS_CACHE=off` disables it; errors and partial results never cached).
+- 13 sources: 2 registers (`geostat`, `companyinfo`), 4 directories (`yell`, `biznesebi`, `city24`,
+  `madloba`), 3 catalogues (`gobatumi`, `tradewithgeorgia`, `compania` [opt-in]), 4 associations
+  (`bag`, `icca`, `eugbc`, `amcham` [all opt-in]). Deliberately not wrapped: `gcci.ge`, `bia.ge`,
+  `infoshop.ge`, `2gis.ge`, `georgiayp.com`.
+- Union-find dedupe over `id` / `phone` / `domain` / `social` / `name+city` keys (never merges distinct
+  9-digit ID codes; generic phones/domains on 4+ differently named records excluded from merge keys).
+- Personal data: business contacts only; 11-digit personal numbers stripped / sole-proprietor register
+  rows excluded (`excluded_natural_persons`); `probe_website` uses `_check_public_url` + `_safe_opener()`
+  and honours each host's `robots.txt`.
+
 ### PDFs (`pdf_text.py`)
 
 - pypdfium2 (best Georgian layout, fastest); `￾` soft hyphens stripped; legacy fonts
@@ -862,7 +893,7 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **255 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
+- **261 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
   verify_act, notices_search, notice_types, hearings_search) + 2 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`
@@ -881,7 +912,9 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   (`tax_dispute_*`, `tax_guidance_*`), 3 `rs_*` (`rs_dispute_*` x2 + `rs_status_lists`), 2
   `competition_*`, 2 `ombudsman_*`, 2 `procurement_dispute_*`, 1 `bar_ethics_search`; regulators: 2
   `comcom_*`, 3 `nbg_*`, 2 `gnerc_*`, 2 `hcoj_*`, 1 `csb_library_search`; 8 `pdp_*`; 4 `sao_*`;
-  3 `asset_declaration_*`; 6 `political_finance_*`; 1 `fara_search`; 1 `person_find` (22 sources)
+  3 `asset_declaration_*`; 6 `political_finance_*`; 1 `fara_search`; 1 `person_find` (22 sources);
+  6 `business_*` (`business_search`, `business_company`, `business_contacts`, `business_sources`,
+  `business_dedupe_plan`, `business_health` — 13 sources)
 - 3 prompts: `legal_memo`, `case_analysis` (IRAC), `law_change_review` — they share `_RULES`
 - 6 resources: `matsne://today` (concrete) + 5 templates `matsne://document/{doc_id}`,
   `court://decision/{decision_document_id}/{instance_id}`, `supreme://case/{case_id}/{palata}`,

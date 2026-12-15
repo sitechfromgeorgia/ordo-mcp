@@ -1,0 +1,101 @@
+{
+ "data": {
+  "content": {
+   "byTitle": [],
+   "byContent": []
+  },
+  "news": {
+   "byTitle": [],
+   "byContent": []
+  },
+  "catalog": {
+   "byTitle": [
+    {
+     "id": 3398,
+     "facility_id": "567",
+     "locale": "en",
+     "title": "Hilton Batumi",
+     "address": "35 Ninoshvili Street",
+     "other_services": "<p class=\"titlestyle\">Working hours</p>\r\n\r\n<p>Check-in: From 15:00 hours</p>\r\n\r\n<p>Check-out: Until 12:00 hours</p>\r\n\r\n<hr />\r\n<p>&nbsp;&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">General services:</span>Credit cards accepted, Free Wi-Fi, Parking,&nbsp;Breakfast, Transfers</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\"><span class=\"titlestyle\">Entertainment:</span></span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Food and Drink:</span> Restaurant, Bar</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\"><span class=\"titlestyle\">Leisure Facilities</span>:</span>&nbsp;Spa, Sauna, Fitness center, Massage</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Other services:</span>&nbsp; Near the sea, Organizing business meetings, Conference hall, Non smoking rooms, Facilities for disabled guests, Lift</p>",
+     "leisure_services": null,
+     "price": "0",
+     "created_at": "2015-06-22 08:00:00",
+     "updated_at": "2018-08-01 16:40:01",
+     "in_title": true,
+     "url": "/en/catalog/Hilton-Batumi",
+     "image": "http://gobatumi.com/files/accommodation/batumi/Hilton/Hilton-1.jpg",
+     "data": "",
+     "type": "catalog",
+     "facility": {
+      "id": 567,
+      "place_id": "2",
+      "region_id": "1",
+      "slug": "Hilton-Batumi",
+      "image": "http://gobatumi.com/files/accommodation/batumi/Hilton/Hilton-1.jpg",
+      "phone": "555000009",
+      "website": "http://www.placeshilton.com/batumi",
+      "email": "info7@example.ge",
+      "tripadvisor": null,
+      "social": null,
+      "coordinates": {
+       "lat": "41.649083706865085",
+       "lng": "41.6257223226869"
+      },
+      "order": "38",
+      "recommended": "1",
+      "active": "1",
+      "created_at": "2015-06-22 08:00:00",
+      "updated_at": "2020-06-29 01:03:46"
+     }
+    },
+    {
+     "id": 3344,
+     "facility_id": "558",
+     "locale": "en",
+     "title": "Pelion - Hilton Batumi",
+     "address": "40 Rustaveli Street",
+     "other_services": "<p><span style=\"font-size:14px;\"><span class=\"titlestyle\">Working hours:</span> 06:30-23:00</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><span class=\"titlestyle\">Services:</span> Credit cards accepted, Free Wi-Fi, Lunch menu, Parking</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><span class=\"titlestyle\">The staff speaks:</span> English, Russian, Georgian</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><span class=\"titlestyle\">Prices</span></span></p>\r\n\r\n<p><span style=\"font-size:14px;\">Lunch menu: 24 Gel</span></p>\r\n\r\n<p><span style=\"font-size:14px;\">Bottle of wine: 34-220 Gel</span></p>\r\n\r\n<p><span style=\"font-size:14px;\">Discounts are available for groups</span></p>",
+     "leisure_services": null,
+     "price": "0",
+     "created_at": "2015-06-05 08:00:00",
+     "updated_at": "2019-02-11 17:58:55",
+     "in_title": true,
+     "url": "/en/catalog/pelioni-hiltoni-batumi",
+     "image": "http://gobatumi.com/files/eat-and-drink/batumi/pelioni/pelioni.jpg",
+     "data": "",
+     "type": "catalog",
+     "facility": {
+      "id": 558,
+      "place_id": "2",
+      "region_id": "1",
+      "slug": "pelioni-hiltoni-batumi",
+      "image": "http://gobatumi.com/files/eat-and-drink/batumi/pelioni/pelioni.jpg",
+      "phone": "555 00 00 10",
+      "website": "http://www.infobatumi.hilton.com",
+      "email": "info8@example.ge",
+      "tripadvisor": null,
+      "social": null,
+      "coordinates": {
+       "lat": "41.64912069236964",
+       "lng": "41.62577063612753"
+      },
+      "order": "1",
+      "recommended": "0",
+      "active": "1",
+      "created_at": "2015-06-05 08:00:00",
+      "updated_at": "2019-02-11 17:58:55"
+     }
+    }
+   ],
+   "byContent": []
+  },
+  "events": {
+   "byTitle": [],
+   "byContent": []
+  },
+  "ten_reasons": {
+   "byTitle": [],
+   "byContent": []
+  }
+ }
+}

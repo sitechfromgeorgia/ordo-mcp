@@ -1,0 +1,587 @@
+{
+ "facilities": {
+  "current_page": 1,
+  "data": [
+   {
+    "id": 1023,
+    "place_id": "2",
+    "region_id": "1",
+    "slug": "megobroba",
+    "image": "http://gobatumi.com/file-manager/files/shares/Catalog/Hotels/Megobroba/Megobroba-1.jpg",
+    "phone": "555000001",
+    "website": null,
+    "email": null,
+    "tripadvisor": null,
+    "social": null,
+    "coordinates": {
+     "lat": "",
+     "lng": ""
+    },
+    "order": null,
+    "recommended": "1",
+    "active": "1",
+    "created_at": "2020-07-21 17:29:29",
+    "updated_at": "2020-07-21 17:29:29",
+    "title": "მეგობრობა",
+    "address": "გრიბოედოვის 67",
+    "other_services": "<p><span style=\"font-size:14px;\"><strong>სამუშაო საათები:</strong>&nbsp;24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>პერსონალი ფლობს ენებს:</strong>&nbsp;ქართული, ინგლისური, რუსული.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>ზოგადი სერვისები:</strong>&nbsp;საკრედიტო ბარათით სარგებლობა,&nbsp;უფასო Wi-Fi,&nbsp;პარკინგი,&nbsp;ტრანსფერი, საუზმე.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+    "price": null,
+    "leisure_facilities": null,
+    "translations": [
+     {
+      "id": 5008,
+      "facility_id": "1023",
+      "locale": "en",
+      "title": "Megobroba",
+      "address": "Griboedov 67",
+      "other_services": "<p><span style=\"font-size:14px;\"><strong>Working hours: </strong>24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Staff speaks languages:</strong> Georgian, English, Russian.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>General services: </strong>credit card use, free Wi-Fi, parking, transfer, breakfast.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2020-07-21 17:29:29",
+      "updated_at": "2020-07-21 17:29:29"
+     },
+     {
+      "id": 5007,
+      "facility_id": "1023",
+      "locale": "ka",
+      "title": "მეგობრობა",
+      "address": "გრიბოედოვის 67",
+      "other_services": "<p><span style=\"font-size:14px;\"><strong>სამუშაო საათები:</strong>&nbsp;24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>პერსონალი ფლობს ენებს:</strong>&nbsp;ქართული, ინგლისური, რუსული.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>ზოგადი სერვისები:</strong>&nbsp;საკრედიტო ბარათით სარგებლობა,&nbsp;უფასო Wi-Fi,&nbsp;პარკინგი,&nbsp;ტრანსფერი, საუზმე.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2020-07-21 17:29:29",
+      "updated_at": "2020-07-21 17:29:29"
+     },
+     {
+      "id": 5009,
+      "facility_id": "1023",
+      "locale": "ru",
+      "title": "Дружба",
+      "address": "Грибоедова 67",
+      "other_services": "<p><span style=\"font-size:14px;\"><strong>Рабочее время: </strong>24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Персонал говорит на языках:</strong> грузинский, английский, русский.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Общие услуги: </strong>использование кредитной карты, бесплатный Wi-Fi, парковка, трансфер, завтрак.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2020-07-21 17:29:29",
+      "updated_at": "2020-07-21 17:29:29"
+     }
+    ],
+    "services": [
+     {
+      "service_id": "1",
+      "pivot": {
+       "facility_id": "1023",
+       "service_id": "1",
+       "order": "1",
+       "created_at": "2020-07-21 17:29:29",
+       "updated_at": "2020-07-21 17:29:29"
+      }
+     },
+     {
+      "service_id": "6",
+      "pivot": {
+       "facility_id": "1023",
+       "service_id": "6",
+       "order": "4",
+       "created_at": "2020-07-21 17:29:29",
+       "updated_at": "2020-07-21 17:29:29"
+      }
+     },
+     {
+      "service_id": "7",
+      "pivot": {
+       "facility_id": "1023",
+       "service_id": "7",
+       "order": "3",
+       "created_at": "2020-07-21 17:29:29",
+       "updated_at": "2020-07-21 17:29:29"
+      }
+     },
+     {
+      "service_id": "8",
+      "pivot": {
+       "facility_id": "1023",
+       "service_id": "8",
+       "order": "2",
+       "created_at": "2020-07-21 17:29:29",
+       "updated_at": "2020-07-21 17:29:29"
+      }
+     },
+     {
+      "service_id": "9",
+      "pivot": {
+       "facility_id": "1023",
+       "service_id": "9",
+       "order": "5",
+       "created_at": "2020-07-21 17:29:29",
+       "updated_at": "2020-07-21 17:29:29"
+      }
+     },
+     {
+      "service_id": "11",
+      "pivot": {
+       "facility_id": "1023",
+       "service_id": "11",
+       "order": "6",
+       "created_at": "2020-07-21 17:29:29",
+       "updated_at": "2020-07-21 17:29:29"
+      }
+     },
+     {
+      "service_id": "22",
+      "pivot": {
+       "facility_id": "1023",
+       "service_id": "22",
+       "order": "0",
+       "created_at": "2020-07-21 17:29:29",
+       "updated_at": "2020-07-21 17:29:29"
+      }
+     }
+    ]
+   },
+   {
+    "id": 916,
+    "place_id": "2",
+    "region_id": "1",
+    "slug": "best-uestern-premier",
+    "image": "http://gobatumi.com/file-manager/files/shares/Catalog/Hotels/Best-western-premier-batumi/premier1.jpg",
+    "phone": "555000002",
+    "website": "https://www.bestwestern.com/en_US.html",
+    "email": "info1@example.ge",
+    "tripadvisor": "https://www.tripadvisor.com/Hotel_Review-g297576-d15117231-Reviews-Best_Western_Premier_Batumi-Batumi_Adjara_Region.html",
+    "social": "https://www.facebook.com/Best-Western-Premier-Batumi-1797760473648827/",
+    "coordinates": {
+     "lat": "41.64116365061768",
+     "lng": "41.61665050310489"
+    },
+    "order": "2",
+    "recommended": "1",
+    "active": "1",
+    "created_at": "2019-05-02 11:41:46",
+    "updated_at": "2020-06-29 01:03:46",
+    "title": "ბესთ უესთერნ პრემიერ",
+    "address": "ზ.გორგილაძის #111",
+    "other_services": "<p><span style=\"font-size:14px;\"><strong>სამუშაო საათები:&nbsp; </strong>24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>&nbsp;ზოგადი მომსახურება:</strong> ლაუნჯ-ბარი, რესტორანი, დახურული აუზი, ღია ტერასა, ფიტნეს დარბაზი, მშრალი საუნა, ორთქლის ოთახი, მასაჟი, გამაჯანსაღებელი აქტივობები (ცურვის ვარჯიშები, აკვა აერობიკა, აერობიკა, იოგა, Kangoo Jump)</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>პერსონალი ფლობს:</strong> ქათული, ინგლისური, რუსული.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+    "price": null,
+    "leisure_facilities": null,
+    "translations": [
+     {
+      "id": 4759,
+      "facility_id": "916",
+      "locale": "en",
+      "title": "Best Western Premier",
+      "address": "Z. Gorgiladze Street #111",
+      "other_services": "<p><strong><span style=\"font-size:14px;\">working hours</span></strong>: 24/7</p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>General services:</strong> lounge bar, restaurant, indoor pool, outdoor terrace, fitness room, dry sauna, steam room, massage, recreational activities (swimming exercises, aqua aerobics, aerobics, yoga, Kangoo Jump)</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Staff holds:</strong> Georgia, English, Russian.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2019-05-02 11:48:02",
+      "updated_at": "2020-07-06 14:31:33"
+     },
+     {
+      "id": 4758,
+      "facility_id": "916",
+      "locale": "ka",
+      "title": "ბესთ უესთერნ პრემიერ",
+      "address": "ზ.გორგილაძის #111",
+      "other_services": "<p><span style=\"font-size:14px;\"><strong>სამუშაო საათები:&nbsp; </strong>24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>&nbsp;ზოგადი მომსახურება:</strong> ლაუნჯ-ბარი, რესტორანი, დახურული აუზი, ღია ტერასა, ფიტნეს დარბაზი, მშრალი საუნა, ორთქლის ოთახი, მასაჟი, გამაჯანსაღებელი აქტივობები (ცურვის ვარჯიშები, აკვა აერობიკა, აერობიკა, იოგა, Kangoo Jump)</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>პერსონალი ფლობს:</strong> ქათული, ინგლისური, რუსული.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2019-05-02 11:41:46",
+      "updated_at": "2020-06-22 18:35:22"
+     },
+     {
+      "id": 4760,
+      "facility_id": "916",
+      "locale": "ru",
+      "title": "Бест Вестерн Премьер",
+      "address": "З. Горгиладзе № 111",
+      "other_services": "<p><span style=\"font-size:14px;\"><strong>Рабочее время:</strong> 24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Общие услуги:</strong> &nbsp;Общие услуги: лаунж-бар, ресторан, крытый бассейн, открытая терраса, тренажерный зал, сухая сауна, парная, массаж, развлекательные мероприятия (плавательные упражнения, аквааэробика, аэробика, йога,Kangoo Jump)</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Персонал держит: </strong>Грузия, английский, русский.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2019-05-02 12:31:29",
+      "updated_at": "2020-07-06 14:31:33"
+     }
+    ],
+    "services": [
+     {
+      "service_id": "1",
+      "pivot": {
+       "facility_id": "916",
+       "service_id": "1",
+       "order": "0",
+       "created_at": "2019-05-02 11:41:46",
+       "updated_at": "2020-07-06 14:31:33"
+      }
+     },
+     {
+      "service_id": "3",
+      "pivot": {
+       "facility_id": "916",
+       "service_id": "3",
+       "order": "4",
+       "created_at": "2019-05-02 11:41:46",
+       "updated_at": "2020-07-06 14:31:33"
+      }
+     },
+     {
+      "service_id": "5",
+      "pivot": {
+       "facility_id": "916",
+       "service_id": "5",
+       "order": "3",
+       "created_at": "2020-06-22 18:35:23",
+       "updated_at": "2020-07-06 14:31:33"
+      }
+     },
+     {
+      "service_id": "9",
+      "pivot": {
+       "facility_id": "916",
+       "service_id": "9",
+       "order": "2",
+       "created_at": "2019-05-02 11:41:46",
+       "updated_at": "2020-07-06 14:31:33"
+      }
+     },
+     {
+      "service_id": "11",
+      "pivot": {
+       "facility_id": "916",
+       "service_id": "11",
+       "order": "1",
+       "created_at": "2019-05-02 11:41:46",
+       "updated_at": "2020-07-06 14:31:33"
+      }
+     },
+     {
+      "service_id": "22",
+      "pivot": {
+       "facility_id": "916",
+       "service_id": "22",
+       "order": "5",
+       "created_at": "2019-05-02 11:41:46",
+       "updated_at": "2020-07-06 14:31:33"
+      }
+     }
+    ]
+   },
+   {
+    "id": 578,
+    "place_id": "2",
+    "region_id": "1",
+    "slug": "Hotel-19",
+    "image": "http://gobatumi.com/files/accommodation/batumi/Hotel-19/hotel-19-1.jpg",
+    "phone": "555 00 00 03",
+    "website": "http://hotel19.ge",
+    "email": "info2@example.ge",
+    "tripadvisor": null,
+    "social": null,
+    "coordinates": {
+     "lat": "41.63750165265572",
+     "lng": "41.6101408023618"
+    },
+    "order": "1",
+    "recommended": "1",
+    "active": "1",
+    "created_at": "2015-07-21 08:00:00",
+    "updated_at": "2020-07-14 17:04:31",
+    "title": "სასტუმრო 19",
+    "address": "ხიმშიაშვილის ქ. 15 ბ",
+    "other_services": "<p><span style=\"color: #4d9dda; font-size: 16px;\">სამუშაო საათები</span></p>\r\n\r\n<p>მიღება: 13:00 საათიდან</p>\r\n\r\n<p>გამგზავრება: 12:00 საათამდე</p>\r\n\r\n<hr />\r\n<p>&nbsp;&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">ზოგადი მომსახურება: </span>საკრედიტო ბარათით სარგებლობა, უფასო Wi-Fi, პარკინგი, საუზმე, ავტოგაქირავების სერვისი, ტრანსფერი</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">გართობა:</span>&nbsp;კარაოკე</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">კვება და სასმელები:</span>&nbsp;კაფე</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">სხვადასხვა:</span>&nbsp;ზღვასთან ახლოს, ტურების ორგანიზება, არამწეველთა ოთახები, ლიფტი</p>",
+    "price": "0",
+    "leisure_facilities": null,
+    "translations": [
+     {
+      "id": 3464,
+      "facility_id": "578",
+      "locale": "en",
+      "title": "Hotel 19",
+      "address": "15 b Khimshiashvili Street",
+      "other_services": "<p class=\"titlestyle\">Working hours</p>\r\n\r\n<p>Check-in: From 13:00 hours</p>\r\n\r\n<p>Check-out: Until 12:00 hours</p>\r\n\r\n<hr />\r\n<p>&nbsp;&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">General services:</span>&nbsp;Credit cards accepted, Free Wi-Fi, Parking, Breakfast, Car rental service, Transfers</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Entertainment:&nbsp;</span>Karaoke</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Food and Drink:</span>&nbsp;Cafe</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Other services:</span>&nbsp;Near the sea, Tour offers, Non smoking rooms, Lift</p>",
+      "leisure_services": null,
+      "price": "0",
+      "created_at": "2015-07-21 08:00:00",
+      "updated_at": "2018-08-29 16:52:13"
+     },
+     {
+      "id": 3463,
+      "facility_id": "578",
+      "locale": "ka",
+      "title": "სასტუმრო 19",
+      "address": "ხიმშიაშვილის ქ. 15 ბ",
+      "other_services": "<p><span style=\"color: #4d9dda; font-size: 16px;\">სამუშაო საათები</span></p>\r\n\r\n<p>მიღება: 13:00 საათიდან</p>\r\n\r\n<p>გამგზავრება: 12:00 საათამდე</p>\r\n\r\n<hr />\r\n<p>&nbsp;&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">ზოგადი მომსახურება: </span>საკრედიტო ბარათით სარგებლობა, უფასო Wi-Fi, პარკინგი, საუზმე, ავტოგაქირავების სერვისი, ტრანსფერი</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">გართობა:</span>&nbsp;კარაოკე</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">კვება და სასმელები:</span>&nbsp;კაფე</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">სხვადასხვა:</span>&nbsp;ზღვასთან ახლოს, ტურების ორგანიზება, არამწეველთა ოთახები, ლიფტი</p>",
+      "leisure_services": null,
+      "price": "0",
+      "created_at": "2015-07-21 08:00:00",
+      "updated_at": "2018-08-29 16:52:13"
+     },
+     {
+      "id": 3465,
+      "facility_id": "578",
+      "locale": "ru",
+      "title": "Гостиница 19",
+      "address": "ул. Химшиашвили 15 б",
+      "other_services": "<p class=\"titlestyle\">Рабочее время</p>\r\n\r\n<p>Заезд: С 13:00</p>\r\n\r\n<p>Отъезд: До 12:00</p>\r\n\r\n<hr />\r\n<p>&nbsp;&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Общие услуги:</span>&nbsp;К оплате принимаются кредитные карты, Бесплатный Wi-Fi, Парковка, Завтрак, Прокат автомобилей, Трансфер</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Развлечения:&nbsp;</span>Караоке</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Еда и напитки:</span>&nbsp;Кафе</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Разные:</span>&nbsp;Рядом с морем, Организация туров, Номер для некурящих, Лифт</p>",
+      "leisure_services": null,
+      "price": "0",
+      "created_at": "2015-07-21 08:00:00",
+      "updated_at": "2018-08-29 16:52:13"
+     }
+    ],
+    "services": [
+     {
+      "service_id": "1",
+      "pivot": {
+       "facility_id": "578",
+       "service_id": "1",
+       "order": "0",
+       "created_at": "2020-07-14 17:04:31",
+       "updated_at": "2020-07-14 17:04:31"
+      }
+     },
+     {
+      "service_id": "7",
+      "pivot": {
+       "facility_id": "578",
+       "service_id": "7",
+       "order": "1",
+       "created_at": "2020-07-14 17:04:31",
+       "updated_at": "2020-07-14 17:04:31"
+      }
+     },
+     {
+      "service_id": "8",
+      "pivot": {
+       "facility_id": "578",
+       "service_id": "8",
+       "order": "2",
+       "created_at": "2020-07-14 17:04:31",
+       "updated_at": "2020-07-14 17:04:31"
+      }
+     },
+     {
+      "service_id": "11",
+      "pivot": {
+       "facility_id": "578",
+       "service_id": "11",
+       "order": "3",
+       "created_at": "2020-07-14 17:04:31",
+       "updated_at": "2020-07-14 17:04:31"
+      }
+     }
+    ]
+   },
+   {
+    "id": 96,
+    "place_id": "2",
+    "region_id": "1",
+    "slug": "Tsereteli",
+    "image": "http://gobatumi.com/files/accommodation/batumi/tsereteli/tsereteli-1.jpg",
+    "phone": "995555000004",
+    "website": null,
+    "email": "info3@example.ge",
+    "tripadvisor": "http://www.tripadvisor.com/Hotel_Review-g297576-d5049484-Reviews-Tsereteli_Hotel-Batumi_Adjara_Region.html",
+    "social": null,
+    "coordinates": {
+     "lat": "41.64644838552349",
+     "lng": "41.62987411022186"
+    },
+    "order": "1",
+    "recommended": "1",
+    "active": "1",
+    "created_at": "2014-12-23 09:00:00",
+    "updated_at": "2020-07-14 16:04:00",
+    "title": "წერეთელი",
+    "address": "გორგილაძის ქ. 33",
+    "other_services": "<p class=\"titlestyle\">სამუშაო საათები</p>\r\n\r\n<p>მიღება: 12:00 საათიდან</p>\r\n\r\n<p>გამგზავრება: 12:00 საათამდე</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">ზოგადი მომსახურება:</span> უფასო Wi-Fi, პარკინგი, საუზმე</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">კვება და სასმელები:</span> რესტორანი</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">სხვადასხვა:</span> ტურების ორგანიზება, არამწეველთა ოთახები</p>",
+    "price": "0",
+    "leisure_facilities": null,
+    "translations": [
+     {
+      "id": 572,
+      "facility_id": "96",
+      "locale": "en",
+      "title": "Tsereteli",
+      "address": "33 Gorgiladze street",
+      "other_services": "<p class=\"titlestyle\">Working hours</p>\r\n\r\n<p>Check-in: From 12:00 hours</p>\r\n\r\n<p>Check-out: Until 12:00 hours</p>\r\n\r\n<hr />\r\n<p>&nbsp;&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">General services:</span> Free Wi-Fi, Parking, Breakfast</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Food and Drink:</span> Restaurant</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Other services:</span> Tour offers, Non smoking rooms</p>",
+      "leisure_services": null,
+      "price": "0",
+      "created_at": "2014-12-23 09:00:00",
+      "updated_at": "2018-09-05 15:19:30"
+     },
+     {
+      "id": 571,
+      "facility_id": "96",
+      "locale": "ka",
+      "title": "წერეთელი",
+      "address": "გორგილაძის ქ. 33",
+      "other_services": "<p class=\"titlestyle\">სამუშაო საათები</p>\r\n\r\n<p>მიღება: 12:00 საათიდან</p>\r\n\r\n<p>გამგზავრება: 12:00 საათამდე</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">ზოგადი მომსახურება:</span> უფასო Wi-Fi, პარკინგი, საუზმე</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">კვება და სასმელები:</span> რესტორანი</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">სხვადასხვა:</span> ტურების ორგანიზება, არამწეველთა ოთახები</p>",
+      "leisure_services": null,
+      "price": "0",
+      "created_at": "2014-12-23 09:00:00",
+      "updated_at": "2018-09-05 15:19:30"
+     },
+     {
+      "id": 573,
+      "facility_id": "96",
+      "locale": "ru",
+      "title": "Церетели",
+      "address": "ул. Горгиладзе 33",
+      "other_services": "<p class=\"titlestyle\">Рабочее время</p>\r\n\r\n<p>Заезд: С 12:00</p>\r\n\r\n<p>Отъезд: До 12:00</p>\r\n\r\n<hr />\r\n<p>&nbsp;&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Общие услуги:</span> Бесплатный Wi-Fi, Парковка, Завтрак</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Еда и напитки:</span> Ресторан</p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>\r\n\r\n<p><span class=\"titlestyle\">Разные:</span> Организация туров, Номер для некурящих</p>",
+      "leisure_services": null,
+      "price": "0",
+      "created_at": "2014-12-23 09:00:00",
+      "updated_at": "2018-09-05 15:19:30"
+     }
+    ],
+    "services": [
+     {
+      "service_id": "1",
+      "pivot": {
+       "facility_id": "96",
+       "service_id": "1",
+       "order": "0",
+       "created_at": "2019-02-06 15:29:39",
+       "updated_at": "2020-07-14 16:04:00"
+      }
+     },
+     {
+      "service_id": "3",
+      "pivot": {
+       "facility_id": "96",
+       "service_id": "3",
+       "order": "2",
+       "created_at": "2019-02-06 15:29:39",
+       "updated_at": "2020-07-14 16:04:00"
+      }
+     },
+     {
+      "service_id": "11",
+      "pivot": {
+       "facility_id": "96",
+       "service_id": "11",
+       "order": "1",
+       "created_at": "2019-02-06 15:29:39",
+       "updated_at": "2020-07-14 16:04:00"
+      }
+     }
+    ]
+   },
+   {
+    "id": 881,
+    "place_id": "2",
+    "region_id": "1",
+    "slug": "grand-gloria",
+    "image": "http://gobatumi.com/file-manager/files/shares/Catalog/Hotels/grand-gloria/grand-gloria1.jpg",
+    "phone": "555000005",
+    "website": "http://www.gloria.ge/",
+    "email": null,
+    "tripadvisor": null,
+    "social": null,
+    "coordinates": {
+     "lat": "41.6361935376221",
+     "lng": "41.60720407962799"
+    },
+    "order": "1",
+    "recommended": "1",
+    "active": "1",
+    "created_at": "2018-07-17 14:58:51",
+    "updated_at": "2020-06-29 01:03:46",
+    "title": "გრანდ გლორია",
+    "address": "შერიფ ხიმშიაშვილის ქ. 22",
+    "other_services": "<p><span style=\"font-size:14px;\">სამუშაო საათები: მიღება:14:00 / გასვლა:12:00</span></p>\r\n\r\n<hr />\r\n<p><br />\r\n<span style=\"font-size:14px;\">პერსონალი ფლობს ენებს:&nbsp;ქართული, ინგლისური, რუსული.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\">გამაჯანსაღებელი სერვისები: დახურული აუზი,&nbsp;ღია აუზი,&nbsp;საუნა.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\">კვება და სასმელი: რესტორანი, ბარი</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\">სხვადასხვა:&nbsp;ბიზნეს შეხვედრების ორგანიზება,&nbsp;არამწეველთა ოთახები,&nbsp;ზღვასთან ახლოს.</span></p>",
+    "price": null,
+    "leisure_facilities": null,
+    "translations": [
+     {
+      "id": 4633,
+      "facility_id": "881",
+      "locale": "en",
+      "title": "The Grand Gloria",
+      "address": "Sherif Khimshiashvili str. 22",
+      "other_services": "<p><span style=\"font-size:14px;\"><strong>Working hours:</strong></span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\">Reception: 14: 00 / Exit: 12: 00</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Staff speaks languages:</strong> Georgian, English, Russian.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Sanitation Services: </strong>Indoor Pool, Open Pool, Sauna.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Food and drink: </strong>restaurant, bar</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Miscellaneous:</strong> Organizing business meetings, non-smoking rooms, near the sea.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2018-07-17 14:58:51",
+      "updated_at": "2019-05-02 12:35:30"
+     },
+     {
+      "id": 4632,
+      "facility_id": "881",
+      "locale": "ka",
+      "title": "გრანდ გლორია",
+      "address": "შერიფ ხიმშიაშვილის ქ. 22",
+      "other_services": "<p><span style=\"font-size:14px;\">სამუშაო საათები: მიღება:14:00 / გასვლა:12:00</span></p>\r\n\r\n<hr />\r\n<p><br />\r\n<span style=\"font-size:14px;\">პერსონალი ფლობს ენებს:&nbsp;ქართული, ინგლისური, რუსული.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\">გამაჯანსაღებელი სერვისები: დახურული აუზი,&nbsp;ღია აუზი,&nbsp;საუნა.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\">კვება და სასმელი: რესტორანი, ბარი</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\">სხვადასხვა:&nbsp;ბიზნეს შეხვედრების ორგანიზება,&nbsp;არამწეველთა ოთახები,&nbsp;ზღვასთან ახლოს.</span></p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2018-07-17 14:58:51",
+      "updated_at": "2019-05-02 12:35:30"
+     },
+     {
+      "id": 4761,
+      "facility_id": "881",
+      "locale": "ru",
+      "title": "The Grand Gloria",
+      "address": "Шерифа Химшиашвили, ул. 22",
+      "other_services": "<p><span style=\"font-size:14px;\"><strong>Время работы: </strong></span></p>\r\n\r\n<p><span style=\"font-size:14px;\">прием: 14: 00 / выход: 12: 00</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Персонал говорит на языках: </strong>грузинский, английский, русский.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Санитарные услуги:</strong> закрытый бассейн, открытый бассейн, сауна.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Еда и напитки:</strong> ресторан, бар</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Разное: </strong>Организация деловых встреч, номера для некурящих, рядом с морем.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+      "leisure_services": null,
+      "price": null,
+      "created_at": "2019-05-02 12:35:30",
+      "updated_at": "2019-05-02 12:35:30"
+     }
+    ],
+    "services": [
+     {
+      "service_id": "1",
+      "pivot": {
+       "facility_id": "881",
+       "service_id": "1",
+       "order": "0",
+       "created_at": "2018-07-17 14:58:51",
+       "updated_at": "2020-06-17 18:14:39"
+      }
+     },
+     {
+      "service_id": "3",
+      "pivot": {
+       "facility_id": "881",
+       "service_id": "3",
+       "order": "3",
+       "created_at": "2018-07-17 14:58:51",
+       "updated_at": "2020-06-17 18:14:39"
+      }
+     },
+     {
+      "service_id": "9",
+      "pivot": {
+       "facility_id": "881",
+       "service_id": "9",
+       "order": "2",
+       "created_at": "2018-07-17 14:58:51",
+       "updated_at": "2020-06-17 18:14:39"
+      }
+     },
+     {
+      "service_id": "11",
+      "pivot": {
+       "facility_id": "881",
+       "service_id": "11",
+       "order": "1",
+       "created_at": "2018-07-17 14:58:51",
+       "updated_at": "2020-06-17 18:14:39"
+      }
+     }
+    ]
+   }
+  ],
+  "first_page_url": "https://gobatumi.com/api/catalog?page=1",
+  "from": 1,
+  "last_page": 4,
+  "last_page_url": "https://gobatumi.com/api/catalog?page=4",
+  "next_page_url": "https://gobatumi.com/api/catalog?page=2",
+  "path": "https://gobatumi.com/api/catalog",
+  "per_page": 30,
+  "prev_page_url": null,
+  "to": 30,
+  "total": 117
+ }
+}

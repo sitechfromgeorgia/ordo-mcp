@@ -69,6 +69,7 @@ from ip_api import SakpatentiAPI
 from sao_api import DataProtectionAPI, StateAuditAPI, OldPdpArchiveAPI, PdpJournalAPI
 from anticorruption_api import AssetDeclarationsAPI, PoliticalFinanceAPI, FaraAPI
 from person_search import PersonSearch, PERSON_SOURCES
+from business_api import BusinessSearch, load_adapters
 from pdf_text import extract_pdf_text, search_pdf
 
 matsne = MatsneAPI()
@@ -149,6 +150,7 @@ person_search = PersonSearch(
     court_notices=court_notices, insolvency=insolvency, hearings=hearings,
     lawyers=lawyer_registry, notaries=notaries, auditors=auditors, mediators=mediators,
     declarations=declarations, sakpatenti=sakpatenti, saras_registers=saras_registers)
+business = BusinessSearch(adapters=load_adapters(), geostat=geostat, companyinfo=companyinfo)
 
 app = FastMCP(
     "ordo",
@@ -2265,6 +2267,145 @@ _PERSON_OPT_IN = ", ".join(k for k, m in PERSON_SOURCES.items() if m["opt_in"])
 def person_find(first_name: str = "", last_name: str = "", number: str = "",
                 sources: list[str] | None = None) -> dict:
     return person_search.find(first_name=first_name, last_name=last_name, number=number, sources=sources)
+
+
+# ── Business search (business_api.py) ─────────────────────
+
+_BUSINESS_RELAY = (
+    "RELAY: `missing_sources` = [{source, host, reason, error_code}] lists the sources that failed, were blocked "
+    "or timed out, and `partial: true` is set when there is any - you MUST tell the user which sources were NOT "
+    "checked. `skipped_sources` = sources that cannot answer this question (not a failure). An empty result is "
+    "not proof that no such business exists. Every result carries a `warning` (ka / en / agent_instruction): "
+    "relay it and cite `source_url` for every fact. PERSONAL DATA: business contacts only - sole proprietors' "
+    "register rows are left out and an 11-digit personal number is never returned; follow the personal-data and "
+    "direct-marketing rules before using a contact. ")
+_BUSINESS_CACHE = (
+    "CACHE: source answers are kept in a local TTL cache (registers 30 days, listings 7, details and websites "
+    "14) so a repeated question costs no request: `cache: {hits, misses}`, `sources_checked[].cached`; "
+    "refresh=true asks the sources again. Nothing about a company is stored - keep the result yourself. ")
+
+
+@app.tool(description=(
+    "Find businesses in Georgia by CATEGORY and / or NAME, optionally in one CITY, across public business "
+    "directories and registers in ONE call; duplicates of the same company from different sources are merged "
+    "into one record. For one known company use business_company; for sources and their limits business_sources.\n\n"
+    "ARGUMENTS: category = free text in Georgian, English or Russian ('სასტუმრო', 'hotel', 'dental clinic') - "
+    "resolved to a canonical category (`query_resolved.category`); text that is not a known category is sent to "
+    "the sources as written and used as a name query. city = a city name in any of the three languages "
+    "('ბათუმი', 'Batumi'). query = words of the business name. Give category or query - a city alone is refused "
+    "(too broad). sources = source names (see business_sources); omitted = every default source; opt-in sources "
+    "run only when named. page = page N of every source (one request per source per call); limit = 1..100 "
+    "merged records returned (`truncated_by_limit` when more were found).\n\n"
+    "OUTPUT: `items` - each with name, legal_name, id_code (9 digits, when a register or the listing gives it), "
+    "legal_form, categories, nace, size, city, address, phones, emails, website, socials, director, "
+    "`company_key` (pass it to business_contacts), `identity_keys`, `sources` [{source, source_url, source_id}], "
+    "`sources_count` and `merged_on` (the keys the records were joined on: a name+city merge is weaker than an "
+    "ID-code, phone or domain merge; `shares_contact_with` = another company with the same contact but a "
+    "different ID code). Also `total_returned`, `total_unique`, `source_counts` (raw rows per source), "
+    "`sources_checked` (what each source really filtered on: applied / not_applied), `duplicates_merged`, "
+    "`has_more` (a source has another page), `excluded_natural_persons`, `generic_keys` (shared phones such as "
+    "a mall's number, not used for merging).\n\n"
+    "A LISTING OFTEN LACKS CONTACTS: directory list pages may give only the name and address - call "
+    "business_company or business_contacts for the company you need.\n\n"
+    + _BUSINESS_RELAY + _BUSINESS_CACHE +
+    "TIME: sources run in parallel, one request at a time per host; typically 3-15 s, up to 30 s per slow "
+    "source before it is reported as missing; a cached answer is immediate."))
+def business_search(category: str = "", city: str = "", query: str = "", sources: list[str] | None = None,
+                    limit: int = 25, page: int = 1, refresh: bool = False) -> dict:
+    return business.search(category=category, city=city, query=query, sources=sources, limit=limit,
+                           page=page, refresh=refresh)
+
+
+@app.tool(description=(
+    "ONE company with everything the business sources give about it, merged into a single record with "
+    "provenance. Two ways to ask (id_code wins when both are given):\n"
+    "- id_code = the company's 9-digit identification code: the Geostat business register, companyinfo.ge and "
+    "every directory that can be read by ID code are asked. An 11-digit number is a natural person's personal "
+    "number and is refused.\n"
+    "- name (+ city, recommended): the registers and directories are searched by name; when exactly one business "
+    "matches, each source adds at most ONE detail request for it (`match`: exact_name | partial_name). When "
+    "several businesses match, NOTHING is guessed: `found: false, ambiguous: true` and `candidates` [{company_key, "
+    "name, legal_name, id_code, city, address, website}] - ask the user or call again with the id_code.\n\n"
+    "OUTPUT: `found`, `match`, the record (name, legal_name, id_code, legal_form, nace, size, city, address, "
+    "phones, emails, website, socials, director, contact_person, categories), `company_key`, `identity_keys`, "
+    "`sources` [{source, source_url, source_id}], `sources_checked` (with `found` per source). Registry facts "
+    "(ID code, legal name / form, activity, size, director) come from a register first, contacts from the "
+    "business's own listing first. A directory listing is not an official extract: for legal purposes use "
+    "registry_company_search. `found: false` is not proof that the company does not exist.\n\n"
+    + _BUSINESS_RELAY + _BUSINESS_CACHE +
+    "TIME: 3-15 s by ID code; a name lookup makes two rounds (search, then details) - up to ~30 s."))
+def business_company(id_code: str = "", name: str = "", city: str = "", refresh: bool = False) -> dict:
+    return business.company(id_code=id_code, name=name, city=city, refresh=refresh)
+
+
+@app.tool(description=(
+    "Contacts of ONE company, each with the source it came from: `contacts` = [{type: phone | email | website | "
+    "social | contact_person | director, value, source, source_url, also_in (other sources giving the same "
+    "value)}]. A contact_person (with role / phone / email) appears only where a source publishes that person as "
+    "the BUSINESS contact; `director` is the register-published director of a legal entity.\n\n"
+    "IDENTIFY THE COMPANY by one of: id_code (9 digits); company_key from business_search ('id:…' = ID lookup, "
+    "'domain:…' = its website, 'phone:…' / 'name:…' / 'social:…' = answered from the response cache while it "
+    "lives - otherwise an error asking for name + city or website); name (+ city) - as in business_company, an "
+    "ambiguous name returns `candidates` and no contacts; or website alone (no register lookup).\n\n"
+    "probe_website (default true) reads the company's OWN website - the home page plus at most one contact page "
+    "linked from it - and adds the mailto: / tel: links, e-mails in the text and Facebook / Instagram / LinkedIn "
+    "company links found there (`source: 'website'`, source_url = the page). The site's robots.txt is honoured "
+    "(`website_probe: {skipped: 'robots_disallowed'}`), private / internal addresses are refused "
+    "(`error_code: non_public_host`), a block or CAPTCHA is reported and never worked around. `website` overrides "
+    "the site found in the sources. A failed probe is listed in missing_sources as source 'website'.\n\n"
+    + _BUSINESS_RELAY + _BUSINESS_CACHE +
+    "TIME: as business_company plus 3-10 s for the website (three polite requests at most)."))
+def business_contacts(id_code: str = "", company_key: str = "", name: str = "", city: str = "",
+                      website: str = "", probe_website: bool = True, refresh: bool = False) -> dict:
+    return business.contacts(id_code=id_code, company_key=company_key, name=name, city=city, website=website,
+                             probe_website=probe_website, refresh=refresh)
+
+
+@app.tool(description=(
+    "The sources behind the business_* tools (no network request): for every source its name (the value for "
+    "`sources=[…]`), label, host, kind (registry | directory), what it gives (`gives`), which filters it applies "
+    "itself (`filters`: category / city / query), coverage and regions, access method, `limits` (robots.txt / "
+    "terms facts as checked, pacing), tier (1 = default quality, 2 = use with caution), whether it runs by "
+    "default or is opt-in, and whether it can be read by ID code (`id_lookup`) or has detail pages. Also "
+    "`default_sources`, `opt_in_sources`, `not_wrapped` (sources deliberately NOT used, with the reason: robots "
+    "ban, paid service, anti-bot challenge, HTTP 403 - none of these is worked around) and the cache settings. "
+    "Call it before choosing `sources`, and to tell the user where the data comes from; the result carries the "
+    "`warning` to relay. Use business_health to see which sources answer right now."))
+def business_sources() -> dict:
+    return business.sources()
+
+
+@app.tool(description=(
+    "How the business tools decide that two records are the SAME company - and a way to dedupe your own list "
+    "with the same rules. PURE: no network request, nothing stored.\n\n"
+    "Without arguments: the identity-key kinds (id:<9-digit code>, phone:<9 digits>, domain:<host>, "
+    "social:fb|ig:<handle>, name:<key>|<city>) with their strength, the merge rules and a small example.\n\n"
+    "With records = up to 500 objects in the record shape (name, id_code, phones, emails, website, socials, "
+    "city, address, legal_name …, e.g. rows of your own database or CRM; unknown fields are ignored, phones and "
+    "websites are normalized, source / source_id are kept): returns `groups` [{company_key, members (indexes into "
+    "your list), merged_on, merged (the combined record)}], `singletons` [{index, company_key}], `conflicts` "
+    "(the same phone / domain / social on records with DIFFERENT ID codes - never merged; they get "
+    "`shares_contact_with`) and `generic_keys` (a phone or domain on 4+ differently named records: a call "
+    "centre or mall number, not an identity). Store `company_key` next to your rows to recognise the company "
+    "later; it is computed from the data, so it changes when a stronger key (an ID code) appears. A name+city "
+    "merge is the weakest kind - check it before deleting anything. An 11-digit personal number is never "
+    "returned. The result carries the `warning` to relay."))
+def business_dedupe_plan(records: list[dict] | None = None) -> dict:
+    return business.dedupe_plan(records=records)
+
+
+@app.tool(description=(
+    "Live check of the business sources: ONE cheap request per source (never cached), run in parallel with one "
+    "request at a time per host. sources = names to check (see business_sources); omitted = every default "
+    "source; opt-in sources only when named. Returns `sources` [{source, host, ok, http_status, records, "
+    "elapsed_ms, error_code, error, sample}] and `summary` {checked, ok, failed, failed_sources}. error_code: "
+    "blocked (HTTP 403), rate_limited (429), captcha_required, layout_changed (the page no longer parses), "
+    "timeout, network_error, http_error, not_configured. A failed source is NOT worked around: tell the user it "
+    "is currently unavailable, and expect it in `missing_sources` of the other business tools. Use it when a "
+    "business_search answer is `partial`, or before a long job. The result carries the `warning` to relay. "
+    "TIME: 2-15 s, up to 30 s per slow source."))
+def business_health(sources: list[str] | None = None) -> dict:
+    return business.health(sources=sources)
 
 
 # ── Prompts (legal workflows) ────────────────────────────────

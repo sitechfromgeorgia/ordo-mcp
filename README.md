@@ -60,7 +60,7 @@ Please walk me through each step and check as we go.
 
 **ახალი მიმართულებები (არა მხოლოდ იურისტებისთვის — ანალიტიკოსებისა და მკვლევრებისთვისაც):** სახელმწიფო შესყიდვები (ტენდერები, პრეტენდენტები, ხელშეკრულებები და ფაქტობრივი გადახდები, გამარტივებული შესყიდვები, სააგენტოსთან შეთანხმების მოთხოვნები, წლიური გეგმები, CPV, სამშენებლო ფასების პორტალი, დავების საბჭოს ბიბლიოთეკა), ბუღალტრული აღრიცხვისა და აუდიტის ზედამხედველობა (saras.gov.ge: საჯარო გამოქვეყნებები, აუდიტორები, სერტიფიცირებული ბუღალტრები, AML რეესტრები, კითხვა-პასუხი, დოკუმენტები; reportal.ge: სანქციების ბრძანებები, ანგარიშვალდებული სუბიექტები, აუდიტი და ჯგუფის სტრუქტურა, სდპ-ების სია, სტატისტიკა, ზომის კატეგორიის კალკულატორი ცოცხალი კანონიდან) და მუნიციპალური პლატფორმები (თბილისის ადმინისტრაციულ საჩივრებზე გადაწყვეტილებები, ინფრასტრუქტურული სამუშაოები, პეტიციები, ღონისძიებების კალენდარი, msda.ge) — მუნიციპალიტეტის მიხედვით ძიებით.
 
-**ინსტრუმენტების სრული სია** (255 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
+**ინსტრუმენტების სრული სია** (261 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
 
 - ყოველ სასამართლო/ორგანოს შედეგს აქვს `authority_level` (7 ECHR → 6 საკონსტიტუციო → 5 უზენაესის დიდი პალატა → 4 უზენაესი → 3 სააპელაციო → 2 პირველი ინსტანცია → 1 ადმინისტრაციული ორგანოები და რეესტრები).
 - **შეცდომა არ ნიშნავს „შედეგი არ არის“.** ინსტრუმენტები ცალკე აბრუნებენ `error`-ს; AI-მ უნდა თქვას, რა ვერ შესრულდა.
@@ -79,7 +79,7 @@ Please walk me through each step and check as we go.
 
 ### What is this?
 
-**Ordo** (Latin *order*) is an **MCP server** that gives AI assistants one place to research Georgian law and public data — for lawyers, analysts and researchers alike: [matsne.gov.ge](https://matsne.gov.ge) legislation with historical versions, common courts, the Supreme Court, the Constitutional Court and the ECHR, Parliament bills, administrative bodies and regulators, the State Audit Office and Personal Data Protection Service, anti-corruption registers, Sakpatenti, public registries, court notices and insolvency filings, accounting / audit supervision (SARAS and reportal.ge), public procurement (tenders, bids, contracts and payments, simplified purchases, plans, reference prices) and municipal platforms (Tbilisi complaint decisions, infrastructure works, petitions, event calendar) — plus deadline, court-fee and enterprise size-category calculation from the live norms and quote verification. It exposes **225 tools, 3 prompts and 6 resources**.
+**Ordo** (Latin *order*) is an **MCP server** that gives AI assistants one place to research Georgian law and public data — for lawyers, analysts and researchers alike: [matsne.gov.ge](https://matsne.gov.ge) legislation with historical versions, common courts, the Supreme Court, the Constitutional Court and the ECHR, Parliament bills, administrative bodies and regulators, the State Audit Office and Personal Data Protection Service, anti-corruption registers, Sakpatenti, public registries, court notices and insolvency filings, accounting / audit supervision (SARAS and reportal.ge), public procurement (tenders, bids, contracts and payments, simplified purchases, plans, reference prices), municipal platforms (Tbilisi complaint decisions, infrastructure works, petitions, event calendar) and Georgian business directories — plus deadline, court-fee and enterprise size-category calculation from the live norms and quote verification. It exposes **261 tools, 3 prompts and 6 resources**.
 
 All data comes from public pages and undocumented endpoints of the official sites; there is no affiliation with any of them. Sources that sit behind a CAPTCHA, a login or a bot challenge are deliberately not wrapped. Results are research aids, not legal advice: verify against the official source before relying on them.
 
@@ -90,7 +90,7 @@ How the tools behave:
 - Deadlines and state fees are computed from the live text of the law (quoted, with a warning) and never come from stored numbers.
 - Person data: a name match is not an identity match. Registry-type tools tag hits `id_confirmed` or `name_only`, and every such result carries a personal-data warning.
 
-### Tools (255)
+### Tools (261)
 
 #### Legislation — matsne.gov.ge (21)
 
@@ -428,7 +428,37 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 |---|---|
 | `person_find` | One call across registries, professional registers (auditors, accountants), court notices, hearings and political donations. Name mode (first + last name) or number mode (11-digit personal number / 9-digit ID code). Name hits are `name_only` candidates with `candidate_identities`; number hits are `id_confirmed`. Lists `missing_sources` when a registry failed. Asset declarations and Sakpatenti are opt-in only |
 
-Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 29 + 22 + 35 + 18 + 28 + 9 + 1 = 255.
+#### Business search (6)
+
+Cross-source discovery and contact lookup for Georgian businesses (stdlib-only, polite pacing `>= 1.3 s/host`, honest `OrdoMCP/0.5` User-Agent, local SQLite TTL response cache at `<state dir>/business_cache.db`, no persistent CRM/company database).
+
+| Tool | Purpose |
+|---|---|
+| `business_search` | Search Georgian businesses by category and/or name (optionally in one city) in parallel across public directories and registers; merges duplicates across sources and reports `source_counts`, `missing_sources`, `skipped_sources`, `partial`, `cache` |
+| `business_company` | Single normalized company card by 9-digit ID code or name (+ city), combining registers and directory detail pages |
+| `business_contacts` | Business contacts only (`phone`, `email`, `website`, `social`, `contact_person`, `director`) with per-contact provenance; optional SSRF-guarded, robots.txt-respecting single-site `probe_website` |
+| `business_sources` | Full catalogue of business sources: fields, filters, coverage, robots.txt/ToS limits, tier, default vs opt-in, and deliberately excluded sources |
+| `business_dedupe_plan` | Pure identity-key rules and union-find deduplication plan for caller-supplied company records (up to 500 per call, no network, no writes) |
+| `business_health` | Live check (one cheap uncached request per source) reporting HTTP status, record count, latency and `error_code` (`blocked`, `rate_limited`, `captcha_required`, `layout_changed`) |
+
+**Sources and limits:**
+
+| Source | Tier / Mode | Access | Gives | Key limits |
+|---|---|---|---|---|
+| `geostat` (`br-api.geostat.ge`) | Tier 1 (default) | JSON API | ID code, legal name/form, NACE, size, address, phone, email, website, director | Region-only filter upstream (city matched locally); 11-digit sole proprietors excluded; cite Geostat |
+| `companyinfo` (`api.companyinfo.ge`) | Tier 1 (default) | JSON API | ID code, legal name/form, address, email, director | Name / ID-code lookup only; monthly NAPR mirror; sole proprietors excluded |
+| `yell` (`www.yell.ge`) | Tier 1 (default) | HTML + JSON-LD | Name, city, address, phones, email, website, socials; detail adds ID code & legal name | `robots.txt` disallows `/search.php` and `sort=`/`filter=`/`ubani=` — category listings only |
+| `biznesebi` (`biznesebi.ge`) | Tier 1 (default) | HTML + JSON-LD | Name, category, city, address, phone, coords; detail adds email, website, socials | `robots.txt` disallows `/api/` and `/paneli/` (never requested); no ID code |
+| `city24` (`city24.ge`) | Tier 1 (default) | HTML | Name, city, address, description; detail adds phones, email, website, socials | 22 cities; site search is JS-only (category listings only); no ID code |
+| `gobatumi` (`gobatumi.com`) | Tier 1 (default) | JSON API + HTML | Name, phone, email, website, socials, address, coords | Region-bound: Adjara only (24 tourism / HoReCa categories); no ID code |
+| `tradewithgeorgia` (`tradewithgeorgia.com`) | Tier 1 (default) | HTML | Exporters: name, sector, region; detail adds contacts & published `contact_person` | Exporters' sectors only (~1,290 companies); no city filter, no ID code |
+| `madloba` (`madloba.info`) | Tier 2 (default) | HTML + JSON-LD | Name, city, address, phones; detail adds website, socials, coords | `robots.txt` disallows `/search/*` and `?page=` — page 1 (16 items) & direct detail URLs only |
+| `compania` (`compania.ge`) | Tier 2 (opt-in) | HTML + JSON-LD | ID code, legal form, director, phone, email, website, coords | ToS restricts commercial scraping (opt-in); no city filter; no lookup by ID code alone; 11-digit IE pages never requested |
+| `bag`, `icca`, `eugbc`, `amcham` | Tier 2 (opt-in) | HTML / WP JSON | Business association member lists (names, websites, descriptions) | One static list page filtered locally by name; no phones/emails/ID codes |
+
+**Deliberately not wrapped:** `gcci.ge` (`robots.txt: Disallow: /`), `bia.ge` and `infoshop.ge` (paid subscriptions), `2gis.ge` (anti-bot challenge / paid API), `georgiayp.com` (HTTP 403). Personal data: business contacts only; 11-digit personal numbers are never returned. Disable the local TTL cache with `ORDO_BUSINESS_CACHE=off`.
+
+Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 29 + 22 + 35 + 18 + 28 + 9 + 1 + 6 = 261.
 
 #### Prompts (3)
 
@@ -574,7 +604,7 @@ Unset means direct requests (and the 403 stays). Any SOCKS5-only egress can be b
 ### Development and tests
 
 ```sh
-# offline suite (no network): 548 tests + 7 smoke checks
+# offline suite (no network): 732 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py
@@ -582,6 +612,7 @@ uv run python smoke_offline.py
 # live checks hit the real sites; each wrapper has one, e.g.
 python matsne_api.py
 python court_api.py
+python business_api.py                 # live smoke across all 13 business sources
 python regulators_api.py               # about 10 minutes
 ```
 

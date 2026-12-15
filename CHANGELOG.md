@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to Ordo (`ordo-mcp`) are documented in this file.
+
+## [Unreleased] — 2026-12-16
+
+### Added — Business Search Layer (MVP, 6 MCP tools, 255 -> 261)
+
+- **`business_common.py`**: unified normalized company record schema (`record()`), Georgian/English/Russian
+  category taxonomy (30 canonical categories with NACE prefixes) and city dictionary (25 cities), phone /
+  e-mail / website / social / name normalization, identity-key extraction, and the stdlib-only
+  `BusinessSource` adapter base class (fixed `OrdoMCP/0.5` User-Agent, `>= 1.3 s/host` pacing, structured
+  error codes, no CAPTCHA/403/429 workarounds).
+- **`business_api.py`**: `BusinessSearch` aggregator over 13 public sources (2 registers + 11 directory /
+  catalogue / association adapters) with:
+  - parallel per-host fan-out, structured `missing_sources` / `partial` and `skipped_sources` semantics;
+  - union-find cross-source deduplication (`id` / `phone` / `domain` / `social` / `name+city`, conflict
+    protection for distinct 9-digit ID codes, generic-number detection);
+  - polite SQLite TTL response cache at `<state dir>/business_cache.db` (`registry` 30d, `listing` 7d,
+    `detail`/`website` 14d; `ORDO_BUSINESS_CACHE=off` to disable; errors/partial never cached);
+  - SSRF-guarded (`_check_public_url` + `_safe_opener`) and `robots.txt`-respecting `probe_website`;
+  - strict personal-data hygiene: 11-digit personal numbers are never returned and sole-proprietor
+    register rows are excluded (`excluded_natural_persons`).
+- **`business_directories_api.py`**: adapters for `yell.ge`, `biznesebi.ge`, `city24.ge` (Tier 1) and
+  `madloba.info` (Tier 2, page 1 + direct detail only per `robots.txt`).
+- **`business_catalogs_api.py`**: adapters for `gobatumi.com` (Adjara JSON API), `tradewithgeorgia.com`
+  (exporters + published `contact_person`), `compania.ge` (opt-in per ToS; 11-digit IE pages never
+  requested), and association member lists `bag.ge`, `icca.ge`, `eugbc.net`, `amcham.ge` (opt-in).
+- **`mcp_server.py`**: 6 new MCP tools (`business_search`, `business_company`, `business_contacts`,
+  `business_sources`, `business_dedupe_plan`, `business_health`). Total: **261 tools, 3 prompts, 6 resources**.
+- **Offline tests & fixtures**: 87 new offline tests across `tests/test_business.py` (36),
+  `tests/test_business_catalogs.py` (31), and `tests/test_business_directories.py` (20) backed by 36
+  sanitized synthetic fixtures under `tests/fixtures/business/` (total offline suite: **732 tests**).
+- **Documentation**: updated `README.md`, `AGENTS.md`, `SKILL.md`, and `smoke_offline.py` (`255 -> 261`).
+
+### Deliberately Not Wrapped
+
+- `gcci.ge` (`robots.txt: Disallow: /`), `bia.ge` and `infoshop.ge` (paid subscriptions), `2gis.ge`
+  (anti-bot challenge / paid API), `georgiayp.com` (HTTP 403).

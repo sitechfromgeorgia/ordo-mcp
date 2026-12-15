@@ -1,0 +1,1832 @@
+{
+ "places": [
+  {
+   "id": 1,
+   "order": "1",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "აჭარისწყალი",
+   "translations": [
+    {
+     "id": 1,
+     "place_id": "1",
+     "locale": "ka",
+     "title": "აჭარისწყალი"
+    },
+    {
+     "id": 2,
+     "place_id": "1",
+     "locale": "ru",
+     "title": "Аджарисцхали"
+    },
+    {
+     "id": 3,
+     "place_id": "1",
+     "locale": "en",
+     "title": "Adjaristskali"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "order": "2",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ბათუმი",
+   "translations": [
+    {
+     "id": 4,
+     "place_id": "2",
+     "locale": "ka",
+     "title": "ბათუმი"
+    },
+    {
+     "id": 5,
+     "place_id": "2",
+     "locale": "ru",
+     "title": "Батуми"
+    },
+    {
+     "id": 6,
+     "place_id": "2",
+     "locale": "en",
+     "title": "Batumi"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "order": "3",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ბეშუმი",
+   "translations": [
+    {
+     "id": 7,
+     "place_id": "3",
+     "locale": "ka",
+     "title": "ბეშუმი"
+    },
+    {
+     "id": 8,
+     "place_id": "3",
+     "locale": "ru",
+     "title": "Бешуми"
+    },
+    {
+     "id": 9,
+     "place_id": "3",
+     "locale": "en",
+     "title": "Beshumi"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "order": "4",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "გონიო",
+   "translations": [
+    {
+     "id": 10,
+     "place_id": "4",
+     "locale": "ka",
+     "title": "გონიო"
+    },
+    {
+     "id": 11,
+     "place_id": "4",
+     "locale": "ru",
+     "title": "Гонио"
+    },
+    {
+     "id": 12,
+     "place_id": "4",
+     "locale": "en",
+     "title": "Gonio"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "order": "5",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "გობრონეთი",
+   "translations": [
+    {
+     "id": 13,
+     "place_id": "5",
+     "locale": "ka",
+     "title": "გობრონეთი"
+    },
+    {
+     "id": 14,
+     "place_id": "5",
+     "locale": "ru",
+     "title": "Гобронети"
+    },
+    {
+     "id": 15,
+     "place_id": "5",
+     "locale": "en",
+     "title": "Gobroneti"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "order": "6",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "გოდერძი",
+   "translations": [
+    {
+     "id": 16,
+     "place_id": "6",
+     "locale": "ka",
+     "title": "გოდერძი"
+    },
+    {
+     "id": 17,
+     "place_id": "6",
+     "locale": "ru",
+     "title": "Годердзи"
+    },
+    {
+     "id": 18,
+     "place_id": "6",
+     "locale": "en",
+     "title": "Goderdzi"
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "order": "7",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "გომარდული",
+   "translations": [
+    {
+     "id": 19,
+     "place_id": "7",
+     "locale": "ka",
+     "title": "გომარდული"
+    },
+    {
+     "id": 20,
+     "place_id": "7",
+     "locale": "ru",
+     "title": "Гомардули"
+    },
+    {
+     "id": 21,
+     "place_id": "7",
+     "locale": "en",
+     "title": "Gomarduli"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "order": "8",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "დანისპარაული",
+   "translations": [
+    {
+     "id": 22,
+     "place_id": "8",
+     "locale": "ka",
+     "title": "დანისპარაული"
+    },
+    {
+     "id": 23,
+     "place_id": "8",
+     "locale": "ru",
+     "title": "Даниспараули"
+    },
+    {
+     "id": 24,
+     "place_id": "8",
+     "locale": "en",
+     "title": "Danisparauli"
+    }
+   ]
+  },
+  {
+   "id": 9,
+   "order": "9",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ქედლები",
+   "translations": [
+    {
+     "id": 25,
+     "place_id": "9",
+     "locale": "ka",
+     "title": "ქედლები"
+    },
+    {
+     "id": 26,
+     "place_id": "9",
+     "locale": "ru",
+     "title": "Кедлеби"
+    },
+    {
+     "id": 27,
+     "place_id": "9",
+     "locale": "en",
+     "title": "Kedlebi"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "order": "10",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ქობულეთი",
+   "translations": [
+    {
+     "id": 28,
+     "place_id": "10",
+     "locale": "ka",
+     "title": "ქობულეთი"
+    },
+    {
+     "id": 29,
+     "place_id": "10",
+     "locale": "ru",
+     "title": "Кобулети"
+    },
+    {
+     "id": 30,
+     "place_id": "10",
+     "locale": "en",
+     "title": "Kobuleti"
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "order": "11",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "კვარიათი",
+   "translations": [
+    {
+     "id": 31,
+     "place_id": "11",
+     "locale": "ka",
+     "title": "კვარიათი"
+    },
+    {
+     "id": 32,
+     "place_id": "11",
+     "locale": "ru",
+     "title": "Квариати"
+    },
+    {
+     "id": 33,
+     "place_id": "11",
+     "locale": "en",
+     "title": "Kvariati"
+    }
+   ]
+  },
+  {
+   "id": 12,
+   "order": "12",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "მახინჯაური",
+   "translations": [
+    {
+     "id": 34,
+     "place_id": "12",
+     "locale": "ka",
+     "title": "მახინჯაური"
+    },
+    {
+     "id": 35,
+     "place_id": "12",
+     "locale": "ru",
+     "title": "Махинджаури"
+    },
+    {
+     "id": 36,
+     "place_id": "12",
+     "locale": "en",
+     "title": "Makhinjauri"
+    }
+   ]
+  },
+  {
+   "id": 13,
+   "order": "13",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "მწვანე კონცხი",
+   "translations": [
+    {
+     "id": 37,
+     "place_id": "13",
+     "locale": "ka",
+     "title": "მწვანე კონცხი"
+    },
+    {
+     "id": 38,
+     "place_id": "13",
+     "locale": "ru",
+     "title": "Зеленый Мыс"
+    },
+    {
+     "id": 39,
+     "place_id": "13",
+     "locale": "en",
+     "title": "Green cape"
+    }
+   ]
+  },
+  {
+   "id": 14,
+   "order": "14",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "მერისი",
+   "translations": [
+    {
+     "id": 40,
+     "place_id": "14",
+     "locale": "ka",
+     "title": "მერისი"
+    },
+    {
+     "id": 41,
+     "place_id": "14",
+     "locale": "ru",
+     "title": "Мериси"
+    },
+    {
+     "id": 42,
+     "place_id": "14",
+     "locale": "en",
+     "title": "Merisi"
+    }
+   ]
+  },
+  {
+   "id": 15,
+   "order": "15",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ნიგაზეული",
+   "translations": [
+    {
+     "id": 43,
+     "place_id": "15",
+     "locale": "ka",
+     "title": "ნიგაზეული"
+    },
+    {
+     "id": 44,
+     "place_id": "15",
+     "locale": "ru",
+     "title": "Нигазеули"
+    },
+    {
+     "id": 45,
+     "place_id": "15",
+     "locale": "en",
+     "title": "Nigazeuli"
+    }
+   ]
+  },
+  {
+   "id": 16,
+   "order": "16",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "სარფი",
+   "translations": [
+    {
+     "id": 46,
+     "place_id": "16",
+     "locale": "ka",
+     "title": "სარფი"
+    },
+    {
+     "id": 47,
+     "place_id": "16",
+     "locale": "ru",
+     "title": "Сарпи"
+    },
+    {
+     "id": 48,
+     "place_id": "16",
+     "locale": "en",
+     "title": "Sarpi"
+    }
+   ]
+  },
+  {
+   "id": 17,
+   "order": "17",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ჩაქვი",
+   "translations": [
+    {
+     "id": 49,
+     "place_id": "17",
+     "locale": "ka",
+     "title": "ჩაქვი"
+    },
+    {
+     "id": 50,
+     "place_id": "17",
+     "locale": "ru",
+     "title": "Чакви"
+    },
+    {
+     "id": 51,
+     "place_id": "17",
+     "locale": "en",
+     "title": "Chakvi"
+    }
+   ]
+  },
+  {
+   "id": 18,
+   "order": "18",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ჩაქვისთავი",
+   "translations": [
+    {
+     "id": 52,
+     "place_id": "18",
+     "locale": "ka",
+     "title": "ჩაქვისთავი"
+    },
+    {
+     "id": 53,
+     "place_id": "18",
+     "locale": "ru",
+     "title": "Чаквистави"
+    },
+    {
+     "id": 54,
+     "place_id": "18",
+     "locale": "en",
+     "title": "Chakvistavi"
+    }
+   ]
+  },
+  {
+   "id": 19,
+   "order": "19",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ციხისძირი",
+   "translations": [
+    {
+     "id": 55,
+     "place_id": "19",
+     "locale": "ka",
+     "title": "ციხისძირი"
+    },
+    {
+     "id": 56,
+     "place_id": "19",
+     "locale": "ru",
+     "title": "Цихисдзири"
+    },
+    {
+     "id": 57,
+     "place_id": "19",
+     "locale": "en",
+     "title": "Tsikhisdziri"
+    }
+   ]
+  },
+  {
+   "id": 20,
+   "order": "20",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:57",
+   "updated_at": "2017-12-20 20:56:57",
+   "title": "ცხემლარა",
+   "translations": [
+    {
+     "id": 58,
+     "place_id": "20",
+     "locale": "ka",
+     "title": "ცხემლარა"
+    },
+    {
+     "id": 59,
+     "place_id": "20",
+     "locale": "ru",
+     "title": "Цхемлара"
+    },
+    {
+     "id": 60,
+     "place_id": "20",
+     "locale": "en",
+     "title": "Ckhemlara"
+    }
+   ]
+  }
+ ],
+ "regions": [
+  {
+   "id": 1,
+   "order": "1",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:12",
+   "updated_at": "2017-12-20 20:56:12",
+   "title": "ბათუმი",
+   "translations": [
+    {
+     "id": 1,
+     "region_id": "1",
+     "locale": "ka",
+     "title": "ბათუმი"
+    },
+    {
+     "id": 2,
+     "region_id": "1",
+     "locale": "ru",
+     "title": "Батуми"
+    },
+    {
+     "id": 3,
+     "region_id": "1",
+     "locale": "en",
+     "title": "Batumi"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "order": "2",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:12",
+   "updated_at": "2017-12-20 20:56:12",
+   "title": "ქობულეთის მუნიციპალიტეტი",
+   "translations": [
+    {
+     "id": 4,
+     "region_id": "2",
+     "locale": "ka",
+     "title": "ქობულეთის მუნიციპალიტეტი"
+    },
+    {
+     "id": 5,
+     "region_id": "2",
+     "locale": "ru",
+     "title": "Муниципалитет Кобулети"
+    },
+    {
+     "id": 6,
+     "region_id": "2",
+     "locale": "en",
+     "title": "Kobuleti municipality"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "order": "3",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:12",
+   "updated_at": "2017-12-20 20:56:12",
+   "title": "ხელვაჩაურის მუნიციპალიტეტი",
+   "translations": [
+    {
+     "id": 7,
+     "region_id": "3",
+     "locale": "ka",
+     "title": "ხელვაჩაურის მუნიციპალიტეტი"
+    },
+    {
+     "id": 8,
+     "region_id": "3",
+     "locale": "ru",
+     "title": "Муниципалитет Хелвачаури"
+    },
+    {
+     "id": 9,
+     "region_id": "3",
+     "locale": "en",
+     "title": "Khelvachauri municipality"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "order": "4",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:12",
+   "updated_at": "2017-12-20 20:56:12",
+   "title": "ქედის მუნიციპალიტეტი",
+   "translations": [
+    {
+     "id": 10,
+     "region_id": "4",
+     "locale": "ka",
+     "title": "ქედის მუნიციპალიტეტი"
+    },
+    {
+     "id": 11,
+     "region_id": "4",
+     "locale": "ru",
+     "title": "Муниципалитет Кеда"
+    },
+    {
+     "id": 12,
+     "region_id": "4",
+     "locale": "en",
+     "title": "Keda municipality"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "order": "5",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:12",
+   "updated_at": "2017-12-20 20:56:12",
+   "title": "შუახევის მუნიციპალიტეტი",
+   "translations": [
+    {
+     "id": 13,
+     "region_id": "5",
+     "locale": "ka",
+     "title": "შუახევის მუნიციპალიტეტი"
+    },
+    {
+     "id": 14,
+     "region_id": "5",
+     "locale": "ru",
+     "title": "Муниципалитет Шуахеви"
+    },
+    {
+     "id": 15,
+     "region_id": "5",
+     "locale": "en",
+     "title": "Shuakhevi municipality"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "order": "6",
+   "image": null,
+   "active": "1",
+   "created_at": "2017-12-20 20:56:12",
+   "updated_at": "2017-12-20 20:56:12",
+   "title": "ხულოს მუნიციპალიტეტი",
+   "translations": [
+    {
+     "id": 16,
+     "region_id": "6",
+     "locale": "ka",
+     "title": "ხულოს მუნიციპალიტეტი"
+    },
+    {
+     "id": 17,
+     "region_id": "6",
+     "locale": "ru",
+     "title": "Муниципалитет Хуло"
+    },
+    {
+     "id": 18,
+     "region_id": "6",
+     "locale": "en",
+     "title": "Khulo municipality"
+    }
+   ]
+  }
+ ],
+ "categories": [
+  {
+   "id": 1,
+   "slug": "sastumroebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "http://gobatumi.com/file-manager/files/shares/Catalogue/HOTELS.jpg",
+   "order": "0",
+   "active": "1",
+   "created_at": "2017-12-19 06:08:46",
+   "updated_at": "2018-03-28 00:19:36",
+   "title": "სასტუმროები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 1,
+     "category_id": "1",
+     "locale": "ka",
+     "title": "სასტუმროები",
+     "summary": null,
+     "created_at": "2017-12-19 06:08:46",
+     "updated_at": "2017-12-22 22:05:07"
+    },
+    {
+     "id": 2,
+     "category_id": "1",
+     "locale": "en",
+     "title": "HIGH CLASS HOTELS",
+     "summary": null,
+     "created_at": "2017-12-19 06:08:46",
+     "updated_at": "2017-12-22 21:52:34"
+    },
+    {
+     "id": 11,
+     "category_id": "1",
+     "locale": "ru",
+     "title": "ВЫСОКОКЛАССНЫЕ ГОСТИНИЦЫ",
+     "summary": null,
+     "created_at": "2017-12-19 06:15:24",
+     "updated_at": "2017-12-26 22:51:55"
+    }
+   ]
+  },
+  {
+   "id": 30,
+   "slug": "ramis-klubebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "http://astanatimes.com/wp-content/uploads/2016/10/10Best.com_.jpg",
+   "order": "1",
+   "active": "1",
+   "created_at": "2017-12-21 20:11:51",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "ღამის კლუბები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 80,
+     "category_id": "30",
+     "locale": "ka",
+     "title": "ღამის კლუბები",
+     "summary": null,
+     "created_at": "2017-12-21 20:11:51",
+     "updated_at": "2017-12-21 20:11:51"
+    },
+    {
+     "id": 81,
+     "category_id": "30",
+     "locale": "en",
+     "title": "NIGHT CLUBS",
+     "summary": null,
+     "created_at": "2017-12-21 20:11:51",
+     "updated_at": "2018-08-29 15:35:45"
+    },
+    {
+     "id": 82,
+     "category_id": "30",
+     "locale": "ru",
+     "title": "НОЧНЫЕ КЛУБЫ",
+     "summary": null,
+     "created_at": "2017-12-21 20:11:51",
+     "updated_at": "2017-12-27 00:51:26"
+    }
+   ]
+  },
+  {
+   "id": 23,
+   "slug": "restornebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "http://gobatumi.com/file-manager/files/shares/Catalogue/5a37f6470a7be.jpg",
+   "order": "2",
+   "active": "1",
+   "created_at": "2017-12-21 20:10:08",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "რესტორნები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 67,
+     "category_id": "23",
+     "locale": "ka",
+     "title": "რესტორნები",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:08",
+     "updated_at": "2017-12-22 21:50:04"
+    },
+    {
+     "id": 68,
+     "category_id": "23",
+     "locale": "en",
+     "title": "RESTAURANTS",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:08",
+     "updated_at": "2018-08-29 15:33:50"
+    },
+    {
+     "id": 69,
+     "category_id": "23",
+     "locale": "ru",
+     "title": "РЕСТОРАНЫ",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:08",
+     "updated_at": "2017-12-26 22:53:16"
+    }
+   ]
+  },
+  {
+   "id": 32,
+   "slug": "launji",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "https://gobatumi.com/file-manager/files/shares/W-Lounge-2.jpg",
+   "order": "3",
+   "active": "1",
+   "created_at": "2017-12-21 20:12:13",
+   "updated_at": "2021-12-23 16:50:36",
+   "title": "ლაუნჯი",
+   "summary": null,
+   "translations": [
+    {
+     "id": 86,
+     "category_id": "32",
+     "locale": "ka",
+     "title": "ლაუნჯი",
+     "summary": null,
+     "created_at": "2017-12-21 20:12:13",
+     "updated_at": "2017-12-21 20:12:13"
+    },
+    {
+     "id": 87,
+     "category_id": "32",
+     "locale": "en",
+     "title": "LOUNGES",
+     "summary": null,
+     "created_at": "2017-12-21 20:12:13",
+     "updated_at": "2017-12-27 00:52:01"
+    },
+    {
+     "id": 88,
+     "category_id": "32",
+     "locale": "ru",
+     "title": "Лаундж",
+     "summary": null,
+     "created_at": "2017-12-21 20:12:13",
+     "updated_at": "2018-08-30 18:28:10"
+    }
+   ]
+  },
+  {
+   "id": 2,
+   "slug": "sasualobiujetiani-sastumroebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "http://gobatumi.com/file-manager/files/shares/Catalogue/5a37f646e6c90.jpg",
+   "order": "4",
+   "active": "1",
+   "created_at": "2017-12-19 06:08:46",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "საშუალობიუჯეტიანი სასტუმროები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 63,
+     "category_id": "2",
+     "locale": "ka",
+     "title": "საშუალობიუჯეტიანი სასტუმროები",
+     "summary": null,
+     "created_at": "2017-12-21 20:03:21",
+     "updated_at": "2017-12-22 21:44:20"
+    },
+    {
+     "id": 64,
+     "category_id": "2",
+     "locale": "en",
+     "title": "MIDDLE BUDGET HOTELS",
+     "summary": null,
+     "created_at": "2017-12-21 20:03:26",
+     "updated_at": "2017-12-27 00:40:12"
+    },
+    {
+     "id": 65,
+     "category_id": "2",
+     "locale": "ru",
+     "title": "ГОСТИНИЦЫ СРЕДНЕГО КЛАССА",
+     "summary": null,
+     "created_at": "2017-12-21 20:03:31",
+     "updated_at": "2017-12-27 00:40:36"
+    }
+   ]
+  },
+  {
+   "id": 3,
+   "slug": "dabalbiujetiani-sastumroebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "http://gobatumi.com/file-manager/files/shares/Catalogue/5a37f6470a7be.jpg",
+   "order": "5",
+   "active": "1",
+   "created_at": "2017-12-19 06:12:33",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "დაბალბიუჯეტიანი სასტუმროები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 3,
+     "category_id": "3",
+     "locale": "ka",
+     "title": "დაბალბიუჯეტიანი სასტუმროები",
+     "summary": null,
+     "created_at": "2017-12-19 06:12:33",
+     "updated_at": "2017-12-21 20:04:08"
+    },
+    {
+     "id": 4,
+     "category_id": "3",
+     "locale": "en",
+     "title": "LOW BUDGET HOTELS",
+     "summary": null,
+     "created_at": "2017-12-19 06:12:33",
+     "updated_at": "2017-12-27 00:41:45"
+    },
+    {
+     "id": 66,
+     "category_id": "3",
+     "locale": "ru",
+     "title": "БЮДЖЕТНЫЕ ГОСТИНИЦЫ",
+     "summary": null,
+     "created_at": "2017-12-21 20:04:20",
+     "updated_at": "2017-12-27 00:41:45"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "slug": "aparthotels",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "http://gobatumi.com/file-manager/files/shares/Catalogue/5a37f6470a7be.jpg",
+   "order": "6",
+   "active": "1",
+   "created_at": "2017-12-19 06:13:12",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "აპარტ-ოტელი",
+   "summary": null,
+   "translations": [
+    {
+     "id": 5,
+     "category_id": "4",
+     "locale": "ka",
+     "title": "აპარტ-ოტელი",
+     "summary": null,
+     "created_at": "2017-12-19 06:13:12",
+     "updated_at": "2017-12-22 21:44:48"
+    },
+    {
+     "id": 6,
+     "category_id": "4",
+     "locale": "en",
+     "title": "APARTHOTELS",
+     "summary": null,
+     "created_at": "2017-12-19 06:13:12",
+     "updated_at": "2017-12-27 00:42:13"
+    },
+    {
+     "id": 7,
+     "category_id": "4",
+     "locale": "ru",
+     "title": "АПАРТ-ОТЕЛЬ",
+     "summary": null,
+     "created_at": "2017-12-19 06:13:12",
+     "updated_at": "2017-12-27 00:42:39"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "slug": "saojaxo-sastumroebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "http://i0.wp.com/www.portabatumitower.com/wp-content/uploads/mall.jpg",
+   "order": "7",
+   "active": "1",
+   "created_at": "2017-12-19 06:14:08",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "საოჯახო სასტუმროები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 8,
+     "category_id": "5",
+     "locale": "ka",
+     "title": "საოჯახო სასტუმროები",
+     "summary": null,
+     "created_at": "2017-12-19 06:14:08",
+     "updated_at": "2017-12-22 21:44:30"
+    },
+    {
+     "id": 9,
+     "category_id": "5",
+     "locale": "en",
+     "title": "GUESTHOUSES",
+     "summary": null,
+     "created_at": "2017-12-19 06:14:08",
+     "updated_at": "2017-12-27 00:43:32"
+    },
+    {
+     "id": 10,
+     "category_id": "5",
+     "locale": "ru",
+     "title": "ГОСТЕВЫЕ ДОМА",
+     "summary": null,
+     "created_at": "2017-12-19 06:14:08",
+     "updated_at": "2017-12-27 00:43:32"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "slug": "hostelebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "8",
+   "active": "1",
+   "created_at": "2017-12-19 06:18:16",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "ჰოსტელები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 12,
+     "category_id": "6",
+     "locale": "ka",
+     "title": "ჰოსტელები",
+     "summary": null,
+     "created_at": "2017-12-19 06:18:16",
+     "updated_at": "2017-12-21 20:06:36"
+    },
+    {
+     "id": 13,
+     "category_id": "6",
+     "locale": "en",
+     "title": "HOSTELS",
+     "summary": null,
+     "created_at": "2017-12-19 06:18:16",
+     "updated_at": "2018-08-29 15:02:31"
+    },
+    {
+     "id": 14,
+     "category_id": "6",
+     "locale": "ru",
+     "title": "ХОСТЕЛЫ",
+     "summary": null,
+     "created_at": "2017-12-19 06:18:16",
+     "updated_at": "2017-12-27 00:53:06"
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "slug": "rural-houses",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "9",
+   "active": "1",
+   "created_at": "2017-12-19 06:19:26",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "სახლი სოფლად",
+   "summary": null,
+   "translations": [
+    {
+     "id": 15,
+     "category_id": "7",
+     "locale": "ka",
+     "title": "სახლი სოფლად",
+     "summary": null,
+     "created_at": "2017-12-19 06:19:26",
+     "updated_at": "2017-12-21 20:07:15"
+    },
+    {
+     "id": 16,
+     "category_id": "7",
+     "locale": "en",
+     "title": "RURAL HOUSES",
+     "summary": null,
+     "created_at": "2017-12-19 06:19:26",
+     "updated_at": "2017-12-27 00:43:54"
+    },
+    {
+     "id": 17,
+     "category_id": "7",
+     "locale": "ru",
+     "title": "СЕЛЬСКИЕ ДОМА",
+     "summary": null,
+     "created_at": "2017-12-19 06:19:26",
+     "updated_at": "2017-12-27 00:44:20"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "slug": "camping",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "10",
+   "active": "1",
+   "created_at": "2017-12-19 06:19:50",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "კემპინგი",
+   "summary": null,
+   "translations": [
+    {
+     "id": 18,
+     "category_id": "8",
+     "locale": "ka",
+     "title": "კემპინგი",
+     "summary": null,
+     "created_at": "2017-12-19 06:19:50",
+     "updated_at": "2017-12-21 20:08:07"
+    },
+    {
+     "id": 19,
+     "category_id": "8",
+     "locale": "en",
+     "title": "CAMPING",
+     "summary": null,
+     "created_at": "2017-12-19 06:19:50",
+     "updated_at": "2017-12-27 00:44:50"
+    },
+    {
+     "id": 20,
+     "category_id": "8",
+     "locale": "ru",
+     "title": "КЕМПИНГ",
+     "summary": null,
+     "created_at": "2017-12-19 06:19:50",
+     "updated_at": "2017-12-27 00:44:50"
+    }
+   ]
+  },
+  {
+   "id": 24,
+   "slug": "rvinis-marnebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "11",
+   "active": "1",
+   "created_at": "2017-12-21 20:10:19",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "ღვინის მარნები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 70,
+     "category_id": "24",
+     "locale": "ka",
+     "title": "ღვინის მარნები",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:19",
+     "updated_at": "2017-12-21 20:10:19"
+    },
+    {
+     "id": 71,
+     "category_id": "24",
+     "locale": "en",
+     "title": "WINE CELLARS",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:19",
+     "updated_at": "2017-12-27 00:49:35"
+    },
+    {
+     "id": 72,
+     "category_id": "24",
+     "locale": "ru",
+     "title": "ВИННЫЕ ПОГРЕБА",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:19",
+     "updated_at": "2017-12-27 00:49:35"
+    }
+   ]
+  },
+  {
+   "id": 25,
+   "slug": "kafeebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "12",
+   "active": "1",
+   "created_at": "2017-12-21 20:10:30",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "კაფეები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 73,
+     "category_id": "25",
+     "locale": "ka",
+     "title": "კაფეები",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:30",
+     "updated_at": "2017-12-21 20:10:30"
+    },
+    {
+     "id": 74,
+     "category_id": "25",
+     "locale": "en",
+     "title": "CAFES",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:30",
+     "updated_at": "2018-08-29 15:34:22"
+    },
+    {
+     "id": 75,
+     "category_id": "25",
+     "locale": "ru",
+     "title": "КАФЕ",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:30",
+     "updated_at": "2017-12-27 00:50:16"
+    }
+   ]
+  },
+  {
+   "id": 26,
+   "slug": "pabebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "13",
+   "active": "1",
+   "created_at": "2017-12-21 20:10:40",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "პაბები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 76,
+     "category_id": "26",
+     "locale": "ka",
+     "title": "პაბები",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:40",
+     "updated_at": "2017-12-21 20:10:40"
+    },
+    {
+     "id": 77,
+     "category_id": "26",
+     "locale": "en",
+     "title": "PUBS",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:40",
+     "updated_at": "2018-08-29 15:34:42"
+    },
+    {
+     "id": 78,
+     "category_id": "26",
+     "locale": "ru",
+     "title": "ПАБЫ",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:40",
+     "updated_at": "2017-12-27 00:50:42"
+    }
+   ]
+  },
+  {
+   "id": 27,
+   "slug": "barebi",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "14",
+   "active": "1",
+   "created_at": "2017-12-21 20:10:49",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "ბარები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 79,
+     "category_id": "27",
+     "locale": "ka",
+     "title": "ბარები",
+     "summary": null,
+     "created_at": "2017-12-21 20:10:49",
+     "updated_at": "2017-12-21 20:10:49"
+    },
+    {
+     "id": 113,
+     "category_id": "27",
+     "locale": "en",
+     "title": "BARS",
+     "summary": null,
+     "created_at": "2017-12-27 00:28:23",
+     "updated_at": "2018-08-29 15:35:02"
+    },
+    {
+     "id": 114,
+     "category_id": "27",
+     "locale": "ru",
+     "title": "БАРЫ",
+     "summary": null,
+     "created_at": "2017-12-27 00:56:55",
+     "updated_at": "2017-12-27 00:56:55"
+    }
+   ]
+  },
+  {
+   "id": 31,
+   "slug": "fast-food",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "15",
+   "active": "1",
+   "created_at": "2017-12-21 20:12:02",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "სწრაფი კვება",
+   "summary": null,
+   "translations": [
+    {
+     "id": 83,
+     "category_id": "31",
+     "locale": "ka",
+     "title": "სწრაფი კვება",
+     "summary": null,
+     "created_at": "2017-12-21 20:12:02",
+     "updated_at": "2017-12-21 20:12:02"
+    },
+    {
+     "id": 84,
+     "category_id": "31",
+     "locale": "en",
+     "title": "FAST FOOD",
+     "summary": null,
+     "created_at": "2017-12-21 20:12:02",
+     "updated_at": "2017-12-27 00:53:52"
+    },
+    {
+     "id": 85,
+     "category_id": "31",
+     "locale": "ru",
+     "title": "БЫСТРОЕ ПИТАНИЕ",
+     "summary": null,
+     "created_at": "2017-12-21 20:12:02",
+     "updated_at": "2017-12-27 00:53:52"
+    }
+   ]
+  },
+  {
+   "id": 48,
+   "slug": "tours-and-routes",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "30",
+   "active": "1",
+   "created_at": "2018-01-04 00:38:23",
+   "updated_at": "2018-08-10 12:05:30",
+   "title": "ტურები და მარშრუტები",
+   "summary": null,
+   "translations": [
+    {
+     "id": 124,
+     "category_id": "48",
+     "locale": "ka",
+     "title": "ტურები და მარშრუტები",
+     "summary": null,
+     "created_at": "2018-01-04 00:38:23",
+     "updated_at": "2018-01-04 00:38:23"
+    },
+    {
+     "id": 125,
+     "category_id": "48",
+     "locale": "en",
+     "title": "TOURS AND ROUTES",
+     "summary": null,
+     "created_at": "2018-01-04 00:38:23",
+     "updated_at": "2018-01-04 00:38:23"
+    },
+    {
+     "id": 126,
+     "category_id": "48",
+     "locale": "ru",
+     "title": "ТУРЫ И МАРШРУТЫ",
+     "summary": null,
+     "created_at": "2018-01-04 00:38:23",
+     "updated_at": "2018-01-04 00:38:23"
+    }
+   ]
+  },
+  {
+   "id": 45,
+   "slug": "entertainment",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "32",
+   "active": "1",
+   "created_at": "2018-01-03 23:40:31",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "გართობა",
+   "summary": null,
+   "translations": [
+    {
+     "id": 115,
+     "category_id": "45",
+     "locale": "ka",
+     "title": "გართობა",
+     "summary": null,
+     "created_at": "2018-01-03 23:40:31",
+     "updated_at": "2018-01-03 23:40:31"
+    },
+    {
+     "id": 116,
+     "category_id": "45",
+     "locale": "en",
+     "title": "ENTERTAINMENT",
+     "summary": null,
+     "created_at": "2018-01-03 23:40:31",
+     "updated_at": "2018-08-29 15:37:10"
+    },
+    {
+     "id": 117,
+     "category_id": "45",
+     "locale": "ru",
+     "title": "РАЗВЛЕЧЕНИЯ",
+     "summary": null,
+     "created_at": "2018-01-03 23:40:31",
+     "updated_at": "2018-01-03 23:40:31"
+    }
+   ]
+  },
+  {
+   "id": 46,
+   "slug": "sightseeing-and-culture",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "33",
+   "active": "1",
+   "created_at": "2018-01-04 00:17:03",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "სანახაობა და კულტურა",
+   "summary": null,
+   "translations": [
+    {
+     "id": 118,
+     "category_id": "46",
+     "locale": "ka",
+     "title": "სანახაობა და კულტურა",
+     "summary": null,
+     "created_at": "2018-01-04 00:17:03",
+     "updated_at": "2018-01-04 00:17:03"
+    },
+    {
+     "id": 119,
+     "category_id": "46",
+     "locale": "en",
+     "title": "SIGHTSEEING AND CULTURE",
+     "summary": null,
+     "created_at": "2018-01-04 00:20:28",
+     "updated_at": "2018-01-04 00:20:28"
+    },
+    {
+     "id": 120,
+     "category_id": "46",
+     "locale": "ru",
+     "title": "ДОСТОПРИМЕЧАТЕЛЬНОСТИ И КУЛЬТУРА",
+     "summary": null,
+     "created_at": "2018-01-04 00:20:28",
+     "updated_at": "2018-01-04 00:20:28"
+    }
+   ]
+  },
+  {
+   "id": 47,
+   "slug": "spa-and-sport",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "34",
+   "active": "1",
+   "created_at": "2018-01-04 00:27:48",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "სპა და სპორტი",
+   "summary": null,
+   "translations": [
+    {
+     "id": 121,
+     "category_id": "47",
+     "locale": "ka",
+     "title": "სპა და სპორტი",
+     "summary": null,
+     "created_at": "2018-01-04 00:27:48",
+     "updated_at": "2018-01-04 00:27:48"
+    },
+    {
+     "id": 122,
+     "category_id": "47",
+     "locale": "en",
+     "title": "SPA AND SPORT",
+     "summary": null,
+     "created_at": "2018-01-04 00:27:48",
+     "updated_at": "2018-01-04 00:27:48"
+    },
+    {
+     "id": 123,
+     "category_id": "47",
+     "locale": "ru",
+     "title": "СПА И СПОРТ",
+     "summary": null,
+     "created_at": "2018-01-04 00:27:48",
+     "updated_at": "2018-01-04 00:27:48"
+    }
+   ]
+  },
+  {
+   "id": 49,
+   "slug": "shopping",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "35",
+   "active": "1",
+   "created_at": "2018-01-04 00:39:01",
+   "updated_at": "2018-01-23 00:49:44",
+   "title": "შოპინგი",
+   "summary": null,
+   "translations": [
+    {
+     "id": 127,
+     "category_id": "49",
+     "locale": "ka",
+     "title": "შოპინგი",
+     "summary": null,
+     "created_at": "2018-01-04 00:39:01",
+     "updated_at": "2018-01-04 00:39:01"
+    },
+    {
+     "id": 128,
+     "category_id": "49",
+     "locale": "en",
+     "title": "SHOPPING",
+     "summary": null,
+     "created_at": "2018-01-04 00:39:01",
+     "updated_at": "2018-01-04 00:39:01"
+    },
+    {
+     "id": 129,
+     "category_id": "49",
+     "locale": "ru",
+     "title": "ШОПИНГ",
+     "summary": null,
+     "created_at": "2018-01-04 00:39:01",
+     "updated_at": "2018-08-30 18:38:56"
+    }
+   ]
+  },
+  {
+   "id": 51,
+   "slug": "statistika",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "100",
+   "active": "1",
+   "created_at": "2018-12-12 17:28:35",
+   "updated_at": "2018-12-12 17:28:35",
+   "title": "სტატისტიკა",
+   "summary": null,
+   "translations": [
+    {
+     "id": 133,
+     "category_id": "51",
+     "locale": "ka",
+     "title": "სტატისტიკა",
+     "summary": null,
+     "created_at": "2018-12-12 17:28:35",
+     "updated_at": "2018-12-12 17:28:35"
+    }
+   ]
+  },
+  {
+   "id": 52,
+   "slug": "expedia",
+   "parent_id": null,
+   "module_id": "8",
+   "img": null,
+   "order": "100",
+   "active": "1",
+   "created_at": "2019-11-04 16:19:39",
+   "updated_at": "2019-11-04 16:19:39",
+   "title": "Expedia",
+   "summary": null,
+   "translations": [
+    {
+     "id": 134,
+     "category_id": "52",
+     "locale": "ka",
+     "title": "Expedia",
+     "summary": null,
+     "created_at": "2019-11-04 16:19:39",
+     "updated_at": "2019-11-04 16:19:39"
+    }
+   ]
+  },
+  {
+   "id": 53,
+   "slug": "shemotsmebuli-sastumroebi-covid19",
+   "parent_id": null,
+   "module_id": "8",
+   "img": "http://gobatumi.com/file-manager/files/shares/covid-19.jpg",
+   "order": "100",
+   "active": "1",
+   "created_at": "2020-06-17 18:13:30",
+   "updated_at": "2020-06-24 18:14:50",
+   "title": "შემოწმებული სასტუმროები - Covid19",
+   "summary": null,
+   "translations": [
+    {
+     "id": 135,
+     "category_id": "53",
+     "locale": "ka",
+     "title": "შემოწმებული სასტუმროები - Covid19",
+     "summary": null,
+     "created_at": "2020-06-17 18:13:30",
+     "updated_at": "2020-06-24 18:14:50"
+    },
+    {
+     "id": 136,
+     "category_id": "53",
+     "locale": "en",
+     "title": "Checked Hotels",
+     "summary": null,
+     "created_at": "2020-06-17 18:13:37",
+     "updated_at": "2020-06-22 15:51:39"
+    },
+    {
+     "id": 137,
+     "category_id": "53",
+     "locale": "ru",
+     "title": "COVID - 19 Regulation",
+     "summary": null,
+     "created_at": "2020-06-17 18:13:37",
+     "updated_at": "2020-06-17 18:13:37"
+    }
+   ]
+  }
+ ],
+ "facilities": [
+  {
+   "id": 1000,
+   "place_id": "10",
+   "region_id": "2",
+   "slug": "sastumro-kenti",
+   "image": "http://gobatumi.com/file-manager/files/shares/Catalog/Hotels/Hotel-kenti/sastumro-kenti-1.jpg",
+   "phone": "555000011",
+   "website": null,
+   "email": null,
+   "tripadvisor": null,
+   "social": null,
+   "coordinates": {
+    "lat": "",
+    "lng": ""
+   },
+   "order": null,
+   "recommended": "1",
+   "active": "1",
+   "created_at": "2020-07-16 02:17:21",
+   "updated_at": "2020-07-16 02:17:21",
+   "title": "სასტუმრო კენტი",
+   "address": "აღმაშენებლის გამზ., N 365",
+   "other_services": "<p><span style=\"font-size:14px;\"><strong>სამუშაო საათები:</strong>&nbsp;24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>პერსონალი ფლობს ენებს:</strong>&nbsp;ქართული, ინგლისური, რუსული.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>ზოგადი სერვისები:</strong>&nbsp;საკრედიტო ბარათით სარგებლობა,&nbsp;უფასო Wi-Fi,&nbsp;პარკინგი,&nbsp;ტრანსფერი, სეიფი, საუზმე.</span></p>",
+   "price": null,
+   "leisure_facilities": null,
+   "translations": [
+    {
+     "id": 4939,
+     "facility_id": "1000",
+     "locale": "en",
+     "title": "Hotel Kent",
+     "address": "Agmashenebeli Ave. N 365",
+     "other_services": "<p><span style=\"font-size:14px;\"><strong>Working hours:</strong> 24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Staff speaks languages:</strong> Georgian, English, Russian.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>General services: </strong>credit card use, free Wi-Fi, parking, transfer, safe, breakfast.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+     "leisure_services": null,
+     "price": null,
+     "created_at": "2020-07-16 02:17:21",
+     "updated_at": "2020-07-16 02:17:21"
+    },
+    {
+     "id": 4938,
+     "facility_id": "1000",
+     "locale": "ka",
+     "title": "სასტუმრო კენტი",
+     "address": "აღმაშენებლის გამზ., N 365",
+     "other_services": "<p><span style=\"font-size:14px;\"><strong>სამუშაო საათები:</strong>&nbsp;24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>პერსონალი ფლობს ენებს:</strong>&nbsp;ქართული, ინგლისური, რუსული.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>ზოგადი სერვისები:</strong>&nbsp;საკრედიტო ბარათით სარგებლობა,&nbsp;უფასო Wi-Fi,&nbsp;პარკინგი,&nbsp;ტრანსფერი, სეიფი, საუზმე.</span></p>",
+     "leisure_services": null,
+     "price": null,
+     "created_at": "2020-07-16 02:17:21",
+     "updated_at": "2020-07-16 02:17:21"
+    },
+    {
+     "id": 4940,
+     "facility_id": "1000",
+     "locale": "ru",
+     "title": "Отель Кент",
+     "address": "Агмашенебели пр. N 365",
+     "other_services": "<p><span style=\"font-size:14px;\"><strong>Рабочее время: </strong>24/7</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Персонал говорит на языках: </strong>грузинский, английский, русский.</span></p>\r\n\r\n<hr />\r\n<p><span style=\"font-size:14px;\"><strong>Общие услуги:</strong> использование кредитной карты, бесплатный Wi-Fi, парковка, трансфер, сейф, завтрак.</span></p>\r\n\r\n<hr />\r\n<p>&nbsp;</p>",
+     "leisure_services": null,
+     "price": null,
+     "created_at": "2020-07-16 02:17:22",
+     "updated_at": "2020-07-16 02:17:22"
+    }
+   ],
+   "categories": [
+    {
+     "id": 1,
+     "slug": "sastumroebi",
+     "parent_id": null,
+     "module_id": "8",
+     "img": "http://gobatumi.com/file-manager/files/shares/Catalogue/HOTELS.jpg",
+     "order": "0",
+     "active": "1",
+     "created_at": "2017-12-19 06:08:46",
+     "updated_at": "2018-03-28 00:19:36",
+     "pivot": {
+      "categoriable_id": "1000",
+      "category_id": "1"
+     }
+    },
+    {
+     "id": 53,
+     "slug": "shemotsmebuli-sastumroebi-covid19",
+     "parent_id": null,
+     "module_id": "8",
+     "img": "http://gobatumi.com/file-manager/files/shares/covid-19.jpg",
+     "order": "100",
+     "active": "1",
+     "created_at": "2020-06-17 18:13:30",
+     "updated_at": "2020-06-24 18:14:50",
+     "pivot": {
+      "categoriable_id": "1000",
+      "category_id": "53"
+     }
+    }
+   ]
+  }
+ ]
+}
