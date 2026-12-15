@@ -70,6 +70,7 @@ from sao_api import DataProtectionAPI, StateAuditAPI, OldPdpArchiveAPI, PdpJourn
 from anticorruption_api import AssetDeclarationsAPI, PoliticalFinanceAPI, FaraAPI
 from person_search import PersonSearch, PERSON_SOURCES
 from business_api import BusinessSearch, load_adapters
+from business_dossier import BusinessDossier
 from pdf_text import extract_pdf_text, search_pdf
 
 matsne = MatsneAPI()
@@ -151,6 +152,9 @@ person_search = PersonSearch(
     lawyers=lawyer_registry, notaries=notaries, auditors=auditors, mediators=mediators,
     declarations=declarations, sakpatenti=sakpatenti, saras_registers=saras_registers)
 business = BusinessSearch(adapters=load_adapters(), geostat=geostat, companyinfo=companyinfo)
+business_dossier_api = BusinessDossier(
+    business=business, geostat=geostat, companyinfo=companyinfo, reportal=reportal, eproc=eproc,
+    procurement_lists=procurement_lists, lien_registry=lien_registry, tcsa=tcsa)
 
 app = FastMCP(
     "ordo",
@@ -2406,6 +2410,83 @@ def business_dedupe_plan(records: list[dict] | None = None) -> dict:
     "TIME: 2-15 s, up to 30 s per slow source."))
 def business_health(sources: list[str] | None = None) -> dict:
     return business.health(sources=sources)
+
+
+@app.tool(description=(
+    "Technical / digital-readiness profile of ONE company's OWN website, read from its home page plus at most "
+    "one contact page linked from it (three polite requests at most). Objective signals only, each backed by "
+    "what was found in the page - no scores, no opinions.\n\n"
+    "ARGUMENTS: website = the site's address ('example.ge' or 'https://example.ge'; a bare domain is tried as "
+    "https, then once as http); a social-network or listing page is refused. refresh=true reads the site again "
+    "instead of the cached profile.\n\n"
+    "OUTPUT: `url`, `final_url`, `domain`, `reachable`, `http_status`, `redirected`, `https`, `title`, "
+    "`meta_description`, `has_viewport` (mobile viewport meta tag), `html_lang`, `languages_detected` (subset of "
+    "ka / en / ru), `cms_or_stack` (wordpress, woocommerce, wix, shopify, tilda, webflow, squarespace, drupal, "
+    "joomla, opencart, bitrix, nextjs, nuxt, react, vue, laravel), `structured_data` {has_jsonld, jsonld_types, "
+    "has_opengraph}, `features` {online_booking, online_payment, chat_or_messenger, analytics} - each "
+    "{detected, evidence: [marker names]}, `contacts` [{type, value, source_url}] and `gaps` = factual codes: "
+    "no_https, no_mobile_viewport, no_meta_description, no_structured_data, no_booking_detected, "
+    "no_payment_detected, no_chat_widget, no_analytics, single_language_only.\n\n"
+    "LIMITS - say them when you use a gap: only the home page and one contact page are read, as plain HTML "
+    "without running JavaScript, so a widget loaded by a script or placed on another page is NOT seen; "
+    "'not detected' means 'no marker on these pages', never 'the business has no such thing'. The site's "
+    "robots.txt is honoured (`robots_disallowed: true`, gaps ['robots_disallowed'], nothing fetched); private / "
+    "internal addresses are refused (`error_code: non_public_host`); a block or CAPTCHA page is reported "
+    "(`captcha_required`, `blocked`) and never worked around. An error is not a profile: do not report gaps for "
+    "a site that could not be read. An 11-digit personal number is never returned. The result carries a "
+    "`warning` (ka / en / agent_instruction): relay it and cite `final_url`. "
+    "CACHE: a successful profile is kept 14 days (`cached: true`); errors are never cached. TIME: 3-10 s."))
+def business_web_profile(website: str, refresh: bool = False) -> dict:
+    return business_dossier_api.web_profile(website=website, refresh=refresh)
+
+
+@app.tool(description=(
+    "DOSSIER of ONE company from public sources in one call: the company is resolved through the business "
+    "sources (as business_company), then enriched IN PARALLEL from the registers. Facts only, each with its "
+    "source - no rating and no conclusion.\n\n"
+    "IDENTIFY THE COMPANY: id_code = the 9-digit identification code (best: every section works), or name "
+    "(+ city). An ambiguous name returns `found: false, ambiguous: true` and `candidates` - NOTHING is guessed; "
+    "ask the user or call again with the id_code. An 11-digit number is a natural person's personal number and "
+    "is refused.\n\n"
+    "SECTIONS (switch one off with its flag):\n"
+    "- `company`: the merged business record (name, legal_name, id_code, legal_form, nace, size, city, address, "
+    "phones, emails, website, socials, director, sources).\n"
+    "- `governance` (needs the ID code): `companyinfo` (status, registration date, address, current persons "
+    "with role and share, shareholders, owned companies, `counts` of sanctions / procurement black- and "
+    "warning-list entries / linked asset declarations / permits / financial reports) and `geostat` (legal form, "
+    "active, size, NACE activity, addresses, director history, name / address history counts).\n"
+    "- `accounting` (include_reportal): reportal.ge - reporting-entity `found`, size `category`, "
+    "`filings_count`, `latest_year`, `auditor` (audit firm), `sanction_orders_total` and the newest SARAS "
+    "orders (the fine amount is in the order PDF: reportal_sanction_order).\n"
+    "- `procurement` (include_procurement): `tenders_total` + sample (tenders the supplier took part in), "
+    "`cmr_total` + sample (simplified purchases), `blacklisted` / `whitelisted` (null = the list could not be "
+    "read completely).\n"
+    "- `permits` (include_permits): construction permits linked by ID code on companyinfo.ge, and tcsa.gov.ge "
+    "cases found by the OBJECT NAME (`match: name_only` - not proof that the case is this company's).\n"
+    "- `liens` (include_liens): current seizures / prohibitions / tax liens in the NAPR lien registry.\n"
+    "- `website_profile` (probe_website): the business_web_profile of the company's own site, or "
+    "{has_website: false, gaps: ['no_website']}.\n\n"
+    "SUMMARY: `digital_gaps` (the website profile's gap codes), `activity_signals` (sorted names of the facts "
+    "that are TRUE: has_id_code, is_active, has_website, has_phone, has_email, has_socials, "
+    "saras_reporting_entity, saras_sanctions_present, active_procurement_supplier, procurement_blacklisted, "
+    "procurement_whitelisted, has_liens, has_permits, possible_permits_name_match - an absent name means 'not "
+    "established', not 'false'), `provenance` [{section, source, source_url}] and `sources_relied_on_count`.\n\n"
+    "RELAY: `missing_sections` = [{section, source, reason, error_code}] are sources that failed, timed out or "
+    "are not configured, and `partial: true` is set when there is any - you MUST tell the user what was NOT "
+    "checked. `skipped_sections` = sections that do not apply (no ID code) or were switched off: not a failure. "
+    "Register data is reference only: for legal purposes use an official extract. PERSONAL DATA: an 11-digit "
+    "personal number is never returned; persons appear only by name in the role a register publishes. Every "
+    "result carries a `warning` (ka / en / agent_instruction): relay it and cite the sources. "
+    + _BUSINESS_CACHE +
+    "TIME: 10-40 s (each source is asked politely, one request at a time per host); refresh=true asks the "
+    "business sources and the website again."))
+def business_dossier(id_code: str = "", name: str = "", city: str = "", include_procurement: bool = True,
+                     include_permits: bool = True, include_liens: bool = True, include_reportal: bool = True,
+                     probe_website: bool = True, refresh: bool = False) -> dict:
+    return business_dossier_api.dossier(
+        id_code=id_code, name=name, city=city, include_procurement=include_procurement,
+        include_permits=include_permits, include_liens=include_liens, include_reportal=include_reportal,
+        probe_website=probe_website, refresh=refresh)
 
 
 # ── Prompts (legal workflows) ────────────────────────────────

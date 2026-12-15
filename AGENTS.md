@@ -83,6 +83,9 @@ Modules:
   `MadlobaSource`; `SOURCES`)
 - **`business_catalogs_api.py`** — catalogue and association adapters (`GoBatumiAPI`, `TradeWithGeorgiaAPI`,
   `CompaniaAPI`, `BagAPI`, `IccaAPI`, `EugbcAPI`, `AmchamAPI`; `SOURCES`)
+- **`business_dossier.py`** — `BusinessDossier` + `analyze_website_html`: one-call public-data company
+  dossier (registers, governance, reportal, procurement, permits, liens, SSRF+robots-guarded website
+  tech/digital-readiness profile, objective `digital_gaps` / `activity_signals`, provenance)
 - **`deadlines.py`** — `DeadlineCalculator`: procedural deadlines computed from the LIVE norms
 - **`state_fee.py`** — `FeeCalculator`: court state fees (სახელმწიფო ბაჟი) from the LIVE CPC art. 39
 - **`pdf_text.py`** — PDF text extraction/search with legacy Georgian font repair
@@ -99,7 +102,7 @@ Modules:
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 732 tests in 25 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 753 tests in 26 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -154,6 +157,7 @@ python person_search.py                     # live test: person_find fan-out
 python business_api.py                      # live smoke: all 13 business sources + Batumi hotels dedupe + cache check
 python business_directories_api.py          # live test: yell, biznesebi, city24, madloba
 python business_catalogs_api.py             # live test: gobatumi, tradewithgeorgia, compania, associations
+python business_dossier.py                  # live test: full public-data company dossier + web profile
 uv run python pdf_text.py                   # live test: PDF extraction (needs pypdfium2)
 uv run mcp_server.py                        # start MCP server (stdio transport)
 ```
@@ -170,7 +174,9 @@ SAO report page), `test_registries` (43; incl. the supplier-list `q=` path), `te
 `test_reportal` (29), `test_municipal` (47), `test_msmaps` (24), `test_tbilisi` (34), `test_property_permits` (33), `test_procurement` (31), `test_person_search`
 (22 sources), `test_business` (36; core, merge, cache, fan-out, probe_website, MCP tools),
 `test_business_catalogs` (31; gobatumi, tradewithgeorgia, compania, 4 associations),
-`test_business_directories` (20; yell, biznesebi, city24, madloba), `test_party_declarations`,
+`test_business_directories` (20; yell, biznesebi, city24, madloba), `test_business_dossier` (21;
+website tech analyzer, SSRF/robots web_profile, parallel dossier assembly, privacy scrubbing),
+`test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
 argument must exist on the wrapper method it calls). `tests/_harness.py` is the tiny runner that
 lets each file run without pytest. Fixtures under `tests/fixtures/` are verbatim captured pages /
@@ -865,7 +871,7 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   `candidate_identities` (+ `namesakes`) so the agent re-runs in number mode. The queried number is
   masked in the output (`_scrub`). `WARNING` extends `registries_api.WARNING`
 
-### Business search (`business_common.py`, `business_api.py`, `business_directories_api.py`, `business_catalogs_api.py`)
+### Business search (`business_common.py`, `business_api.py`, `business_directories_api.py`, `business_catalogs_api.py`, `business_dossier.py`)
 
 - Pure search/research layer (no CRM writes, no persistent company database). SQLite TTL cache at
   `state_dir()/business_cache.db` caches raw adapter responses only (`registry` 30d, `listing` 7d,
@@ -893,7 +899,7 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **261 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
+- **263 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
   verify_act, notices_search, notice_types, hearings_search) + 2 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`
@@ -913,8 +919,8 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   `competition_*`, 2 `ombudsman_*`, 2 `procurement_dispute_*`, 1 `bar_ethics_search`; regulators: 2
   `comcom_*`, 3 `nbg_*`, 2 `gnerc_*`, 2 `hcoj_*`, 1 `csb_library_search`; 8 `pdp_*`; 4 `sao_*`;
   3 `asset_declaration_*`; 6 `political_finance_*`; 1 `fara_search`; 1 `person_find` (22 sources);
-  6 `business_*` (`business_search`, `business_company`, `business_contacts`, `business_sources`,
-  `business_dedupe_plan`, `business_health` — 13 sources)
+  8 `business_*` (`business_search`, `business_company`, `business_contacts`, `business_sources`,
+  `business_dedupe_plan`, `business_health`, `business_web_profile`, `business_dossier` — 13 sources + dossier)
 - 3 prompts: `legal_memo`, `case_analysis` (IRAC), `law_change_review` — they share `_RULES`
 - 6 resources: `matsne://today` (concrete) + 5 templates `matsne://document/{doc_id}`,
   `court://decision/{decision_document_id}/{instance_id}`, `supreme://case/{case_id}/{palata}`,

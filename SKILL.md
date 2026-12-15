@@ -14,7 +14,7 @@ description: >
 ## Overview
 
 Every module is a stdlib-only wrapper (except `pdf_text.py`, which needs `pypdfium2`) over sites that have no
-official API. `mcp_server.py` exposes them as **261 tools, 3 prompts and 6 resources**. Run it with
+official API. `mcp_server.py` exposes them as **263 tools, 3 prompts and 6 resources**. Run it with
 `uv run mcp_server.py`. Everything below was reverse-engineered; endpoints can change, so every wrapper
 returns `{"error": ...}` (never a silent empty result) when a page does not parse. **An `error` is never "no
 results".** Offline tests: `uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests`.
@@ -884,8 +884,8 @@ MCP tools: `ms_map_point_info`, `ms_map_search`, `ms_map_layers`, `ms_map_views`
 
 # MCP server (`mcp_server.py`)
 
-**261 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 28 registry, 7 saras, 15 reportal, 29 procurement + 3 drc + 3 construction_prices, 2 tbilisi_complaint, 4 msda, 5 ms_calendar, 4 ms_infrastructure, 3 ms_idea, 4 ms_map + ms_permits_search + 3 ms_application, 3 tbilisi_architecture, 2 tbilisi_council, 4 tbilisi_property, 3 eauction, 5 tcsa, 2 kutaisi, 1 poti, 4 companyinfo,
-5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find, 6 business),
+**263 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 28 registry, 7 saras, 15 reportal, 29 procurement + 3 drc + 3 construction_prices, 2 tbilisi_complaint, 4 msda, 5 ms_calendar, 4 ms_infrastructure, 3 ms_idea, 4 ms_map + ms_permits_search + 3 ms_application, 3 tbilisi_architecture, 2 tbilisi_council, 4 tbilisi_property, 3 eauction, 5 tcsa, 2 kutaisi, 1 poti, 4 companyinfo,
+5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find, 8 business),
 **3 prompts** (`legal_memo`, `case_analysis`, `law_change_review`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
 `supreme://case/{case_id}/{palata}`, `constitutional://act/{legal_id}`, `echr://case/{itemid}`). Server instructions and `_RULES` tell agents: sources with URLs; apply the law as of the facts; check status; weigh by
 `authority_level`; verify every quote (`mismatch` / `partial` / `not_found` = do not use); an error is never "no results"; deadlines and fees never from memory; registry data is reference only and a name match is not an

@@ -4,6 +4,22 @@ All notable changes to Ordo (`ordo-mcp`) are documented in this file.
 
 ## [Unreleased] — 2026-12-16
 
+### Added — Business Dossier & Website Tech Profile (Phase 2, 2 MCP tools, 261 -> 263)
+
+- **`business_dossier.py`**: `BusinessDossier` and pure `analyze_website_html`:
+  - `business_web_profile`: SSRF-guarded, `robots.txt`-respecting website digital-readiness profiler
+    (HTTPS/redirect detection, mobile viewport, CMS/stack detection, Schema.org JSON-LD & OpenGraph,
+    languages `ka`/`en`/`ru`, online booking/payment/chat/analytics widgets, on-site contact extraction,
+    factual `gaps`, 14-day TTL cache).
+  - `business_dossier`: one-call parallel public-data dossier aggregating `business.company`,
+    governance (`companyinfo` + `geostat`), SARAS `reportal` size category & sanction orders,
+    public procurement (`eproc` tenders + CMR + black/white lists), construction permits (`companyinfo`
+    + `tcsa` name-only fallback), liens (`lien_registry`), and `web_profile`, returning objective
+    `digital_gaps`, `activity_signals`, `provenance`, `sources_relied_on_count`, `missing_sections`,
+    `skipped_sections`, and `partial` with recursive 11-digit personal-number scrubbing.
+- **`tests/test_business_dossier.py`**: 21 offline tests (total offline suite: **753 tests** across
+  26 files; **263 MCP tools**).
+
 ### Added — Business Search Layer (MVP, 6 MCP tools, 255 -> 261)
 
 - **`business_common.py`**: unified normalized company record schema (`record()`), Georgian/English/Russian
