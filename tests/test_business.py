@@ -3,7 +3,9 @@
 Synthetic data only (ID codes 4000000NN, phones +995 555 00 00 NN, "გიორგი მაგალითაძე", personal
 number 01001000001). Covers the merge rules, company_key, the personal-number rule, the TTL cache,
 the fan-out (errors, timeouts, not_applicable, unknown sources), input validation of every tool,
-the website probe (SSRF guard, robots.txt) and the six MCP tools.
+the website probe (SSRF guard, robots.txt), the six MCP tools, and the search -> name / company_key
+round trip (generic words and legal forms in the asked name, listings joined from the response
+cache, the ID code brought in by a detail page), website normalization and structured errors.
 
 Run:  uv run python tests/test_business.py      (or: pytest -q tests/test_business.py)
 """
@@ -25,7 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import business_api  # noqa: E402
 from business_api import BusinessSearch, extract_contacts, merge_records  # noqa: E402
-from business_common import WARNING, BusinessSource, record  # noqa: E402
+from business_common import (WARNING, BusinessSource, identity_keys, name_core, name_key, norm_domain,  # noqa: E402
+                             norm_website, record)
 
 PN = "01001000001"                       # synthetic personal number
 ID1, ID2, ID3 = "400000001", "400000002", "400000003"
@@ -44,8 +47,9 @@ class Fake(BusinessSource):
     ACCESS, GIVES, FILTERS = "html", ("name", "phones"), ("category", "city", "query")
 
     def __init__(self, key, items=(), behavior="ok", host="", default=True, not_applied=(), delay=0.0,
-                 release=None, id_lookup=False, has_more=False, details=None):
+                 release=None, id_lookup=False, has_more=False, details=None, by_name=False):
         super().__init__(rate_limit=0)
+        self.by_name = by_name                               # True: `query` is a real substring search of the name
         self.KEY, self.HOST, self.LABEL, self.DEFAULT = key, host or f"{key}.example.ge", key.title(), default
         self.ID_LOOKUP = id_lookup
         self.items, self.behavior, self.not_applied = list(items), behavior, list(not_applied)
@@ -67,6 +71,8 @@ class Fake(BusinessSource):
                 self.release.wait(30)
             if self.behavior == "na" or (self.behavior == "na_category" and args.get("category")):
                 return self._na("covers another region only")
+            if self.behavior == "listing_only" and method == "search" and not args.get("category"):
+                return self._na("category listings only: no search by name")
             self.last_status, self.last_elapsed_ms = 200, 5
             return answer()
         finally:
@@ -74,8 +80,10 @@ class Fake(BusinessSource):
 
     def search(self, category="", city="", query="", page=1):
         args = {"category": category, "city": city, "query": query, "page": page}
+        rows = self.items if not (self.by_name and query) else [
+            i for i in self.items if query.lower() in f"{i['name']} {i['legal_name']}".lower()]
         return self._play("search", args, lambda: {
-            "items": copy.deepcopy(self.items), "total": len(self.items), "page": page, "has_more": self.has_more,
+            "items": copy.deepcopy(rows), "total": len(rows), "page": page, "has_more": self.has_more,
             "source": self.KEY, "source_url": f"https://{self.HOST}/list", "note": "",
             "applied": {k: v for k, v in args.items() if v and k not in self.not_applied and k != "page"},
             "not_applied": list(self.not_applied)})
@@ -829,7 +837,7 @@ def test_dedupe_plan_rules_and_records(monkeypatch):
         [(f"id:{ID1}", [0, 1], ["phone:555000001"])]
     merged = out["groups"][0]["merged"]
     assert merged["phones"] == ["+995555000001", "+995322000002"] and "crm_id" not in merged
-    assert merged["website"] == "https://KOLKHETI.example.ge/" and merged["id_code"] == ID1
+    assert merged["website"] == "https://kolkheti.example.ge" and merged["id_code"] == ID1
     assert [s["index"] for s in out["singletons"]] == [2, 3, 4, 5, 6, 7]
     assert out["singletons"][1]["company_key"] == "name:lonelishop|kutaisi"
     assert out["conflicts"][0]["key"] == "domain:kolkheti.example.ge" and out["conflicts"][0]["members"] == [1, 2]
@@ -865,6 +873,242 @@ def test_health_one_request_per_source_never_cached(monkeypatch):
         release.set()
 
 
+def test_a_misspelt_website_a_chain_host_and_name_spellings_do_not_decide_identity():
+    reg = rec("geostat", "შპს ერა პალასი", id_code=ID1, city="ბათუმი", website="erapalase.example.ge")   # a typo
+    own = rec("gobatumi", "ერა პალასი", city="ბათუმი", phones=PH2, website="erapalace.example.ge")
+    out = merge_records([reg, own], registry_trust=("geostat",))
+    assert len(out["items"]) == 1 and out["items"][0]["merged_on"] == ["name:erapalasi|batumi"]
+    assert out["items"][0]["id_code"] == ID1 and out["items"][0]["website"] == "https://erapalace.example.ge"
+    other = dict(reg, website="https://erapalasi.example.ge")            # two letters apart: another website
+    assert len(merge_records([other, own], registry_trust=("geostat",))["items"]) == 2
+    for a, b, near in (("domain:erapalase.ge", "domain:erapalace.ge", True), ("domain:hotelera.ge", "domain:hoteleraa.ge", True),
+                       ("domain:era.ge", "domain:ara.ge", False), ("domain:erapalase.ge", "domain:erapalasi.com", False)):
+        assert business_api._near(a, b) is near and business_api._near(b, a) is near, (a, b)
+    spell = [rec(s, n, city="ბათუმი", phones=PH3) for s, n in (
+        ("madloba", "Le Meridien Batumi"), ("infoajara", "ლე მერიდიენ"), ("kompas", "Le Méridien ბათუმი"),
+        ("madloba", "5-star hotel Le Meridien Batumi on the seafront"), ("yell", "Le Meridien Batumi Resort"))]
+    assert len({name_key(r["name"]) for r in spell}) == 4                # four spellings ...
+    one_hotel = merge_records(spell)                                     # ... of ONE name: the phone is no mall number
+    assert len(one_hotel["items"]) == 1 and one_hotel["generic_keys"] == []
+    assert name_key("Le Méridien") == name_key("Le Meridien") == "lemeridien"
+    a = rec("yell", "Sheraton Batumi", city="ბათუმი", phones=PH1, website="https://www.marriott.com/hotels/sheraton-batumi")
+    b = rec("kompas", "Le Meridien Batumi", city="ბათუმი", phones=PH2, website="https://www.marriott.com/hotels/le-meridien-batumi/")
+    assert a["website"] == "https://www.marriott.com/hotels/sheraton-batumi"            # kept as the website ...
+    assert not [k for k in identity_keys(a) + identity_keys(b) if k.startswith("domain:")]     # ... never a key
+    assert len(merge_records([a, b])["items"]) == 2
+    rows = [rec("yell", "Hotel Kolkheti", source_id="h1"), rec("yell", "Kolkheti Palace", source_id="h1", phones=PH1),
+            rec("city24", "Other", source_id="h1")]
+    assert len(merge_records(rows)["items"]) == 3                        # a caller's list: never joined on ids
+    joined = merge_records(rows, same_listing=True)                      # a pool: a list row + its own detail page
+    assert sorted(map(len, joined["groups"])) == [1, 2] and joined["items"][0]["phones"] == ["+995555000001"]
+
+
+# ── search -> company round trip (name with generic words, company_key, website) ──
+ERA_GEO = [{"id_code": ID1, "name": "შპს ერა პალასი", "legal_form": "შეზღუდული პასუხისმგებლობის საზოგადოება",
+            "size": "მცირე", "activity": "55.10.1 სასტუმროები", "legal_address": "საქართველო, ქ. ბათუმი, ზღვის ქ. 7",
+            "legal_region": "აჭარა", "actual_address": "", "head": "გიორგი მაგალითაძე", "head_id_number": PN,
+            "partner": "", "email": "", "phone": "", "web": "https://WWW.ERAPALASI.EXAMPLE.GE"}]
+
+
+def era(monkeypatch, cache=True, rival=False):
+    """The shape of the live case: the listing name carries a generic word ("სასტუმრო …"), the register
+    holds "შპს …", and the two directories that list the hotel cannot be searched by name."""
+    city24 = Fake("city24", [rec("city24", "სასტუმრო ერა პალასი", city="ბათუმი", address="ზღვის ქ. 7",
+                                 source_id="c1", website="erapalasi.example.ge" if rival else "")],
+                  behavior="listing_only")
+    phonebook = Fake("phonebook", [rec("phonebook", "შპს ერა პალასი", id_code=ID1, city="ბათუმი", phones=PH1,
+                                       source_id="p1")], behavior="listing_only")
+    # another listing of the same name whose OWN website differs: by the merge rules NOT the same company
+    other = Fake("gobatumi", [rec("gobatumi", "ერა პალასი", city="ბათუმი", phones=PH2, source_id="g1",
+                                  website="erapalace.example.ge")] if rival else [], by_name=True)
+    geo = FakeGeostat(rows=ERA_GEO)
+    bs = make(monkeypatch, city24, phonebook, other, geostat=geo, cache=cache)
+    return bs, geo, city24, phonebook
+
+
+def test_website_is_normalized_and_domain_keys_are_unchanged(monkeypatch):
+    for raw, want in (("https://WWW.ERAPALASI.EXAMPLE.GE", "https://www.erapalasi.example.ge"),
+                      ("HTTP://Example.GE/Path/", "http://example.ge/Path"),          # the path keeps its case
+                      ("kolkheti.example.ge/", "https://kolkheti.example.ge"),
+                      ("https://x.example.ge/?a=1", "https://x.example.ge/?a=1"),
+                      ("https://facebook.com/kolkheti", "")):
+        assert norm_website(raw) == want, raw
+    assert norm_website(norm_website("WWW.X.Example.ge/")) == "https://www.x.example.ge"       # idempotent
+    up, low = rec("a", "Era", website="https://WWW.ERAPALASI.EXAMPLE.GE/"), rec("b", "Era", website="erapalasi.example.ge")
+    assert up["website"] == "https://www.erapalasi.example.ge" and norm_domain(up["website"]) == "erapalasi.example.ge"
+    assert identity_keys(up) == identity_keys(low) == ["domain:erapalasi.example.ge"]
+    stale = dict(up, website="https://WWW.ERAPALASI.EXAMPLE.GE/")        # a row cached before the fix
+    assert merge_records([stale])["items"][0]["website"] == "https://www.erapalasi.example.ge"
+    bs, _, _, _ = era(monkeypatch)
+    item = bs.search(category="hotel", city="ბათუმი")["items"][0]
+    assert item["website"] == "https://www.erapalasi.example.ge" and "domain:erapalasi.example.ge" in item["identity_keys"]
+    www = Fake("yell", [rec("yell", "Era Palasi", id_code=ID1, website="http://erapalasi.example.ge/")], id_lookup=True)
+    cont = make(monkeypatch, www, geostat=FakeGeostat(rows=ERA_GEO)).contacts(id_code=ID1, probe_website=False)
+    sites = [(c["value"], c.get("also_in")) for c in cont["contacts"] if c["type"] == "website"]
+    assert sites == [("http://erapalasi.example.ge", ["geostat"])]       # http / https / www: one website, once
+
+
+def test_name_core_drops_generic_words_and_legal_forms():
+    for name, core in (("სასტუმრო ერა პალასი", "ერა პალასი"), ("შპს „ერა პალასი“", "ერა პალასი"),
+                       ("Era Palace Hotel, LLC", "Era Palace"), ("Hotel Georgia", ""), ("Le Meridien", "Le Meridien")):
+        assert name_core(name) == core, name
+    assert name_key("სასტუმრო ერა პალასი") == name_key("შპს ერა პალასი") == "erapalasi"
+    assert business_api._nk("სასტუმრო ერა") == business_api._nk("შპს ერა") == "era"           # too short for name_key
+
+
+def test_search_item_resolves_back_by_name_and_city(monkeypatch):
+    bs, geo, city24, phonebook = era(monkeypatch)
+    item = bs.search(category="სასტუმრო", city="ბათუმი", limit=25)["items"][0]
+    assert (item["name"], item["id_code"], item["company_key"]) == ("სასტუმრო ერა პალასი", ID1, f"id:{ID1}")
+    assert {s["source"] for s in item["sources"]} == {"city24", "phonebook", "geostat"}
+    calls = (city24.n(), phonebook.n())
+    out = bs.company(name=item["name"], city=item["city"])
+    assert out["found"] is True and out["match"] == "exact_name"
+    assert out["company_key"] == item["company_key"] and out["id_code"] == ID1          # the ID code is kept
+    assert out["legal_name"] == "შპს ერა პალასი" and out["legal_form"] and out["phones"] == ["+995555000001"]
+    assert out["query"] == {"name": "სასტუმრო ერა პალასი", "city": "batumi", "searched_as": ["ერა პალასი"]}
+    assert ("search", "ერა პალასი") in [(c[0], c[1].get("name")) for c in geo.calls]    # not "სასტუმრო ერა პალასი"
+    assert {s["source"] for s in out["sources"]} == {"city24", "phonebook", "geostat"}
+    via = {c["source"] for c in out["sources_checked"] if c.get("via") == "response_cache"}
+    assert via == {"city24", "phonebook"}                                # joined from the cache ...
+    assert (city24.n("company"), phonebook.n("company")) == (0, 0) and "similar_candidates" not in out
+    assert {s["source"] for s in out["skipped_sources"]} == {"city24", "phonebook"}     # ... they have no name search
+    assert len(out["skipped_sources"]) == 2 and [m["error_code"] for m in out["missing_sources"]] == ["not_configured"]
+    cont = bs.contacts(name=item["name"], city=item["city"], probe_website=False)
+    assert cont["found"] is True and cont["company_key"] == item["company_key"] and cont["id_code"] == ID1
+    assert (city24.n(), phonebook.n()) == (calls[0] + 2, calls[1] + 2)   # asked, answered "not applicable"; no retry
+    assert out["name"] == "სასტუმრო ერა პალასი" and out["other_names"] == ["შპს ერა პალასი"]
+    for name in ("შპს ერა პალასი", "ერა პალასი", "Hotel ერა პალასი"):     # other spellings of the same name
+        again = bs.company(name=name, city="Batumi")
+        assert again["found"] is True and again["company_key"] == f"id:{ID1}", name
+    assert bs.company(name="შპს ერა პალასი", city="Batumi")["name"] == "შპს ერა პალასი"    # answers under the asked name
+
+
+def test_name_lookup_without_cache_asks_for_the_distinctive_words(monkeypatch):
+    bs, geo, _, _ = era(monkeypatch, cache=False)
+    out = bs.company(name="სასტუმრო ერა პალასი", city="ბათუმი")
+    assert out["found"] is True and out["id_code"] == ID1 and out["match"] == "exact_name"
+    assert [s["source"] for s in out["sources"]] == ["geostat"] and out["cache"]["enabled"] is False
+    none = bs.company(name="სასტუმრო არარსებული", city="ბათუმი")          # both spellings were tried, then given up
+    assert none["found"] is False and none["candidates"] == []
+    assert none["query"]["searched_as"] == ["არარსებული", "სასტუმრო არარსებული"]
+    assert [c[1]["name"] for c in geo.calls if c[0] == "search"][-2:] == ["არარსებული", "სასტუმრო არარსებული"]
+    assert len(none["skipped_sources"]) == 2                             # reported once, not once per try
+    generic = bs.company(name="Hotel Georgia", city="ბათუმი")            # nothing distinctive: asked as written
+    assert generic["found"] is False and "searched_as" not in generic["query"]
+
+
+def test_same_name_not_merged_is_a_candidate_never_a_guess(monkeypatch):
+    one = Fake("biznesebi", [rec("biznesebi", "სასტუმრო ერა პალასი", city="ბათუმი", phones=PH1,
+                                 website="erapalasi.example.ge")], by_name=True)
+    two = Fake("gobatumi", [rec("gobatumi", "ერა პალასი", city="ბათუმი", phones=PH2,
+                                website="erapalace.example.ge")], by_name=True)
+    amb = make(monkeypatch, one, two).company(name="შპს ერა პალასი", city="ბათუმი")     # neither is named so
+    assert amb["found"] is False and amb["ambiguous"] is True
+    assert [c["company_key"] for c in amb["candidates"]] == ["phone:555000001", "phone:555000002"]
+    assert "company_key" in amb["note"]
+    bs, _, _, _ = era(monkeypatch, rival=True)
+    items = bs.search(category="hotel", city="ბათუმი")["items"]
+    assert [i["company_key"] for i in items] == [f"id:{ID1}", "phone:555000002"]      # two items in the search too
+    out = bs.company(name=items[0]["name"], city="ბათუმი")               # the name as listed picks ITS item ...
+    assert out["found"] is True and out["company_key"] == f"id:{ID1}" and out["id_code"] == ID1
+    assert [c["company_key"] for c in out["similar_candidates"]] == ["phone:555000002"]  # ... and names the other
+    assert "NOT merged" in out["similar_note"] and "phones" not in out["similar_candidates"][0]
+    twin = bs.company(name=items[1]["name"], city="ბათუმი")
+    assert twin["company_key"] == "phone:555000002" and twin["id_code"] == ""
+    assert [c["id_code"] for c in twin["similar_candidates"]] == [ID1]
+    cont = bs.contacts(name=items[1]["name"], city="ბათუმი", probe_website=False)
+    assert cont["similar_candidates"] == twin["similar_candidates"]
+
+
+def test_company_takes_a_company_key_without_name_resolution(monkeypatch):
+    bs, geo, city24, phonebook = era(monkeypatch, rival=True)
+    gone = bs.company(company_key="phone:555000002")
+    assert gone["error_code"] == "not_found" and "name + city" in gone["error"]
+    items = bs.search(category="hotel", city="ბათუმი")["items"]
+    asked = (geo.n(), city24.n(), phonebook.n())
+    hit = bs.company(company_key=items[1]["company_key"])                # a phone key: the cache, no request
+    assert hit["found"] is True and hit["match"] == "company_key" and hit["name"] == "ერა პალასი"
+    assert hit["query"] == {"company_key": "phone:555000002"} and hit["cache"]["misses"] == 0
+    assert hit["sources_checked"] == [{"source": "gobatumi", "host": "gobatumi.example.ge", "cached": True,
+                                       "via": "response_cache", "records": 1}]
+    assert (geo.n(), city24.n(), phonebook.n()) == asked
+    by_id = bs.company(company_key=items[0]["company_key"])              # an id key: the ID lookup + cached listings
+    assert by_id["found"] is True and by_id["match"] == "id_code" and by_id["id_code"] == ID1
+    assert by_id["name"] == "სასტუმრო ერა პალასი" and by_id["phones"] == ["+995555000001"]
+    assert {s["source"] for s in by_id["sources"]} == {"city24", "phonebook", "geostat"}
+    assert geo.calls[-1] == ("search", {"id_code": ID1, "limit": 5}) and (city24.n(), phonebook.n()) == asked[1:]
+    same = bs.company(id_code=ID1)
+    assert {k: same[k] for k in ("company_key", "name", "phones", "sources")} == \
+        {k: by_id[k] for k in ("company_key", "name", "phones", "sources")}
+    wins = bs.company(id_code=ID1, company_key="phone:555000002")        # id_code wins over a key
+    assert wins["id_code"] == ID1 and wins["match"] == "id_code"
+    for bad in ("nonsense", "phone:", "id", f"id:{PN}", "id:12"):
+        assert bs.company(company_key=bad)["error_code"] == "bad_input", bad
+    assert "company_key" in bs.company()["error"]
+
+
+def test_a_detail_page_id_code_brings_in_the_registers(monkeypatch):
+    listing = hotel(name="Hotel Marina Coliseum", phones=PH3, source_id="m1")
+    detail = hotel(name="Hotel Marina Coliseum", phones=PH3, source_id="m1", id_code=ID3, emails="info@example.ge")
+    a = FakeDetail("yell", [listing], details={"m1": detail}, by_name=True)
+    rows = [dict(GEO_ROWS[0], id_code=ID3, name="შპს ბათუმი ჰოსპიტალითი", phone="", web="", email="")]
+    geo = FakeGeostat(rows=rows)
+    out = make(monkeypatch, a, geostat=geo).company(name="სასტუმრო Marina Coliseum", city="ბათუმი")
+    assert out["found"] is True and out["id_code"] == ID3 and out["company_key"] == f"id:{ID3}"
+    assert out["legal_name"] == "შპს ბათუმი ჰოსპიტალითი" and out["legal_form"] and out["director"]
+    assert [s["source"] for s in out["sources"]] == ["yell", "geostat"]
+    assert [c[1] for c in geo.calls if c[0] == "search"] == [
+        {"page": 1, "limit": 100, "active": True, "name": "Marina Coliseum", "region_code": "15"},
+        {"id_code": ID3, "limit": 5}]                                    # by name: nothing; then once by the code
+    assert a.n("company") == 1 and a.n("search") == 1
+
+
+def test_dedupe_plan_reports_unknown_fields(monkeypatch):
+    bs = make(monkeypatch)
+    out = bs.dedupe_plan([{"name": "Hotel Kolkheti", "phone": PH1}, {"name": "შპს კოლხეთი", "phones": PH1}])
+    assert len(out["groups"]) == 1 and out["field_aliases_applied"] == {"phone": "phones"}
+    assert out["ignored_fields"] == [] and "fields_note" not in out
+    typo = bs.dedupe_plan([{"name": "A shop", "telefon": PH1, "webiste": "a.example.ge", "crm_id": 1},
+                           {"name": "B shop", "telefon": PH1, "phones": PH2, "phone": PH3}])
+    assert typo["groups"] == [] and "NOT used for matching" in typo["fields_note"]
+    assert typo["ignored_fields"] == [{"field": "crm_id", "records": 1},
+                                      {"field": "phone", "records": 1, "did_you_mean": "phones"},
+                                      {"field": "telefon", "records": 2},
+                                      {"field": "webiste", "records": 1, "did_you_mean": "website"}]
+    geo = FakeGeostat()
+    items = make(monkeypatch, Fake("yell", [hotel()]), geostat=geo).search(category="hotel")["items"]
+    back = bs.dedupe_plan(items)                                         # search items are valid records as they are
+    assert back["ignored_fields"] == [] and back["field_aliases_applied"] == {} and back["records"] == len(items)
+
+
+def test_errors_are_dicts_with_an_error_code_never_exceptions(monkeypatch):
+    a = Fake("yell", [hotel()])
+    bs = make(monkeypatch, a, geostat=FakeGeostat())
+    odd = [bs.search(category="hotel", sources=5), bs.health(sources=5), bs.company(name=None),
+           bs.company(company_key=5), bs.contacts(company_key=["x"]), bs.dedupe_plan({"name": "a"}),
+           bs.company(id_code=object()), bs.contacts(website=5)]
+    for out in odd:
+        assert isinstance(out, dict) and out["error"] and out["error_code"] == "bad_input", out
+    fine = bs.dedupe_plan([{"name": None, "phones": 5, "lat": "x", "contact_person": {"name": 3}, 7: "seven"}])
+    assert fine["records"] == 1 and fine["ignored_fields"] == [{"field": "7", "records": 1}]
+    assert "error" not in bs.search(category=["hotel"], city=7)          # odd types are read as text, not raised
+
+    def boom(*args, **kw):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(business_api, "merge_records", boom)             # an internal failure of any tool
+    monkeypatch.setattr(bs._cache, "records", boom)
+    for out in (bs.search(category="hotel"), bs.company(name="Hotel Kolkheti"), bs.company(id_code=ID1),
+                bs.contacts(name="Hotel Kolkheti", probe_website=False), bs.contacts(company_key="phone:555000001"),
+                bs.dedupe_plan([{"name": "a"}])):
+        assert out["error_code"] == "internal_error" and "boom" in out["error"] and out["warning"] == WARNING, out
+    monkeypatch.setattr(bs, "_select", boom)
+    assert bs.health()["error_code"] == "internal_error"
+    monkeypatch.setattr(business_api, "NOT_WRAPPED", None)
+    assert bs.sources()["error_code"] == "internal_error"
+
+
 # ── MCP tools ─────────────────────────────────────────────────
 def test_mcp_tools_exist_and_forward(monkeypatch):
     try:
@@ -893,7 +1137,12 @@ def test_mcp_tools_exist_and_forward(monkeypatch):
     assert seen[-1] == ("search", {"category": "hotel", "city": "batumi", "query": "", "sources": ["yell"],
                                    "limit": 5, "page": 1, "refresh": False})
     mcp_server.business_company(id_code=ID1, refresh=True)
-    assert seen[-1] == ("company", {"id_code": ID1, "name": "", "city": "", "refresh": True})
+    assert seen[-1] == ("company", {"id_code": ID1, "name": "", "city": "", "refresh": True, "company_key": ""})
+    mcp_server.business_company(company_key="phone:555000001")
+    assert seen[-1][1]["company_key"] == "phone:555000001"
+    for t in ("business_company", "business_dossier"):
+        assert "company_key" in names[t].description and "similar_candidates" in names[t].description, t
+    assert "ignored_fields" in names["business_dedupe_plan"].description
     mcp_server.business_contacts(company_key="id:400000001", probe_website=False)
     assert seen[-1] == ("contacts", {"id_code": "", "company_key": "id:400000001", "name": "", "city": "",
                                      "website": "", "probe_website": False, "refresh": False})

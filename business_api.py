@@ -14,6 +14,9 @@ polite to the sources; `ORDO_BUSINESS_CACHE=off` disables it.
 * fan-out: one worker per host, hosts in parallel, a timeout per source; a failed / blocked / late
   source is listed in `missing_sources` (+ `partial: true`), never dropped silently;
 * merge: union-find over `business_common.identity_keys` (`merge_records`, pure);
+* one company: by ID code, by a `company_key` of a search item, or by name - the sources are asked
+  for the distinctive words of the name, and the listings already in the response cache join
+  without a request (`_cache_related`), so a search item resolves back to the same company;
 * personal data: sole proprietors' register rows are excluded, an 11-digit personal number is
   never returned (also scrubbed from every text of every result).
 
@@ -21,6 +24,8 @@ Live test (real internet, one request per source + one search):  python business
 """
 
 import contextlib
+import difflib
+import functools
 import html as _html_lib
 import json
 import os
@@ -36,8 +41,8 @@ import urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor, wait
 
 import business_common as bc
-from business_common import (CATEGORIES, CITIES, KEY_STRENGTH, RECORD_FIELDS, WARNING, identity_keys, name_key,
-                             norm_city, norm_domain, norm_email, norm_id_code, norm_phone, norm_website, record,
+from business_common import (CATEGORIES, CITIES, KEY_STRENGTH, RECORD_FIELDS, WARNING, identity_keys, name_core,
+                             name_key, norm_city, norm_domain, norm_email, norm_id_code, norm_phone, norm_website, record,
                              resolve_category, social_key)
 from court_api import _check_public_url, _html_to_text, _safe_opener
 from matsne_api import state_dir
@@ -53,6 +58,12 @@ _REGISTRY_FIELDS = ("id_code", "legal_name", "legal_form", "nace", "size", "dire
 _KIND_ORDER = ("id", "phone", "domain", "social", "name")
 _STRONG = _KIND_ORDER[:4]
 _PN_RE = re.compile(r"(?<![+\d])\d{11}(?!\d)")       # a personal number; phones are kept as "+digits"
+# dedupe_plan: singular / common spellings of a record field, and the fields only a RESULT carries
+_FIELD_ALIASES = {"phone": "phones", "email": "emails", "social": "socials", "category": "categories",
+                  "web": "website", "tax_id": "id_code"}
+_RESULT_ONLY = ("city_slug", "company_key", "identity_keys", "sources", "sources_count", "merged_on",
+                "shares_contact_with", "id_code_withheld")
+_CANDIDATE_FIELDS = ("company_key", "name", "legal_name", "id_code", "city", "address", "website", "sources_count")
 NOT_WRAPPED = [
     {"source": "gcci.ge", "reason": "robots.txt: Disallow: / (the chamber's member list is not read)"},
     {"source": "08.ge", "reason": "robots.txt: trailing User-agent: * / Disallow: /"},
@@ -83,8 +94,33 @@ def _kind(key: str) -> str:
 
 
 def _nk(name) -> str:
-    """Name key for comparing names; unlike name_key() a short name still gives a (folded) key."""
-    return name_key(name) or re.sub(r"[^a-z0-9]", "", bc._fold(name))
+    """Name key for comparing names: name_key(), or - for a name too short for it - the folded
+    distinctive words (legal forms / generic words dropped), else the folded name."""
+    def fold(text):
+        return re.sub(r"[^a-z0-9]", "", bc._fold(text))
+    return name_key(name) or fold(name_core(name)) or fold(name)
+
+
+def _uniq(records: list) -> list:
+    """The records without exact repeats (the same row cached under several questions), order kept."""
+    seen, out = set(), []
+    for r in records:
+        k = json.dumps(r, ensure_ascii=False, sort_keys=True, default=str)
+        if k not in seen:
+            seen.add(k)
+            out.append(r)
+    return out
+
+
+def _guarded(fn):
+    """A public tool method never raises: an unexpected exception becomes {"error", "error_code"}."""
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kw):
+        try:
+            return fn(self, *args, **kw)
+        except Exception as e:  # noqa: BLE001 - reported to the caller as a structured error
+            return self._err(_short(f"internal error: {type(e).__name__}: {e}"), "internal_error")
+    return wrapper
 
 
 def _key_order(keys) -> list:
@@ -119,15 +155,37 @@ def _mentions_city(text: str, slug: str) -> bool:
 
 
 # ── merge (pure) ────────────────────────────────────────────────
+def _near(a: str, b: str) -> bool:
+    """The same domain key, or two long ones a single typo apart (erapalase.ge / erapalace.ge): a register
+    or a directory copying it often holds a misspelt website - that is not a different website."""
+    if a == b:
+        return True
+    a, b = a.partition(":")[2], b.partition(":")[2]
+    if min(len(a), len(b)) < 8 or abs(len(a) - len(b)) > 1:
+        return False
+    i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    return a[i + 1:] == b[i + 1:] or a[i:] == b[i + 1:] or a[i + 1:] == b[i:]
+
+
+def _name_count(names) -> int:
+    """How many DIFFERENT businesses a set of name keys stands for: spellings of one name, where one
+    contains another ("lemeridien" / "lemeridienbatumi"), count once."""
+    reps = []
+    for n in sorted(set(names), key=len):
+        if not any(len(r) >= 4 and r in n for r in reps):
+            reps.append(n)
+    return len(reps)
+
+
 def _combine(recs: list, source_order=(), registry_trust=()) -> dict:
     """One record out of records of the same company: list fields = union, registry facts from the
     registry sources first, everything else from the business's own listings first."""
     order = list(source_order) + [r.get("source") for r in recs]
     reg = list(registry_trust)
 
-    def contact_rank(r):
-        s = r.get("source")
-        return (1, reg.index(s)) if s in reg else (0, order.index(s))
+    def contact_rank(r):                # inside one source the shorter name first: a list row's name, not the
+        s = r.get("source")             # long title of its detail page
+        return ((1, reg.index(s)) if s in reg else (0, order.index(s))) + (len(r.get("name") or ""),)
 
     by_contact = sorted(recs, key=contact_rank)
     by_registry = sorted(by_contact, key=lambda r: 0 if r.get("source") in reg else 1)
@@ -143,6 +201,7 @@ def _combine(recs: list, source_order=(), registry_trust=()) -> dict:
             out[f] = next((r[f] for r in ranked if r.get(f) not in empty), recs[0].get(f) if recs else "")
     geo = next((r for r in by_contact if r.get("lat") is not None and r.get("lon") is not None), None)
     out["lat"], out["lon"] = (geo["lat"], geo["lon"]) if geo else (None, None)
+    out["website"] = norm_website(out.get("website")) or out.get("website") or ""    # also rows cached earlier
     if not out["id_code"] and any(r.get("id_code_withheld") for r in recs):
         out["id_code_withheld"] = True
     out["sources"] = []
@@ -155,11 +214,13 @@ def _combine(recs: list, source_order=(), registry_trust=()) -> dict:
     return out
 
 
-def merge_records(records: list, source_order=(), registry_trust=()) -> dict:
+def merge_records(records: list, source_order=(), registry_trust=(), same_listing=False) -> dict:
     """Group records of the same company (union-find over identity keys) and merge each group.
 
     -> {"items": [merged, ...] (sorted), "groups": [[record indexes], ...] (same order as items),
-        "generic_keys": [...], "conflicts": [...]}. Rules: see RULES / BusinessSearch.dedupe_plan()."""
+        "generic_keys": [...], "conflicts": [...]}. Rules: see RULES / BusinessSearch.dedupe_plan().
+    same_listing=True also joins records of ONE listing (the same source and source_id: a list row and
+    its own detail page) - for pools that hold both; a caller's own list is never joined on that."""
     n = len(records)
     keys = [identity_keys(r) for r in records]
     names = [name_key(r.get("name")) or _clean(r.get("name")).lower() for r in records]
@@ -168,7 +229,7 @@ def merge_records(records: list, source_order=(), registry_trust=()) -> dict:
         for k in ks:
             by_key.setdefault(k, []).append(i)
     generic = {k: idx for k, idx in by_key.items() if _kind(k) in ("phone", "domain") and len(idx) >= GENERIC_MIN
-               and len({names[i] for i in idx}) >= GENERIC_MIN}
+               and _name_count(names[i] for i in idx) >= GENERIC_MIN}
     parent = list(range(n))
     ids = [{r["id_code"]} if r.get("id_code") else set() for r in records]
     doms = [{k for k in ks if _kind(k) == "domain" and k not in generic} for ks in keys]
@@ -185,7 +246,8 @@ def merge_records(records: list, source_order=(), registry_trust=()) -> dict:
             return True
         if ids[ra] and ids[rb] and ids[ra] != ids[rb]:
             return False                                  # different ID codes are never one company
-        if _kind(key) == "name" and doms[ra] and doms[rb] and not doms[ra] & doms[rb]:
+        if _kind(key) == "name" and doms[ra] and doms[rb] and not any(_near(x, y) for x in doms[ra]
+                                                                         for y in doms[rb]):
             return False                                  # same name + city but different websites
         ra, rb = min(ra, rb), max(ra, rb)
         parent[rb] = ra
@@ -193,6 +255,12 @@ def merge_records(records: list, source_order=(), registry_trust=()) -> dict:
         doms[ra] |= doms[rb]
         return True
 
+    if same_listing:
+        first = {}
+        for i, r in enumerate(records):
+            sid = (r.get("source"), r.get("source_id"))
+            if all(sid) and not union(first.setdefault(sid, i), i, "listing"):
+                first[sid] = i
     for kind in _KIND_ORDER:
         for k in sorted(k for k in by_key if _kind(k) == kind and k not in generic):
             reps = []
@@ -223,7 +291,7 @@ def merge_records(records: list, source_order=(), registry_trust=()) -> dict:
             conflicts.append({"key": k, "id_codes": codes, "members": by_key[k],
                               "note": "same contact, different ID codes: kept as separate companies"})
     return {"items": [b[0] for b in built], "groups": [b[1] for b in built], "conflicts": conflicts,
-            "generic_keys": [{"key": k, "records": len(idx), "distinct_names": len({names[i] for i in idx})}
+            "generic_keys": [{"key": k, "records": len(idx), "distinct_names": _name_count(names[i] for i in idx)}
                              for k, idx in sorted(generic.items())]}
 
 
@@ -241,9 +309,13 @@ RULES = {
         "Two records with DIFFERENT non-empty id_code are never merged, whatever else they share; each then lists "
         "the other in shares_contact_with and the key is reported in conflicts.",
         f"A phone or domain found on {GENERIC_MIN}+ records with different names (call centre, mall, franchise) is "
-        "not an identity: it is not used for merging and is listed in generic_keys.",
+        "not an identity: it is not used for merging and is listed in generic_keys. Spellings of one name, where "
+        "one contains another, count as one name.",
         "The name+city key merges only when the two sides do not have different ID codes and do not both have "
-        "websites on different domains. It is the weakest key: say so when a merge rests on it alone.",
+        "websites on different domains. It is the weakest key: say so when a merge rests on it alone. Two "
+        "domains a single typo apart (a misspelt website in a register) are not different websites.",
+        "A page on a hotel-chain site (" + ", ".join(bc.SHARED_HOSTS[:3]) + " ...) is kept as the website but is "
+        "not an identity: the host is shared by many businesses.",
         "Merged record: phones / emails / socials / categories = union; id_code, legal_name, legal_form, nace, "
         "size, director from a register first; name, address, website and the rest from the business's own "
         "listing first.",
@@ -563,13 +635,15 @@ class BusinessSearch:
     def _has_detail(src) -> bool:
         return getattr(type(src), "company", None) not in (None, bc.BusinessSource.company)
 
-    def _merge(self, records: list) -> dict:
-        return merge_records(records, self._order, self.REGISTRY_TRUST)
+    def _merge(self, records: list, same_listing: bool = False) -> dict:
+        return merge_records(records, self._order, self.REGISTRY_TRUST, same_listing)
 
     def _select(self, sources, run: _Run, want=lambda s: True) -> list:
         """Source objects to run: the named ones, or every default source; unknown names -> skipped."""
         if isinstance(sources, str):
             sources = [s for s in re.split(r"[,\s]+", sources) if s]
+        elif sources is not None and not isinstance(sources, (list, tuple, set)):
+            sources = [sources]
         if not sources:
             names = [k for k, s in self._src.items() if s.DEFAULT]
         else:
@@ -661,11 +735,7 @@ class BusinessSearch:
             na = res.get("not_applied") or []
             keep = rows
             if "city" in na and city:
-                def in_city(r):
-                    place = f"{r.get('city')} {r.get('address')}"
-                    return (r.get("city_slug") == city_slug or _mentions_city(place, city_slug)) if city_slug \
-                        else city.lower() in place.lower()
-                keep = [r for r in keep if in_city(r)]
+                keep = [r for r in keep if self._in_city(r, city_slug, city)]
             for flt, needles in (("query", [query]), ("category", self._needles(cat_slug, cat_text))):
                 if flt in na and any(needles):
                     keep = [r for r in keep if self._text_hit(r, needles)]
@@ -679,6 +749,14 @@ class BusinessSearch:
         return records, counts, excluded, more
 
     @staticmethod
+    def _in_city(rec: dict, city_slug: str, city: str) -> bool:
+        if not city:
+            return True
+        place = f"{rec.get('city')} {rec.get('address')}"
+        return (rec.get("city_slug") == city_slug or _mentions_city(place, city_slug)) if city_slug \
+            else city.lower() in place.lower()
+
+    @staticmethod
     def _needles(cat_slug: str, cat_text: str) -> list:
         c = CATEGORIES.get(cat_slug)
         return (c["ka"] + c["en"] + c["ru"]) if c else [cat_text]
@@ -690,6 +768,7 @@ class BusinessSearch:
         return any(n and n.lower() in text for n in needles)
 
     # ── 1. search ──
+    @_guarded
     def search(self, category: str = "", city: str = "", query: str = "", sources=None, limit: int = 25,
                page: int = 1, refresh: bool = False) -> dict:
         """Businesses by category and / or name, optionally in one city: page N of every source, merged."""
@@ -737,11 +816,100 @@ class BusinessSearch:
         return self._finish(out, run)
 
     # ── 2. company ──
-    def company(self, id_code: str = "", name: str = "", city: str = "", refresh: bool = False) -> dict:
-        """One company by ID code, or by name (+ city)."""
+    FOLLOW_MAX = 8                              # a key on more cached records than this is too generic to follow
+
+    @_guarded
+    def company(self, id_code: str = "", name: str = "", city: str = "", refresh: bool = False,
+                company_key: str = "") -> dict:
+        """One company by ID code, by a company_key of business_search, or by name (+ city)."""
         run = _Run()
-        res, _ = self._company(id_code, name, city, refresh, run)
+        key = _clean(company_key)
+        if key and not str(id_code or "").strip():
+            got = self._by_key(key, run, refresh)
+            if "error" in got:
+                return got
+            res = got["res"]
+        else:
+            res, _ = self._company(id_code, name, city, refresh, run)
         return res if "error" in res else self._finish(res, run)
+
+    @staticmethod
+    def _tier(names, asked: str, want: str):
+        """How well a set of names answers the asked name: 0 = the same words as written, 1 = the same
+        name key, 2 = a listed name extends the asked one, 3 = the asked name extends a listed one; None = no."""
+        names = [n for n in names if n]
+        if any(_clean(n).casefold() == asked.casefold() for n in names):
+            return 0
+        keys = {_nk(n) for n in names}
+        if want in keys:
+            return 1
+        if len(want) >= 3 and any(want in k for k in keys):
+            return 2
+        return 3 if any(len(k) >= 3 and k in want for k in keys) else None
+
+    def _cache_related(self, seeds: list, named=None, keys=()) -> list:
+        """Response-cache records that may be the same company (NO request): the records carrying one of
+        `keys`, with named=(asked, want, city_slug, city) the records of that very name in that city, and -
+        two hops at most - the records sharing an identity key with `seeds` or with those. The caller merges
+        them: the merge rules decide what really is the same company."""
+        cached = _uniq(self._cache.records())
+        if not cached:
+            return []
+        ckeys, index = [identity_keys(r) for r in cached], {}
+        for i, ks in enumerate(ckeys):
+            for k in ks:
+                index.setdefault(k, []).append(i)
+        take = {i for k in keys for i in index.get(k, ())}
+        if named:
+            asked, want, city_slug, city = named
+            take |= {i for i, r in enumerate(cached) if self._in_city(r, city_slug, city)
+                     and self._tier((r.get("name"), r.get("legal_name")), asked, want) in (0, 1)}
+        front = {k for r in seeds for k in identity_keys(r)} | {k for i in take for k in ckeys[i]}
+        for _ in range(2):
+            new = {i for k in front if len(index.get(k, ())) <= self.FOLLOW_MAX for i in index.get(k, ())} - take
+            if not new:
+                break
+            take |= new
+            front = {k for i in new for k in ckeys[i]}
+        return [cached[i] for i in sorted(take)]
+
+    def _pool(self, live: list, cached: list) -> list:
+        """live + cached records without repeats, in SOURCE order (registers first) as business_search
+        builds them: a name-only record then joins the same group here as it did there."""
+        order = {k: i for i, k in enumerate(self._src)}
+        return sorted(_uniq(live + cached), key=lambda r: order.get(r.get("source"), len(order)))
+
+    def _note_cached(self, members: list, run: _Run) -> None:
+        """Say which sources of a result were NOT asked now but joined from the response cache."""
+        asked = {c["source"] for c in run.checked}
+        for key in dict.fromkeys(m.get("source") for m in members):
+            if key and key not in asked:
+                run.checked.append({"source": key, "host": getattr(self._src.get(key), "HOST", ""), "cached": True,
+                                    "via": "response_cache",
+                                    "records": sum(m.get("source") == key for m in members)})
+
+    def _by_key(self, key: str, run: _Run, refresh: bool = False) -> dict:
+        """A company_key of business_search -> {"res", "members"} or an error dict. 'id:…' is the ID lookup;
+        every other key is answered from the response cache (no request): the cached records carrying the
+        key and those the merge rules join to them."""
+        kind, _, value = key.partition(":")
+        if kind not in _KIND_ORDER or not value.strip():
+            return self._err("company_key must be a key returned by business_search (id:… / phone:… / "
+                             "domain:… / social:… / name:…)")
+        if kind == "id":
+            res, members = self._company(value, "", "", refresh, run)
+            return res if "error" in res else {"res": res, "members": members}
+        pool = self._pool([], self._cache_related([], keys=(key,)))
+        if not any(key in identity_keys(r) for r in pool):
+            return self._err(f"{key} is no longer in the response cache (or the cache is off): call again with "
+                             "name + city (business_contacts also takes the website)", "not_found")
+        m = self._merge(pool, same_listing=True)
+        group = next((g for it, g in zip(m["items"], m["groups"]) if key in it["identity_keys"]),
+                     next(g for g in m["groups"] if any(key in identity_keys(pool[i]) for i in g)))
+        members = [pool[i] for i in group]
+        run.hits += 1
+        self._note_cached(members, run)
+        return {"res": self._one(members, "company_key", {"company_key": key}), "members": members}
 
     def _company(self, id_code, name, city, refresh, run: _Run):
         """-> (result without the envelope, the member records behind it)."""
@@ -761,70 +929,133 @@ class BusinessSearch:
                 entry["found"] = bool(res.get("found"))
                 if res.get("found"):
                     members.append({**{k: v for k, v in res.items() if k != "found"}, "id_code": code})
+            # listings already in the response cache that are this company (its ID code, or joined by the rules)
+            pool = self._pool(members, self._cache_related(members, keys=("id:" + code,)))
+            if len(pool) > len(members):
+                m = self._merge(pool, same_listing=True)
+                group = next((g for it, g in zip(m["items"], m["groups"]) if it["id_code"] == code), None)
+                members = [pool[i] for i in group] if group else members
             query = {"id_code": code}
             if not members:
                 return {"found": False, "query": query,
                         "note": "no source returned this ID code - not proof that the company does not exist"}, []
+            self._note_cached(members, run)
             return self._one(members, "id_code", query), members
         if len(name) < 2:
-            return self._err("give id_code (9 digits) or name (+ city)"), []
+            return self._err("give id_code (9 digits), company_key or name (+ city)"), []
         if len(name) > 120 or len(city) > 120:
             return self._err("name and city must be at most 120 characters each"), []
-        city_slug = norm_city(city)
-        args = {"category": "", "city": city_slug or city, "query": name, "page": 1}
-        jobs = [(s, lambda s=s: self._call(s, "search", args, refresh)) for s in self._select(None, run)]
-        good = self._fan_out(jobs, run)
-        records, _, _, _ = self._listing(good, city_slug, city, name, "", "")
-        merged = self._merge(records)
-        want = _nk(name)
-
-        def keys_of(item):
-            return {_nk(item[f]) for f in ("name", "legal_name") if item[f]}
-
-        # exact name, else a listed name that extends the asked one, else one the asked name extends
-        tiers = [[i for i, it in enumerate(merged["items"]) if any(test(k) for k in keys_of(it))]
-                 for test in (lambda k: k == want, lambda k: len(want) >= 3 and want in k,
-                              lambda k: len(k) >= 3 and k in want)]
-        exact, pick = tiers[0], next((t for t in tiers if t), [])
+        city_slug, want, core = norm_city(city), _nk(name), name_core(name)
+        # the sources are asked for the distinctive words ("ერა პალასი", not "სასტუმრო ერა პალასი" / "შპს …"):
+        # a register never matches a generic word or a legal form. The name as written is the second try.
+        asked = list(dict.fromkeys([core if len(core) >= 2 else name, name]))
         query = {"name": name, "city": city_slug or city}
+        live, pool, merged, tiers, pick, tried = [], [], {"items": [], "groups": []}, [], [], []
+        for q in asked:
+            tried.append(q)
+            args = {"category": "", "city": city_slug or city, "query": q, "page": 1}
+            jobs = [(s, lambda s=s: self._call(s, "search", args, refresh)) for s in self._select(None, run)]
+            records, _, _, _ = self._listing(self._fan_out(jobs, run), city_slug, city, q, "", "")
+            live = _uniq(live + records)
+            seeds = [r for r in live if self._tier((r.get("name"), r.get("legal_name")), name, want) is not None]
+            # + what earlier answers (a business_search listing ...) already hold about this name: no request
+            pool = self._pool(live, self._cache_related(seeds, named=(name, want, city_slug, city)))
+            merged = self._merge(pool, same_listing=True)
+            tiers = [self._tier([n for i in g for n in (pool[i].get("name"), pool[i].get("legal_name"))], name, want)
+                     for g in merged["groups"]]
+            best = min((t for t in tiers if t is not None), default=None)
+            pick = [i for i, t in enumerate(tiers) if t is not None and t == best]
+            if pick:
+                break
+        run.skipped[:] = [x for i, x in enumerate(run.skipped) if x not in run.skipped[:i]]
+        run.missing[:] = [x for i, x in enumerate(run.missing) if x not in run.missing[:i]]
+        if tried != [name]:
+            query["searched_as"] = tried
+
+        def cand(item):
+            return {k: item[k] for k in _CANDIDATE_FIELDS}
+
         if not pick:
             return {"found": False, "query": query, "candidates": [],
                     "note": "no source returned a business with this name - not proof that it does not exist"}, []
         if len(pick) > 1:
-            cands = [{k: merged["items"][i][k] for k in ("company_key", "name", "legal_name", "id_code", "city",
-                                                         "address", "website", "sources_count")} for i in pick[:10]]
-            return {"found": False, "ambiguous": True, "query": query, "candidates": cands,
+            return {"found": False, "ambiguous": True, "query": query, "candidates": [cand(merged["items"][i]) for i in pick[:10]],
                     "note": "several businesses match this name: nothing was guessed - call again with the "
-                            "id_code, or with name + city"}, []
-        members = [records[i] for i in merged["groups"][pick[0]]]
-        members += self._details(merged["items"][pick[0]], members, refresh, run)
-        return self._one(members, "exact_name" if exact else "partial_name", query), members
+                            "company_key or id_code of a candidate, or with name + city"}, []
+        g = pick[0]
+        item = merged["items"][g]
+        members = [pool[i] for i in merged["groups"][g]]
+        members += self._details(item, members, refresh, run)
+        # same-named records left apart above: what the detail pages added (an ID code, a website, a phone)
+        # may join them now - the merge rules decide; the rest is reported, never guessed
+        names = {k for k in item["identity_keys"] if _kind(k) == "name"}
+        near = [i for i, it in enumerate(merged["items"]) if i != g
+                and ((tiers[i] is not None and tiers[i] <= 1) or names & set(it["identity_keys"]))]
+        similar = []
+        if near:
+            own = {id(m) for m in members}
+            again = self._pool(members, [pool[j] for i in near for j in merged["groups"][i]])
+            members = []
+            regrouped = self._merge(again, same_listing=True)
+            for it, grp in zip(regrouped["items"], regrouped["groups"]):
+                if any(id(again[j]) in own for j in grp):
+                    members += [again[j] for j in grp]
+                else:
+                    similar.append(cand(it))
+        self._note_cached(members, run)
+        out = self._one(members, "exact_name" if tiers[g] <= 1 else "partial_name", query)
+        if similar:
+            out["similar_candidates"] = similar[:5]
+            out["similar_note"] = ("other records with the same name that were NOT merged into this company "
+                                   "(different ID code or website, or no shared contact): they may be the same "
+                                   "business - check before using, e.g. business_company(company_key=…)")
+        return out, members
 
     def _details(self, item: dict, members: list, refresh: bool, run: _Run) -> list:
-        """At most ONE detail request per source for the chosen company."""
-        jobs, code = [], item.get("id_code")
+        """At most ONE detail request per source for the chosen company. When a detail page reveals the ID
+        code the listings lacked, the sources that can be read by ID code are asked once by that code."""
+        out, code, asked = [], item.get("id_code"), set()
         have = {m["source"]: m.get("source_id") for m in members}
-        for key, src in self._src.items():
-            if isinstance(src, _RegistrySource) and (src.w is None or key in have and key == "geostat"):
-                continue                                    # a Geostat row is already the full record
-            if have.get(key) and self._has_detail(src):
-                jobs.append((src, lambda s=src: self._call(s, "company", {"source_id": have[s.KEY]}, refresh)))
-            elif code and getattr(src, "ID_LOOKUP", False) and (key in have or src.DEFAULT):
-                jobs.append((src, lambda s=src: self._call(s, "company_by_id_code", {"id_code": code}, refresh)))
-        out = []
-        for key, (res, entry) in self._fan_out(jobs, run).items():
-            entry.update(detail=True, found=bool(res.get("found")))
-            if res.get("found") and (not code or res.get("id_code") in ("", None, code)):
-                out.append({k: v for k, v in res.items() if k != "found"})
+        for _ in range(2):
+            jobs = []
+            for key, src in self._src.items():
+                if key in asked or isinstance(src, _RegistrySource) and (src.w is None or key in have
+                                                                        and key == "geostat"):
+                    continue                                # a Geostat row is already the full record
+                if have.get(key) and self._has_detail(src):
+                    jobs.append((src, lambda s=src: self._call(s, "company", {"source_id": have[s.KEY]}, refresh)))
+                elif code and getattr(src, "ID_LOOKUP", False) and (key in have or src.DEFAULT):
+                    jobs.append((src, lambda s=src: self._call(s, "company_by_id_code", {"id_code": code}, refresh)))
+                else:
+                    continue
+                asked.add(key)
+            got = []
+            for key, (res, entry) in self._fan_out(jobs, run).items():
+                entry.update(detail=True, found=bool(res.get("found")))
+                if res.get("found") and (not code or res.get("id_code") in ("", None, code)):
+                    got.append({k: v for k, v in res.items() if k != "found"})
+            out += got
+            codes = {r["id_code"] for r in got if r.get("id_code")}
+            if code or len(codes) != 1:
+                break
+            code = codes.pop()                              # second round: the registers, by the code just found
         return out
 
     def _one(self, members: list, match: str, query: dict) -> dict:
         item = _combine(members, self._order, self.REGISTRY_TRUST)
         keys = _key_order(k for m in members for k in identity_keys(m))
         item.update(company_key=_company_key(keys, item["name"]), identity_keys=keys)
+        names = list(dict.fromkeys(m["name"] for m in members if m.get("name")))
+        asked = _clean(query.get("name"))
+        if asked:                       # a company listed under several names answers under the one asked for
+            best = min(names, key=lambda n: (self._tier([n], asked, _nk(asked)) if self._tier(
+                [n], asked, _nk(asked)) is not None else 9, len(n)), default=item["name"])
+            item["name"] = best if self._tier([best], asked, _nk(asked)) is not None else item["name"]
+        item["other_names"] = [n for n in names if n != item["name"]][:8]
         return {"found": True, "match": match, "query": query, **item}
 
     # ── 3. contacts ──
+    @_guarded
     def contacts(self, id_code: str = "", company_key: str = "", name: str = "", city: str = "", website: str = "",
                  probe_website: bool = True, refresh: bool = False) -> dict:
         """Contacts of one company, each with the source it came from."""
@@ -835,44 +1066,38 @@ class BusinessSearch:
             return self._err("website must be the company's own site (not a social network or a listing page)")
         members, res = [], None
         if key:
-            kind, _, value = key.partition(":")
-            if kind == "id":
-                id_code = value
-            elif kind == "domain" and norm_website(value):
-                site = site or norm_website(value)
-            elif kind in ("phone", "name", "social") and value:
-                hit = [r for r in self._cache.records() if key in identity_keys(r)]
-                if not hit:
-                    return self._err(f"{key} is no longer in the response cache (or the cache is off): call "
-                                     "business_contacts with name + city, or with website", "not_found")
-                uniq = [r for i, r in enumerate(hit) if r not in hit[:i]]
-                m = self._merge(uniq)
-                group = next((g for it, g in zip(m["items"], m["groups"]) if key in it["identity_keys"]), m["groups"][0])
-                members = [uniq[i] for i in group]
-                res = self._one(members, "company_key", {"company_key": key})
-                run.hits += 1
+            got = self._by_key(key, run, refresh)
+            if "error" not in got:
+                res, members = got["res"], got["members"]
+            elif got.get("error_code") == "not_found" and key.startswith("domain:") and norm_website(key[7:]):
+                site = site or norm_website(key[7:])        # an uncached domain key = the website alone
             else:
-                return self._err("company_key must be a key returned by business_search (id:… / phone:… / "
-                                 "domain:… / social:… / name:…)")
-        if res is None and (str(id_code or "").strip() or _clean(name)):
+                return got
+        elif str(id_code or "").strip() or _clean(name):
             res, members = self._company(id_code, name, city, refresh, run)
             if "error" in res:
                 return res
-            if not res.get("found") and not site:
-                return self._finish({**res, "contacts": []}, run)
-        elif res is None and not site:
+        if res is None and not site:
             return self._err("give id_code, company_key, name (+ city) or website")
+        if res is not None and not res.get("found") and not site:
+            return self._finish({**res, "contacts": []}, run)
         found = bool(res and res.get("found"))
         out = {"found": found, "query": (res or {}).get("query") or {"website": site}}
         if found:
             out.update({k: res.get(k) for k in ("match", "company_key", "name", "legal_name", "id_code", "city",
                                                 "address", "sources", "sources_count")})
+            if res.get("similar_candidates"):
+                out.update(similar_candidates=res["similar_candidates"], similar_note=res.get("similar_note"))
         else:
             out["company_key"] = "domain:" + norm_domain(site)
         rows = []
 
+        def site_key(u):                # http / https and "www." are one website
+            return (bc._host(u), urllib.parse.urlsplit(str(u)).path.rstrip("/"))
+
         def add(kind, value, src, url, **extra):
-            old = next((r for r in rows if r["type"] == kind and r["value"] == value), None)
+            old = next((r for r in rows if r["type"] == kind and (
+                r["value"] == value or kind == "website" and value and site_key(r["value"]) == site_key(value))), None)
             if old and src != old["source"] and src not in old.setdefault("also_in", []):
                 old["also_in"].append(src)
             elif value and not old:
@@ -882,8 +1107,8 @@ class BusinessSearch:
         for m in sorted(members, key=lambda m: order.get(m.get("source"), 99)):
             src, url = m.get("source"), m.get("source_url")
             for kind, values in (("phone", m.get("phones")), ("email", m.get("emails")),
-                                 ("website", [m.get("website")]), ("social", m.get("socials")),
-                                 ("director", [m.get("director")])):
+                                 ("website", [norm_website(m.get("website")) or m.get("website")]),
+                                 ("social", m.get("socials")), ("director", [m.get("director")])):
                 for v in values or []:
                     add(kind, v, src, url)
             cp = m.get("contact_person")
@@ -990,6 +1215,7 @@ class BusinessSearch:
         return out
 
     # ── 4. sources ──
+    @_guarded
     def sources(self) -> dict:
         """Every source: what it gives, access, coverage, limits, tier, default or opt-in."""
         rows = []
@@ -1011,6 +1237,7 @@ class BusinessSearch:
                        "warning": WARNING})
 
     # ── 5. dedupe_plan (pure) ──
+    @_guarded
     def dedupe_plan(self, records=None) -> dict:
         """Identity rules (no argument), or the duplicate groups among the caller's own records."""
         if records is None:
@@ -1020,8 +1247,16 @@ class BusinessSearch:
             return self._err("records must be a list of objects in the record shape (see record_fields)")
         if not records or len(records) > MAX_DEDUPE_RECORDS:
             return self._err(f"give 1..{MAX_DEDUPE_RECORDS} records per call (got {len(records)})")
-        norm = []
-        for i, r in enumerate(records):
+        known = set(RECORD_FIELDS) | set(_RESULT_ONLY)
+        norm, aliased, ignored = [], {}, {}
+        for r in records:
+            r = dict(r)
+            for k in [k for k in r if k not in known]:    # a misspelt field must not vanish silently
+                alias = _FIELD_ALIASES.get(str(k).strip().lower())
+                if alias and r.get(alias) in (None, "", [], ()):
+                    r[alias], aliased[str(k)] = r[k], alias
+                else:
+                    ignored[str(k)] = ignored.get(str(k), 0) + 1
             kw = {}
             for f in RECORD_FIELDS[1:-3]:
                 v = r.get(f)
@@ -1040,12 +1275,23 @@ class BusinessSearch:
                   for it, g in zip(m["items"], m["groups"]) if len(g) > 1]
         singles = sorted(({"index": g[0], "company_key": it["company_key"]}
                           for it, g in zip(m["items"], m["groups"]) if len(g) == 1), key=lambda s: s["index"])
-        return _scrub({"records": len(records), "unique_companies": len(m["items"]), "groups": groups,
-                       "singletons": singles, "conflicts": m["conflicts"], "generic_keys": m["generic_keys"],
-                       "note": "members are indexes into your list; nothing was stored or fetched",
-                       "warning": WARNING})
+        unknown = []
+        for k, n in sorted(ignored.items()):
+            near = _FIELD_ALIASES.get(k.strip().lower()) or next(iter(difflib.get_close_matches(
+                k.strip().lower(), [f for f in RECORD_FIELDS if f not in ("lat", "lon")], 1, 0.75)), "")
+            unknown.append({"field": k, "records": n, **({"did_you_mean": near} if near else {})})
+        out = {"records": len(records), "unique_companies": len(m["items"]), "groups": groups,
+               "singletons": singles, "conflicts": m["conflicts"], "generic_keys": m["generic_keys"],
+               "field_aliases_applied": aliased, "ignored_fields": unknown,
+               "note": "members are indexes into your list; nothing was stored or fetched", "warning": WARNING}
+        if unknown:
+            out["fields_note"] = ("ignored_fields were NOT used for matching - a record field must be one of "
+                                  "record_fields (see business_dedupe_plan without arguments); a misspelt "
+                                  "phones / website / id_code means fewer duplicates are found")
+        return _scrub(out)
 
     # ── 6. health ──
+    @_guarded
     def health(self, sources=None) -> dict:
         """One cheap live request per source (never cached)."""
         run = _Run()

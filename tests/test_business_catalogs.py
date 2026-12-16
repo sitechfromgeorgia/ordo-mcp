@@ -547,8 +547,8 @@ def test_association_icca_and_eugbc():
     assert calls == ["https://eugbc.net/membership/corporate-members/"] and r["total"] == 7
     by = {i["name"]: i for i in r["items"]}
     assert by["APM TERMINALS POTI"]["website"] == "https://www.apmterminals.com/en/poti"
-    assert by["BANK OF GEORGIA"]["website"] == "http://www.bog.ge/"                     # "BANK OF&nbsp;GEORGIA"
-    assert by["Pontos Maritime LLC"]["website"] == "" and by["Foresight Investment Group"]["website"] == "https://foresight.ge/"
+    assert by["BANK OF GEORGIA"]["website"] == "http://www.bog.ge"                      # "BANK OF&nbsp;GEORGIA"
+    assert by["Pontos Maritime LLC"]["website"] == "" and by["Foresight Investment Group"]["website"] == "https://foresight.ge"
     assert by["OHM Energy Georgia"]["website"] == "" and by["OHM Energy Georgia"]["socials"][0].startswith("https://www.facebook.com/OHM-")
     assert [i["name"] for i in eu.search(query="bank")["items"]] == ["BANK OF GEORGIA", "TBC BANK"]
 

@@ -213,7 +213,7 @@ def test_biznesebi_filters_zero_and_detail():
     assert c["total"] == 30 and c["items"][0]["id"] == "kveba-da-gartoba"
     d = api.company("ecocup")
     assert d["found"] is True and d["name"] == "შპს ეკო კაპი" and d["city_slug"] == "batumi"
-    assert d["phones"] == ["+995555000002"] and d["emails"] == ["info1@example.ge"] and d["website"] == "https://Ecocup.ge"
+    assert d["phones"] == ["+995555000002"] and d["emails"] == ["info1@example.ge"] and d["website"] == "https://ecocup.ge"
     assert api.company("missing-slug")["found"] is False
     n = len(calls)
     for bad in ("", "a/b", "bad?q=1"):
@@ -283,7 +283,7 @@ def test_city24_filters_zero_and_detail():
     d = api.company("batumi/11784/aparthotel-le-port")
     assert d["found"] is True and d["name"] == "Aparthotel Le Port • ლე პორტ აპარტჰოტელი"
     assert d["phones"] == ["+995555000004", "+995555000005", "+995555000006"]
-    assert d["emails"] == ["info1@example.ge"] and d["website"] == "http://leport.ge/"
+    assert d["emails"] == ["info1@example.ge"] and d["website"] == "http://leport.ge"
     assert d["socials"] == ["https://www.facebook.com/leportbatumi/"]
     assert api.company("batumi/99999/none")["found"] is False
     n = len(calls)
@@ -361,7 +361,7 @@ def test_madloba_city_slugs_limits_and_detail():
     d = api.company("batumi/hotels/alliance")
     assert d["found"] is True and d["name"] == 'სასტუმრო "ალიანს პალასი"'
     assert d["phones"] == ["+995555000004", "+995555000005", "+995555000006"]
-    assert d["website"] == "https://alliancepalace.ge/" and d["lat"] == 41.64172105402811
+    assert d["website"] == "https://alliancepalace.ge" and d["lat"] == 41.64172105402811
     assert len(d["socials"]) == 2
     assert api.company("batumi/hotels/missing")["found"] is False
     n = len(calls)

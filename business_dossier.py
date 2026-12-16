@@ -30,7 +30,7 @@ import urllib.robotparser
 from concurrent.futures import ThreadPoolExecutor, wait
 
 import business_common as bc
-from business_api import BusinessSearch, _Cache, _clean, _scrub, _short, extract_contacts
+from business_api import BusinessSearch, _Cache, _clean, _guarded, _scrub, _short, extract_contacts
 from business_common import WARNING, jsonld_blocks, norm_domain, norm_id_code, norm_website
 from court_api import _check_public_url, _html_to_text
 from person_search import _run_with_timeout
@@ -209,6 +209,7 @@ class BusinessDossier:
         return _scrub({"error": msg, "error_code": code, **extra, "warning": WARNING})
 
     # ── 1. website tech profile ──
+    @_guarded
     def web_profile(self, website: str, refresh: bool = False) -> dict:
         """Tech / digital-readiness profile of a company's own website (home page + one contact page)."""
         t0 = time.monotonic()
@@ -293,12 +294,17 @@ class BusinessDossier:
         return out
 
     # ── 2. dossier ──
+    @_guarded
     def dossier(self, id_code: str = "", name: str = "", city: str = "", include_procurement: bool = True,
                 include_permits: bool = True, include_liens: bool = True, include_reportal: bool = True,
-                probe_website: bool = True, refresh: bool = False) -> dict:
-        """One company (ID code, or name + city) with every enabled enrichment section."""
+                probe_website: bool = True, refresh: bool = False, company_key: str = "") -> dict:
+        """One company (ID code, a company_key of business_search, or name + city) with every enabled
+        enrichment section."""
         t0 = time.monotonic()
-        raw, name, city = str(id_code or "").strip(), _clean(name), _clean(city)
+        raw, name, city, key = str(id_code or "").strip(), _clean(name), _clean(city), _clean(company_key)
+        if key.startswith("id:") and not raw:
+            raw, key = key[3:].strip() or key, ""           # an 'id:…' key IS the ID code
+        key = "" if raw else key                            # id_code wins over a key
         code = ""
         if norm_id_code(raw)[1] or (re.fullmatch(r"[\d\s-]+", name) and norm_id_code(name)[1]):
             return self._err("an 11-digit number is a natural person's personal number: the dossier takes the "
@@ -307,9 +313,9 @@ class BusinessDossier:
             code = norm_id_code(raw)[0]
             if not code or not re.fullmatch(r"[\d\s-]+", raw):
                 return self._err("id_code must be the 9-digit ID code of a company")
-        elif len(name) < 2:
-            return self._err("give id_code (9 digits) or name (+ city)")
-        missing, skipped, prov, company, match = [], [], [], None, None
+        elif len(name) < 2 and not key:
+            return self._err("give id_code (9 digits), company_key or name (+ city)")
+        missing, skipped, prov, company, match, similar = [], [], [], None, None, {}
 
         def miss(section, source, reason, error_code):
             row = {"section": section, "source": source, "reason": _short(reason), "error_code": error_code}
@@ -321,14 +327,15 @@ class BusinessDossier:
                            "partial": bool(missing), "elapsed_seconds": round(time.monotonic() - t0, 2),
                            "warning": WARNING})
 
-        query = {"id_code": code} if code else {"name": name, "city": city}
+        query = {"id_code": code} if code else {"company_key": key} if key else {"name": name, "city": city}
         if self.business is None:
             miss("company", "business_search", "not configured", "not_configured")
             if not code:
-                return early(query=query, note="the business sources are not configured: a name cannot be "
-                                               "resolved - call again with the 9-digit id_code")
+                return early(query=query, note="the business sources are not configured: a name or a key cannot "
+                                               "be resolved - call again with the 9-digit id_code")
         else:
-            res = self.business.company(id_code=code, name=name, city=city, refresh=refresh)
+            res = self.business.company(id_code=code, name=name, city=city, refresh=refresh,
+                                        **({"company_key": key} if key else {}))
             if not isinstance(res, dict) or "error" in res:
                 res = res if isinstance(res, dict) else {"error": "unexpected answer of the business sources"}
                 return self._err(res["error"], res.get("error_code") or "http_error")
@@ -341,6 +348,7 @@ class BusinessDossier:
                                                      "call again with the id_code, or with name + city")
             if res.get("found"):
                 company, match = {k: res.get(k) for k in COMPANY_FIELDS}, res.get("match")
+                similar = {k: res[k] for k in ("similar_candidates", "similar_note") if res.get(k)}
                 code = norm_id_code(res.get("id_code"))[0] or code
                 prov += [{"section": "company", "source": s.get("source"), "source_url": s.get("source_url")}
                          for s in res.get("sources") or [] if isinstance(s, dict)]
@@ -484,7 +492,8 @@ class BusinessDossier:
             ("has_email", (company or {}).get("emails") or any(c.get("type") == "email" for c in contacts)),
             ("has_socials", (company or {}).get("socials") or any(c.get("type") == "social" for c in contacts))) if on}
         found = bool(company) or any((gov_src or {}).get("found") for gov_src in (ci, geo))
-        out = {"found": found, "match": match, "query": query, "id_code": code, "company": company, **sections,
+        out = {"found": found, "match": match, "query": query, "id_code": code, "company": company, **similar,
+               **sections,
                "digital_gaps": gaps, "activity_signals": sorted(sig),
                "provenance": [p for i, p in enumerate(prov) if p not in prov[:i]],
                "sources_relied_on_count": len({p["source"] for p in prov if p.get("source")}),

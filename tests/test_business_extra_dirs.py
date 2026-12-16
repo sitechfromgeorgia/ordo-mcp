@@ -144,7 +144,7 @@ def test_phonebook_listing_and_detail():
     assert "/category/sastumroebi-" in calls[-1] and "city" in r_tb["not_applied"]
     d = api.company("akhali-nateba-400000001")
     assert d["found"] is True and d["name"] == "ახალი ნათება" and d["id_code"] == "400000001"
-    assert d["emails"] == ["info1@example.ge"] and d["website"] == "https://newlight.ge/"
+    assert d["emails"] == ["info1@example.ge"] and d["website"] == "https://newlight.ge"
     assert api.company("missing-400000099")["found"] is False
     assert api.company("bad/slug")["error_code"] == "bad_input"
 

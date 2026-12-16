@@ -27,6 +27,7 @@ import re
 import threading
 import time
 import urllib.error
+import unicodedata
 import urllib.parse
 import urllib.request
 from typing import Optional
@@ -180,6 +181,11 @@ AGGREGATOR_HOSTS = ("booking.com", "tripadvisor.com", "airbnb.com", "google.com"
                     "phonebook.ge", "kompas.ge", "ibn.ge", "100doc.ge", "medicard.ge", "korter.ge",
                     "wine.gov.ge", "getwine.ge", "fixup.ge", "bit.ly")
 
+# Brand / chain sites: a property's page there IS its website, but the host is shared by many different
+# businesses, so it is never an identity (no "domain:" key: Sheraton and Le Meridien are not one company)
+SHARED_HOSTS = ("marriott.com", "hilton.com", "radissonhotels.com", "wyndhamhotels.com", "ihg.com", "accor.com",
+                "hyatt.com", "bestwestern.com", "kempinski.com")
+
 _LEGAL_FORMS = ("შპს", "სს", "ი/მ", "ი.მ.", "ი.მ", "იმ", "სპს", "კს", "ა(ა)იპ", "აიპ", "სსიპ", "კოოპერატივი",
                 "შეზღუდული პასუხისმგებლობის საზოგადოება", "სააქციო საზოგადოება", "ინდივიდუალური მეწარმე",
                 "llc", "ltd", "l.l.c", "jsc", "inc", "llp", "gmbh", "ооо", "ао", "ип")
@@ -253,12 +259,20 @@ def _host_in(host: str, hosts) -> bool:
 
 
 def norm_website(url) -> str:
-    """A company's own website as "https://host/path" - "" for social / aggregator / directory links."""
+    """A company's own website as "https://host/path" (scheme and host lowercased, no trailing "/") -
+    "" for social / aggregator / directory links."""
     h = _host(url)
     if not h or "." not in h or _host_in(h, SOCIAL_HOSTS) or _host_in(h, AGGREGATOR_HOSTS):
         return ""
     u = _clean(url)
-    return u if u.lower().startswith(("http://", "https://")) else "https://" + u
+    u = u if u.lower().startswith(("http://", "https://")) else "https://" + u
+    try:
+        p = urllib.parse.urlsplit(u)
+    except ValueError:
+        return ""
+    # scheme and host are case-insensitive: lower them; a trailing "/" is noise (the path's own case is kept)
+    path = p.path if (p.query or p.fragment) else p.path.rstrip("/")
+    return urllib.parse.urlunsplit((p.scheme.lower(), p.netloc.lower(), path, p.query, p.fragment))
 
 
 def norm_domain(url) -> str:
@@ -297,6 +311,7 @@ def norm_id_code(raw) -> tuple:
 
 def _fold(text: str) -> str:
     s = _clean(text).lower()
+    s = "".join(ch for ch in unicodedata.normalize("NFKD", s) if not unicodedata.combining(ch))   # é -> e
     s = "".join(_KA2LAT.get(ch, _RU2LAT.get(ch, ch)) for ch in s)
     for a, b in _LAT_FOLD:
         s = s.replace(a, b)
@@ -335,15 +350,28 @@ def resolve_category(text) -> str:
     return best
 
 
+_QUOTES = re.compile(r"[\"'`„“”«»‚‘’()\[\]{}]")
+_DROP_WORDS = frozenset(_LEGAL_FORMS) | frozenset(_GENERIC_WORDS)
+
+
+def name_core(name) -> str:
+    """The distinctive words of a business name AS WRITTEN: quotes, legal forms and generic words
+    dropped ("სასტუმრო ერა პალასი", "შპს „ერა პალასი“" -> "ერა პალასი"). This is what a source is
+    asked for: a register holds "შპს ერა პალასი" and never matches the query "სასტუმრო ერა პალასი".
+    "" when nothing distinctive is left ("Hotel Georgia")."""
+    words = _QUOTES.sub(" ", _clean(name)).split()
+    kept = [w.strip(",;:|") for w in words if w.strip(",;:|.").lower() not in _DROP_WORDS]
+    return " ".join(w for w in kept if w)
+
+
 def name_key(name) -> str:
     """Script-independent key of a business name: legal forms, quotes, punctuation and generic words
     ("hotel", "სასტუმრო" ...) dropped, Georgian / Cyrillic folded to Latin. "" when fewer than 4
     characters are left (too weak to match on)."""
     s = _clean(name).lower()
-    s = re.sub(r"[\"'`„“”«»‚‘’()\[\]{}]", " ", s)
+    s = _QUOTES.sub(" ", s)
     words = [w for w in re.split(r"[\s,;:|/\\\-–—._]+", s) if w]
-    drop = set(_LEGAL_FORMS) | set(_GENERIC_WORDS)
-    kept = [w for w in words if w not in drop]
+    kept = [w for w in words if w not in _DROP_WORDS]
     key = "".join(_fold(w) for w in kept)
     key = re.sub(r"[^a-z0-9]", "", key)
     return key if len(key) >= 4 else ""
@@ -351,7 +379,8 @@ def name_key(name) -> str:
 
 def identity_keys(rec: dict) -> list:
     """Identity keys of a record, strongest first:
-    "id:<9 digits>", "phone:<9 national digits>", "domain:<host>", "social:<fb|ig>:<handle>",
+    "id:<9 digits>", "phone:<9 national digits>", "domain:<host>" (not for a SHARED_HOSTS chain site),
+    "social:<fb|ig>:<handle>",
     "name:<name_key>|<city slug>" (only when both the name key and the city are known)."""
     keys = []
     if rec.get("id_code"):
@@ -360,7 +389,7 @@ def identity_keys(rec: dict) -> list:
         d = re.sub(r"\D", "", p)
         keys.append("phone:" + d[-9:])
     dom = norm_domain(rec.get("website"))
-    if dom:
+    if dom and not _host_in(dom, SHARED_HOSTS):
         keys.append("domain:" + dom)
     for s in rec.get("socials") or []:
         k = social_key(s)

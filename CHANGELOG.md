@@ -4,6 +4,40 @@ All notable changes to Ordo (`ordo-mcp`) are documented in this file.
 
 ## [Unreleased] — 2026-12-16
 
+### Fixed — Business name lookup, ID code and website normalization (found in live sales use)
+
+- **A `business_search` item now resolves back by name + city.** `business_company`, `business_contacts`
+  and `business_dossier` asked the sources for the name exactly as listed, so `სასტუმრო ერა პალასი`
+  never matched the register's `შპს ერა პალასი` (`found: false`, no candidates). The sources are now
+  asked for the distinctive words (`name_core`: legal forms and generic words dropped;
+  `query.searched_as`), the name as written only as a second try.
+- **Listings already in the response cache join a lookup without a request** (`_cache_related`,
+  `sources_checked[].via: "response_cache"`): the listing-only directories (yell, city24, phonebook,
+  kompas, madloba) cannot be searched by name, so a name lookup used to lose them - and the ID code
+  they publish.
+- **A name lookup keeps the ID code and the registry layer:** when a detail page reveals the ID code,
+  the registers are asked once by that code (`_details`, second round).
+- **`company_key` is accepted by `business_company` and `business_dossier`** (as by
+  `business_contacts`): `id:…` = the ID lookup, other keys from the response cache with no request.
+- **New output:** `similar_candidates` + `similar_note` (same-named records that were NOT merged into
+  the answer), `other_names`; an ambiguous name still returns `candidates` and guesses nothing.
+- **Websites are normalized** (`norm_website`: lowercase scheme and host, no trailing slash; Geostat
+  gave `https://WWW.EXAMPLE.GE`); `domain:` keys are unchanged; `business_contacts` lists
+  `http` / `https` / `www.` variants of one site once.
+- **Merge rules:** domains a single typo apart no longer block a name+city merge (`_near`); hotel-chain
+  hosts (`SHARED_HOSTS`: marriott.com, hilton.com …) give no `domain:` key - two hotels of one chain
+  were merged on it; spellings of one name no longer turn its phone into a "generic" key
+  (`_name_count`); accented Latin letters are folded in name keys (`Méridien` = `Meridien`).
+- **`business_dedupe_plan`** reports unknown record fields (`ignored_fields` with `did_you_mean`,
+  `fields_note`) and accepts `phone` / `email` / `social` / `category` / `web` / `tax_id`
+  (`field_aliases_applied`) - `phone` instead of `phones` used to give `groups: []` silently.
+- **Errors:** every `business_*` method returns `{"error", "error_code"}`; an unexpected exception
+  becomes `error_code: "internal_error"` (`_guarded`); a non-list `sources` is `bad_input`.
+- **Tests:** 11 new offline tests (round trip by name + city with the ID code kept, lookup without the
+  cache, `company_key`, the detail-page ID code, website normalization, merge rules, dedupe field
+  warnings, structured errors); total offline suite: **805 tests** across 28 files. Tool list
+  unchanged (263).
+
 ### Added — 10 Additional Georgian Business Sources (13 -> 23 live sources)
 
 - **`business_extra_dirs_api.py`** (4 general & regional directories):

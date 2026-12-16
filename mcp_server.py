@@ -2302,7 +2302,8 @@ _BUSINESS_CACHE = (
     "merged records returned (`truncated_by_limit` when more were found).\n\n"
     "OUTPUT: `items` - each with name, legal_name, id_code (9 digits, when a register or the listing gives it), "
     "legal_form, categories, nace, size, city, address, phones, emails, website, socials, director, "
-    "`company_key` (pass it to business_contacts), `identity_keys`, `sources` [{source, source_url, source_id}], "
+    "`company_key` (pass it to business_company / business_contacts / business_dossier to get THIS item back), "
+    "`identity_keys`, `sources` [{source, source_url, source_id}], "
     "`sources_count` and `merged_on` (the keys the records were joined on: a name+city merge is weaker than an "
     "ID-code, phone or domain merge; `shares_contact_with` = another company with the same contact but a "
     "different ID code). Also `total_returned`, `total_unique`, `source_counts` (raw rows per source), "
@@ -2322,24 +2323,38 @@ def business_search(category: str = "", city: str = "", query: str = "", sources
 
 @app.tool(description=(
     "ONE company with everything the business sources give about it, merged into a single record with "
-    "provenance. Two ways to ask (id_code wins when both are given):\n"
+    "provenance. Three ways to ask (id_code wins when several are given):\n"
     "- id_code = the company's 9-digit identification code: the Geostat business register, companyinfo.ge and "
     "every directory that can be read by ID code are asked. An 11-digit number is a natural person's personal "
     "number and is refused.\n"
-    "- name (+ city, recommended): the registers and directories are searched by name; when exactly one business "
-    "matches, each source adds at most ONE detail request for it (`match`: exact_name | partial_name). When "
-    "several businesses match, NOTHING is guessed: `found: false, ambiguous: true` and `candidates` [{company_key, "
-    "name, legal_name, id_code, city, address, website}] - ask the user or call again with the id_code.\n\n"
+    "- company_key = the `company_key` of a business_search item or of a candidate - the RELIABLE way back to "
+    "that item: 'id:…' is the ID lookup; 'phone:…' / 'domain:…' / 'social:…' / 'name:…' are answered from the "
+    "response cache with NO request (`match: company_key`; `error_code: not_found` once the cache entry is gone "
+    "- then use name + city).\n"
+    "- name (+ city, recommended): the name may be given as listed ('სასტუმრო ერა პალასი', 'შპს ერა პალასი', "
+    "'Era Palace Hotel') - the sources are asked for its distinctive words (`query.searched_as`), because a "
+    "register never matches a generic word or a legal form; listings already in the response cache (e.g. from "
+    "business_search) join without a request (`sources_checked[].via: response_cache`). When exactly one "
+    "business matches, each source adds at most ONE detail request for it (`match`: exact_name | partial_name); "
+    "an ID code found on the way brings in the registers. When several businesses match, NOTHING is guessed: "
+    "`found: false, ambiguous: true` and `candidates` [{company_key, name, legal_name, id_code, city, address, "
+    "website}] - ask the user or call again with a candidate's company_key or id_code.\n\n"
     "OUTPUT: `found`, `match`, the record (name, legal_name, id_code, legal_form, nace, size, city, address, "
     "phones, emails, website, socials, director, contact_person, categories), `company_key`, `identity_keys`, "
-    "`sources` [{source, source_url, source_id}], `sources_checked` (with `found` per source). Registry facts "
+    "`sources` [{source, source_url, source_id}], `sources_checked` (with `found` per source). "
+    "`similar_candidates` = other records with the same name that were NOT merged into the answer (another ID "
+    "code or website, or no shared contact) - possibly the same business: check them, do not assume. A company "
+    "listed under several names answers under the one asked for; `other_names` lists the rest. `id_code` "
+    "is empty when no source that lists this business publishes it - not proof that it is unregistered. "
+    "Registry facts "
     "(ID code, legal name / form, activity, size, director) come from a register first, contacts from the "
     "business's own listing first. A directory listing is not an official extract: for legal purposes use "
     "registry_company_search. `found: false` is not proof that the company does not exist.\n\n"
     + _BUSINESS_RELAY + _BUSINESS_CACHE +
     "TIME: 3-15 s by ID code; a name lookup makes two rounds (search, then details) - up to ~30 s."))
-def business_company(id_code: str = "", name: str = "", city: str = "", refresh: bool = False) -> dict:
-    return business.company(id_code=id_code, name=name, city=city, refresh=refresh)
+def business_company(id_code: str = "", name: str = "", city: str = "", refresh: bool = False,
+                     company_key: str = "") -> dict:
+    return business.company(id_code=id_code, name=name, city=city, refresh=refresh, company_key=company_key)
 
 
 @app.tool(description=(
@@ -2347,10 +2362,11 @@ def business_company(id_code: str = "", name: str = "", city: str = "", refresh:
     "social | contact_person | director, value, source, source_url, also_in (other sources giving the same "
     "value)}]. A contact_person (with role / phone / email) appears only where a source publishes that person as "
     "the BUSINESS contact; `director` is the register-published director of a legal entity.\n\n"
-    "IDENTIFY THE COMPANY by one of: id_code (9 digits); company_key from business_search ('id:…' = ID lookup, "
-    "'domain:…' = its website, 'phone:…' / 'name:…' / 'social:…' = answered from the response cache while it "
-    "lives - otherwise an error asking for name + city or website); name (+ city) - as in business_company, an "
-    "ambiguous name returns `candidates` and no contacts; or website alone (no register lookup).\n\n"
+    "IDENTIFY THE COMPANY by one of: id_code (9 digits); company_key from business_search ('id:…' = ID lookup; "
+    "'phone:…' / 'domain:…' / 'name:…' / 'social:…' = answered from the response cache while it lives - "
+    "otherwise an error asking for name + city or website; an uncached 'domain:…' key is read as the website "
+    "alone); name (+ city) - as in business_company, an ambiguous name returns `candidates` and no contacts; or "
+    "website alone (no register lookup).\n\n"
     "probe_website (default true) reads the company's OWN website - the home page plus at most one contact page "
     "linked from it - and adds the mailto: / tel: links, e-mails in the text and Facebook / Instagram / LinkedIn "
     "company links found there (`source: 'website'`, source_url = the page). The site's robots.txt is honoured "
@@ -2385,8 +2401,11 @@ def business_sources() -> dict:
     "Without arguments: the identity-key kinds (id:<9-digit code>, phone:<9 digits>, domain:<host>, "
     "social:fb|ig:<handle>, name:<key>|<city>) with their strength, the merge rules and a small example.\n\n"
     "With records = up to 500 objects in the record shape (name, id_code, phones, emails, website, socials, "
-    "city, address, legal_name …, e.g. rows of your own database or CRM; unknown fields are ignored, phones and "
-    "websites are normalized, source / source_id are kept): returns `groups` [{company_key, members (indexes into "
+    "city, address, legal_name …, e.g. rows of your own database or CRM; phones and websites are normalized, "
+    "source / source_id are kept). FIELD NAMES MATTER: a field that is not a record field is NOT used for "
+    "matching and is reported in `ignored_fields` [{field, records, did_you_mean}] - read it before trusting "
+    "`groups: []`; the singular spellings phone / email / social / category, web and tax_id are accepted and "
+    "listed in `field_aliases_applied`. Returns `groups` [{company_key, members (indexes into "
     "your list), merged_on, merged (the combined record)}], `singletons` [{index, company_key}], `conflicts` "
     "(the same phone / domain / social on records with DIFFERENT ID codes - never merged; they get "
     "`shares_contact_with`) and `generic_keys` (a phone or domain on 4+ differently named records: a call "
@@ -2444,10 +2463,14 @@ def business_web_profile(website: str, refresh: bool = False) -> dict:
     "DOSSIER of ONE company from public sources in one call: the company is resolved through the business "
     "sources (as business_company), then enriched IN PARALLEL from the registers. Facts only, each with its "
     "source - no rating and no conclusion.\n\n"
-    "IDENTIFY THE COMPANY: id_code = the 9-digit identification code (best: every section works), or name "
-    "(+ city). An ambiguous name returns `found: false, ambiguous: true` and `candidates` - NOTHING is guessed; "
-    "ask the user or call again with the id_code. An 11-digit number is a natural person's personal number and "
-    "is refused.\n\n"
+    "IDENTIFY THE COMPANY: id_code = the 9-digit identification code (best: every section works), or "
+    "company_key = the key of a business_search item / candidate ('id:…' = the ID code; other keys are answered "
+    "from the response cache, `error_code: not_found` once it is gone), or name (+ city). An ambiguous name "
+    "returns `found: false, ambiguous: true` and `candidates` - NOTHING is guessed; ask the user or call again "
+    "with a candidate's company_key or id_code. Without an ID code (a listing that publishes none) only "
+    "`company`, the name-matched permits and `website_profile` are filled; `similar_candidates` then lists "
+    "same-named records that were NOT merged (one of them may carry the ID code - check it, do not assume). "
+    "An 11-digit number is a natural person's personal number and is refused.\n\n"
     "SECTIONS (switch one off with its flag):\n"
     "- `company`: the merged business record (name, legal_name, id_code, legal_form, nace, size, city, address, "
     "phones, emails, website, socials, director, sources).\n"
@@ -2482,11 +2505,11 @@ def business_web_profile(website: str, refresh: bool = False) -> dict:
     "business sources and the website again."))
 def business_dossier(id_code: str = "", name: str = "", city: str = "", include_procurement: bool = True,
                      include_permits: bool = True, include_liens: bool = True, include_reportal: bool = True,
-                     probe_website: bool = True, refresh: bool = False) -> dict:
+                     probe_website: bool = True, refresh: bool = False, company_key: str = "") -> dict:
     return business_dossier_api.dossier(
         id_code=id_code, name=name, city=city, include_procurement=include_procurement,
         include_permits=include_permits, include_liens=include_liens, include_reportal=include_reportal,
-        probe_website=probe_website, refresh=refresh)
+        probe_website=probe_website, refresh=refresh, company_key=company_key)
 
 
 # ── Prompts (legal workflows) ────────────────────────────────

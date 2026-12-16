@@ -371,6 +371,36 @@ def test_dossier_by_name_and_city(monkeypatch):
     assert out["governance"]["geostat"]["found"] and out["liens"]["total"] == 1 and not out["partial"]
 
 
+def test_dossier_by_company_key(monkeypatch):
+    bd, w, _ = make(monkeypatch)
+    out = bd.dossier(company_key=f"id:{ID1}")                            # an id key IS the ID code
+    assert w["business"].calls == [("company", (), {"id_code": ID1, "name": "", "city": "", "refresh": False})]
+    assert out["found"] and out["id_code"] == ID1 and out["query"] == {"id_code": ID1} and out["governance"]
+    similar = [{"company_key": f"id:{ID2}", "name": "შპს კოლხეთი 2", "id_code": ID2}]
+    res = dict(COMPANY, match="company_key", query={"company_key": "phone:555000001"}, id_code="",
+               similar_candidates=similar, similar_note="other records with the same name that were NOT merged")
+    bd, w, _ = make(monkeypatch, business=Wrapper(company=res))
+    out = bd.dossier(company_key=" phone:555000001 ")                    # another key: resolved by the business layer
+    assert w["business"].calls == [("company", (), {"id_code": "", "name": "", "city": "", "refresh": False,
+                                                     "company_key": "phone:555000001"})]
+    assert out["found"] and out["match"] == "company_key" and out["id_code"] == ""
+    assert out["similar_candidates"] == similar and "NOT merged" in out["similar_note"]      # the pointer is kept
+    assert {s["section"] for s in out["skipped_sections"]} >= {"governance", "accounting", "procurement", "liens"}
+    assert not any(w[k].calls for k in ("companyinfo", "geostat", "reportal", "eproc", "lien_registry"))
+    gone = {"error": "phone:555000009 is no longer in the response cache", "error_code": "not_found"}
+    bd, _, _ = make(monkeypatch, business=Wrapper(company=gone))
+    assert bd.dossier(company_key="phone:555000009")["error_code"] == "not_found"
+    bd, w, _ = make(monkeypatch)
+    bd.dossier(id_code=ID1, company_key="phone:555000001")               # id_code wins over a key
+    assert w["business"].calls[0][2] == {"id_code": ID1, "name": "", "city": "", "refresh": False}
+    assert bd.dossier(company_key=f"id:{PN}")["error_code"] == "bad_input"
+    assert "company_key" in bd.dossier()["error"]
+    assert BusinessDossier().dossier(company_key="phone:555000001")["found"] is False       # not configured: no guess
+    bd, _, _ = make(monkeypatch, business=Wrapper("raise", company={}))
+    boom = bd.dossier(id_code=ID1)
+    assert boom["error_code"] == "internal_error" and "boom" in boom["error"] and boom["warning"] == WARNING
+
+
 def test_dossier_ambiguous_name_guesses_nothing(monkeypatch):
     cands = [{"company_key": f"id:{ID1}", "name": "Kolkheti"}, {"company_key": f"id:{ID2}", "name": "Kolkheti 2"}]
     amb = {"found": False, "ambiguous": True, "query": {"name": "Kolkheti", "city": ""}, "candidates": cands,
@@ -526,7 +556,9 @@ def test_mcp_tools_exist_and_forward(monkeypatch):
     assert mcp_server.business_dossier(id_code=ID1, include_liens=False, refresh=True) == {"ok": "dossier"}
     assert seen[-1] == ("dossier", {"id_code": ID1, "name": "", "city": "", "include_procurement": True,
                                     "include_permits": True, "include_liens": False, "include_reportal": True,
-                                    "probe_website": True, "refresh": True})
+                                    "probe_website": True, "refresh": True, "company_key": ""})
+    mcp_server.business_dossier(company_key="phone:555000001")
+    assert seen[-1][1]["company_key"] == "phone:555000001" and "company_key" in names["business_dossier"].description
 
 
 if __name__ == "__main__":

@@ -435,13 +435,22 @@ Cross-source discovery, contact lookup, website digital-readiness profiling and 
 | Tool | Purpose |
 |---|---|
 | `business_search` | Search Georgian businesses by category and/or name (optionally in one city) in parallel across public directories and registers; merges duplicates across sources and reports `source_counts`, `missing_sources`, `skipped_sources`, `partial`, `cache` |
-| `business_company` | Single normalized company card by 9-digit ID code or name (+ city), combining registers and directory detail pages |
+| `business_company` | Single normalized company card by 9-digit ID code, by a `company_key` from `business_search`, or by name (+ city), combining registers, directory detail pages and listings already in the response cache; `similar_candidates` for same-named records that were not merged |
 | `business_contacts` | Business contacts only (`phone`, `email`, `website`, `social`, `contact_person`, `director`) with per-contact provenance; optional SSRF-guarded, robots.txt-respecting single-site `probe_website` |
 | `business_sources` | Full catalogue of business sources: fields, filters, coverage, robots.txt/ToS limits, tier, default vs opt-in, and deliberately excluded sources |
-| `business_dedupe_plan` | Pure identity-key rules and union-find deduplication plan for caller-supplied company records (up to 500 per call, no network, no writes) |
+| `business_dedupe_plan` | Pure identity-key rules and union-find deduplication plan for caller-supplied company records (up to 500 per call, no network, no writes); unknown record fields are reported in `ignored_fields` (with `did_you_mean`), singular spellings such as `phone` are accepted (`field_aliases_applied`) |
 | `business_health` | Live check (one cheap uncached request per source) reporting HTTP status, record count, latency and `error_code` (`blocked`, `rate_limited`, `captcha_required`, `layout_changed`) |
 | `business_web_profile` | Objective technical & digital-readiness profile of one website (HTTPS, mobile viewport, CMS/stack, Schema.org/OpenGraph, languages, booking/payment/chat/analytics widgets, on-site contacts, factual `gaps`; SSRF-guarded, robots.txt-respecting, cached 14d) |
-| `business_dossier` | One-call public-data company dossier combining registers & contacts, governance (`companyinfo` + `geostat`), SARAS `reportal` size category/sanctions, public procurement (tenders, CMR, black/white lists), construction permits, liens and `business_web_profile`, plus objective `digital_gaps` / `activity_signals` and provenance |
+| `business_dossier` | One-call public-data company dossier combining registers & contacts, governance (`companyinfo` + `geostat`), SARAS `reportal` size category/sanctions, public procurement (tenders, CMR, black/white lists), construction permits, liens and `business_web_profile`, plus objective `digital_gaps` / `activity_signals` and provenance; takes `id_code`, `company_key` or name (+ city) |
+
+**Name lookup — getting a `business_search` item back.** Every item carries a `company_key`; pass it to `business_company`, `business_contacts` or `business_dossier` and you get that item again (`id:…` = the ID lookup, any other key is answered from the response cache with no request). A lookup by `name` (+ `city`) works with the name exactly as listed:
+
+- **Generic words and legal forms are not sent to the sources.** `სასტუმრო ერა პალასი`, `შპს „ერა პალასი“` and `Era Palace Hotel LLC` are searched as their distinctive words (`query.searched_as: ["ერა პალასი"]`) — a register holds `შპს ერა პალასი` and never matches `სასტუმრო …`. The name as written is tried second, only if the first try found nothing.
+- **Listings already in the response cache join without a request** (`sources_checked[].via: "response_cache"`): several directories (`yell`, `city24`, `phonebook`, `kompas`, `madloba` …) have category listings only and cannot be searched by name, so the rows a previous `business_search` returned are what links the name to them — and to the ID code they publish.
+- **The ID code is kept.** When a detail page reveals the ID code the listing lacked, the registers are asked once by that code, so a name lookup returns the same registry layer (legal name / form, NACE, size, director) as an ID lookup. `id_code: ""` means that no source listing this business publishes it — not that it is unregistered.
+- **Nothing is guessed.** Several matching businesses → `found: false, ambiguous: true` + `candidates` (each with its `company_key`). One match plus same-named records the merge rules kept apart (another ID code, another website, no shared contact) → the match and `similar_candidates`. A company listed under several names answers under the one asked for (`other_names` lists the rest).
+- **Merge rules worth knowing:** two domains a single typo apart are not "different websites" (a misspelt website in a register does not split a company); a page on a hotel-chain site (`marriott.com`, `hilton.com` …) is kept as the `website` but is never an identity key; spellings of one name do not make a shared phone a "generic" number. Websites are returned with a lowercased scheme and host and no trailing slash; `domain:` keys are unchanged.
+- **Errors are data.** Every `business_*` tool returns `{"error", "error_code"}` (`bad_input`, `not_found`, `internal_error` …) instead of raising.
 
 **Sources and limits:**
 
@@ -616,7 +625,7 @@ Unset means direct requests (and the 403 stays). Any SOCKS5-only egress can be b
 ### Development and tests
 
 ```sh
-# offline suite (no network): 794 tests + 7 smoke checks
+# offline suite (no network): 805 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py

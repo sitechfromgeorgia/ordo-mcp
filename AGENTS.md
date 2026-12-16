@@ -106,7 +106,7 @@ Modules:
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 794 tests in 28 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 805 tests in 28 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -178,11 +178,12 @@ truth, disk cache + incremental refresh, per-call cap, consolidated short-circui
 `test_courts` (71), `test_deadlines_fees` (37), `test_agencies` (38; agencies, regulators,
 SAO report page), `test_registries` (43; incl. the supplier-list `q=` path), `test_saras` (22),
 `test_reportal` (29), `test_municipal` (47), `test_msmaps` (24), `test_tbilisi` (34), `test_property_permits` (33), `test_procurement` (31), `test_person_search`
-(22 sources), `test_business` (36; core, merge, cache, fan-out, probe_website, MCP tools),
+(22 sources), `test_business` (46; core, merge, cache, fan-out, probe_website, MCP tools, search → name / company_key
+round trip, website normalization, structured errors),
 `test_business_catalogs` (31; gobatumi, tradewithgeorgia, compania, 4 associations),
 `test_business_directories` (20; yell, biznesebi, city24, madloba), `test_business_extra_dirs` (10;
 infoajara, phonebook, kompas, ibn), `test_business_verticals` (31; 100doc, medicard, korter, wine_gov,
-getwine, fixup), `test_business_dossier` (21;
+getwine, fixup), `test_business_dossier` (22;
 website tech analyzer, SSRF/robots web_profile, parallel dossier assembly, privacy scrubbing),
 `test_party_declarations`,
 `test_ssrf_guard`, `test_mcp_registry` (tool registry + wrapper-signature binding: every tool
@@ -890,7 +891,25 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   `fixup`), 4 associations (`bag`, `icca`, `eugbc`, `amcham` [all opt-in]). Deliberately not wrapped:
   `gcci.ge`, `08.ge`, `1020.ge`, `dentos.ge`, `bia.ge`, `infoshop.ge`, `2gis.ge`, `georgiayp.com`.
 - Union-find dedupe over `id` / `phone` / `domain` / `social` / `name+city` keys (never merges distinct
-  9-digit ID codes; generic phones/domains on 4+ differently named records excluded from merge keys).
+  9-digit ID codes; generic phones/domains on 4+ differently named records excluded from merge keys -
+  spellings of one name, where one contains another, count once: `_name_count`). The name+city merge is
+  vetoed by different own websites, except domains one typo apart (`_near`: a misspelt register website).
+  `business_common.SHARED_HOSTS` (hotel-chain sites) are kept as `website` but give no `domain:` key.
+  `norm_website` lowercases scheme + host and drops the trailing slash (`_combine` re-normalizes cached rows).
+- **Name lookup** (`BusinessSearch._company`): the sources are asked for `name_core(name)` (legal forms and
+  generic words dropped - a register never matches "სასტუმრო …"), the name as written only as a second try
+  (`query.searched_as`). The live rows are pooled with response-cache records (`_cache_related`: the same
+  name in the city + two hops over identity keys, keys on > `FOLLOW_MAX` records not followed; NO request) -
+  the only way to reach the listing-only directories (yell, city24, phonebook, kompas, madloba) by name.
+  Pools are ordered by source (`_pool`, as `search` builds them) and merged with `same_listing=True` (one
+  source + source_id = a list row and its own detail page). Match tiers (`_tier`): 0 written the same, 1 same
+  name key, 2 / 3 partial; several groups in the best tier = `ambiguous` + `candidates`, never a guess; after
+  the detail round the same-named groups are re-merged, the rest are `similar_candidates`. `_details`: one
+  detail request per source, and a second round by ID code when a detail page revealed it.
+- `company_key` (`_by_key`): accepted by `business_company`, `business_contacts`, `business_dossier`; `id:` =
+  the ID lookup (+ cached listings of that company), other kinds from the response cache only
+  (`error_code: not_found` when gone). Every public method is wrapped by `_guarded` (an exception becomes
+  `{"error", "error_code": "internal_error"}`). `dedupe_plan` reports `ignored_fields` / `field_aliases_applied`.
 - Personal data: business contacts only; 11-digit personal numbers stripped / sole-proprietor register
   rows excluded (`excluded_natural_persons`); `probe_website` uses `_check_public_url` + `_safe_opener()`
   and honours each host's `robots.txt`.
