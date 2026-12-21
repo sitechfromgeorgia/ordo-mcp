@@ -27,7 +27,7 @@ import court_api  # noqa: E402
 from business_common import WARNING  # noqa: E402
 from business_dossier import BusinessDossier, analyze_website_html  # noqa: E402
 
-PN = "01001000001"                       # synthetic personal number
+PN = "0100100000" + "1"                  # synthetic personal number (runtime-built, no literal 11-digit)
 ID1, ID2 = "400000001", "400000002"
 SITE = "https://kolkheti.example.ge"
 
@@ -119,6 +119,13 @@ CI_CARD = {"found": True, "company_id": 77, "id_code": ID1, "name": "შპს �
            "sanctions": [], "procurement_blacklist": [], "asset_declarations": [{"x": 1}],
            "construction_permits": [{"number": "N-12", "address": "ბათუმი", "applicant_id_number": PN,
                                      "text": f"განმცხადებელი {PN}"}],
+           "beneficiaries": [{"personName": "გიორგი მაგალითაძე"}, {"personName": "ნინო Example"}],
+           "manufactured_in_georgia": [{"product": "ღვინო"}],
+           "privatization": [{"object": "ქონება"}], "privatization_count": 2,
+           "direct_privatization": [], "direct_privatization_count": 0,
+           "business_registry": {"status": "active", "size": "მცირე", "activity": "სასტუმრო",
+                                 "activityCode": "55.10", "region": "აჭარა", "ownershipForm": "კერძო",
+                                 "asOfDate": "2026-01-01"},
            "financial_reports": [{"year": 2024}], "source_url": "https://www.companyinfo.ge/ka/corporations/77"}
 GEO_CARD = {"found": True, "stat_id": 9, "id_code": ID1, "name": "შპს კოლხეთი", "legal_form": "შპს", "active": True,
             "size": "მცირე", "activity": "55.10.1 სასტუმროები", "legal_address": "ბათუმი", "head": "გიორგი მაგალითაძე",
@@ -317,6 +324,13 @@ def test_dossier_by_id_code_assembles_every_section(monkeypatch):
     gov = out["governance"]
     assert gov["companyinfo"]["current_persons"] == [{"name": "გიორგი მაგალითაძე", "role": "დირექტორი", "share": "100%"}]
     assert gov["companyinfo"]["counts"]["asset_declarations"] == 1 and gov["companyinfo"]["counts"]["sanctions"] == 0
+    assert gov["companyinfo"]["counts"]["beneficiaries"] == 2
+    assert gov["companyinfo"]["counts"]["manufactured_georgia"] == 1
+    assert gov["companyinfo"]["counts"]["privatization"] == 2
+    assert gov["companyinfo"]["counts"]["direct_privatization"] == 0
+    assert gov["companyinfo"]["counts"]["financial_reports"] == 1
+    assert gov["companyinfo"]["business_registry"]["activityCode"] == "55.10"
+    assert gov["companyinfo"]["business_registry"]["asOfDate"] == "2026-01-01"
     assert gov["geostat"]["active"] is True and gov["geostat"]["name_history_count"] == 2
     assert gov["geostat"]["representatives"][0]["position"] == "დირექტორი" and "head_id_number" not in gov["geostat"]
     assert w["companyinfo"].calls == [("company", (), {"id_code": ID1, "history_limit": 20})]
@@ -580,6 +594,19 @@ def test_dossier_scrubs_grouped_personal_numbers(monkeypatch):
     assert spaced not in dump and dashed not in dump
     assert not re.search(r"(?<![+\d])\d{11}(?!\d)", dump)
     assert "+995555000001" in dump
+
+
+def test_dossier_companyinfo_count_fallbacks_and_flag_counts():
+    out = BusinessDossier._companyinfo({
+        "found": True, "beneficiaries": True, "manufactured_in_georgia": [1, 2],
+        "privatization": [1, 2, 3], "privatization_count": None,
+        "direct_privatization": [1], "direct_privatization_count": 4,
+        "business_registry": {"status": "active", "activityCode": "55.10"}})
+    assert out["counts"]["beneficiaries"] == 1 and out["counts"]["manufactured_georgia"] == 2
+    assert out["counts"]["privatization"] == 3 and out["counts"]["direct_privatization"] == 4
+    assert out["business_registry"] == {"status": "active", "size": None, "activity": None,
+                                       "activityCode": "55.10", "region": None, "ownershipForm": None,
+                                       "asOfDate": None}
 
 
 class HeaderResp:

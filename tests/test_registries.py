@@ -23,6 +23,7 @@ from registries_api import (CompanyInfoAPI, CompanyRegistryAPI, GeostatRegisterA
                             ProcurementListsAPI, PropertyRegistryAPI)
 
 BOG = "204378869"
+PN1, PN2 = "0100000000" + "1", "0100000000" + "2"   # synthetic 11-digit personal numbers (runtime-built)
 FIX_REG = Path(__file__).resolve().parent / "fixtures" / "registries"
 
 
@@ -357,9 +358,9 @@ def test_company_detail_by_id_code_resolves_validates_and_misses(monkeypatch):
 
 def test_company_detail_by_id_code_scrubs_11_digit_query(monkeypatch):
     api, _ = _enreg_detail(monkeypatch, search_page=enreg_page([], 0) + "ჩანაწერები არ მოიძებნა")
-    res = api.company_detail_by_id_code("99999999999")
+    res = api.company_detail_by_id_code(PN1)
     dump = json.dumps(res, ensure_ascii=False)
-    assert "99999999999" not in dump and not re.search(r"\d{11}", dump)
+    assert PN1 not in dump and not re.search(r"\d{11}", dump)
     assert res["query"]["id_code"] == "[redacted]"
 
 
@@ -752,25 +753,59 @@ def test_companyinfo_unknown_ids_are_not_found(monkeypatch):
     assert api.person(99999999)["found"] is False
 
 
-def test_companyinfo_status_whitelist_and_dedupe(monkeypatch):
-    rows = [{"id": 1, "idCode": " 204378869", "name": "junk"},
-            {"id": 2, "idCode": BOG, "name": "სს საქართველოს ბანკი", "registrationDate": {"date": "1994-01-01"}},
-            {"id": 3, "idCode": "000000001", "legalForm": "1"}]
+def test_companyinfo_filters_status_passthrough_and_dedupe(monkeypatch):
+    rows = [{"id": 1, "idCode": "\xa0204378869", "name": "junk"},
+            {"id": 2, "idCode": BOG, "name": "სს საქართველოს ბანკი", "registrationDate": {"date": "1994-01-01"},
+             "legalForm": "5", "privatization": True, "directPrivatization": True,
+             "manufacturedInGeorgia": [{"product": "X"}], "businessRegistry": {"status": "active"}},
+            {"id": 3, "idCode": "900000002", "legalForm": "1"}]
     api, seen = _ci(monkeypatch, {"corporations/search": {"items": rows, "totalItems": 3}})
-    assert "error" in api.search_companies(name="ბანკი", status="X")
-    res = api.search_companies(name="ბანკი", status="registered")
-    assert seen[-1][1]["status"] == "რეგისტრირებულია"
+    res = api.search_companies(name="ბანკი", status="რეორგანიზებულია")
+    assert seen[-1][1]["status"] == "რეორგანიზებულია"
     assert [i["company_id"] for i in res["items"]] == [2]
     assert res["excluded_individual_entrepreneurs"] == 1 and res["duplicates_removed"] == 1
+    assert {"privatization", "directPrivatization", "manufacturedInGeorgia", "businessRegistry"} <= set(
+        res["items"][0]["flags"])
+    # friendly alias and arbitrary (non-empty) status pass-through
+    api.search_companies(name="ბანკი", status="registered")
+    assert seen[-1][1]["status"] == "რეგისტრირებულია"
+    api.search_companies(name="ბანკი", status="X")
+    assert seen[-1][1]["status"] == "X"
+    # filter-only queries work without a name or id
+    res = api.search_companies(legal_form="4", status="აქტიური")
+    assert seen[-1][1] == {"page": 1, "legalForm": "4", "status": "აქტიური"}
+    assert res["filters"] == {"legalForm": "4", "status": "აქტიური"}
+    api.search_companies(name="ბანკი", address="გაგარინის", email="office@example.ge",
+                         registered_after="2024-01-01", registered_before="2024-12-31", page=2)
+    assert seen[-1][1] == {"page": 2, "name": "ბანკი", "address": "გაგარინის", "email": "office@example.ge",
+                           "registered_after": "2024-01-01", "registered_before": "2024-12-31"}
+    api.search_companies(name="ბანკი", id_code="900000001")
+    assert seen[-1][1]["name"] == "ბანკი" and seen[-1][1]["idCode"] == "900000001"
+    assert "error" in api.search_companies()
+    assert "error" in api.search_companies(legal_form="11")
+    assert "error" in api.search_companies(registered_after="2024/01/01")
+    assert "error" in api.search_companies(registered_before="2024-02-30")
+    assert "error" in api.search_companies(id_code=PN1)
 
 
-def test_companyinfo_people_match_flags(monkeypatch):
-    rows = [{"id": 1, "name": ": გიორგი ტესტაძე", "idNumber": "01000000001"},
-            {"id": 2, "name": "გიორგი ტესტაძე", "idNumber": "01000000002"}]
-    api, _ = _ci(monkeypatch, {"people/search": {"items": rows, "totalItems": 2}})
-    res = api.search_people(name="გიორგი ტესტაძე")
+def test_companyinfo_company_people_search_single_word_fields(monkeypatch):
+    rows = [{"id": 1, "name": ": გიორგი ტესტაძე", "idNumber": PN1, "address": "საიდუმლო ქ. 1",
+             "compCnt": "1", "legalForm": "შპს", "companyId": 700001, "nationality": "საქართველო",
+             "dataDeclarations": False, "sanctionPersons": True},
+            {"id": 2, "name": "გიორგი ტესტაძე", "idNumber": PN2, "address": None,
+             "compCnt": "0", "legalForm": None, "companyId": None, "nationality": "საფრანგეთი"}]
+    api, seen = _ci(monkeypatch, {"people/search": {"items": rows, "totalItems": 2}})
+    res = api.search_people(name="გიორგი")
+    assert seen[-1] == ("people/search", {"page": 1, "name": "გიორგი"})
     assert res["items"][0]["name"] == "გიორგი ტესტაძე" and res["candidate_identities"] == 2
+    assert res["items"][0]["comp_count"] == "1" and res["items"][0]["legal_form"] == "შპს"
+    assert res["items"][0]["company_id"] == 700001 and res["items"][0]["flags"] == ["sanctionPersons"]
+    assert "address" not in res["items"][0]
     assert all(i["match"] == "name_only" for i in res["items"]) and "identity_warning" in res
+    api.search_people(address="თბილისი", nationality="საქართველო", page=2)
+    assert seen[-1] == ("people/search", {"page": 2, "address": "თბილისი", "nationality": "საქართველო"})
+    assert "error" in api.search_people()
+    assert "error" in api.search_people(id_number="123")
 
 
 # ── Geostat ─────────────────────────────────────────────────────
@@ -819,6 +854,188 @@ def test_geostat_representatives_total(monkeypatch):
 def test_geostat_spacing_below_api_limit():
     # the API allows 300 requests / 60 s; keep at most half of that
     assert 60 / GeostatRegisterAPI().rate_limit <= 150
+
+
+def test_companyinfo_company_surfaces_beneficiaries_priv_reports_and_flags(monkeypatch):
+    corp = {
+        "corporation": {"idCode": "900000001", "name": "შპს ტესტ კომპანია",
+                        "registrationDate": {"date": "2020-01-02 00:00:00.000000"},
+                        "address": "საქართველო, თბილისი, ტესტის ქ. 1", "email": "office@example.ge",
+                        "updateDate": {"date": "2026-11-01 00:00:00.000000"}},
+        "legalForm": "5", "legalFormKa": "სააქციო საზოგადოება", "status": "აქტიური",
+        "corporationAffiliations": [{
+            "personId": 800001, "personName": ": თეონა ტესტაძე", "personIdNumber": "", "personNationality": "საქართველო",
+            "exPerson": False, "role": "დირექტორი", "share": 100, "date": "December 02, 2026",
+            "document_link": "/uploads/docs/x.pdf", "registration_number": "B1",
+            "dataDeclarations": True, "sanctionPersons": False, "indirectSanctionPersons": True}],
+        "beneficiaries": [{"personId": 800001, "personName": "თეონა ტესტაძე"}],
+        "manufacturedInGeorgia": [{"product": "პროდუქტი", "document_link": "/uploads/m.pdf"}],
+        "privatization": [{"object": "ქონება", "document_link": "/uploads/p.pdf"}],
+        "directPrivatization": [],
+        "businessRegistry": {"status": "active", "size": "მცირე", "activity": "სასტუმრო",
+                             "activityCode": "55.10", "region": "აჭარა", "ownershipForm": "კერძო",
+                             "asOfDate": "2026-01-01"},
+        "shareHolders": [["Person", "Share"], "Person", "Share"],   # live malformed pass-through
+        "financialReports": [{"year": 2025, "categories": ["PIE", "I"], "files": [
+            {"period": "annual", "kind": "individual", "language": "ka", "submittedAt": "2026-05-11",
+             "fileId": "1001", "pdfUrl": "/reportal/204/900000001_1001.pdf"},
+            {"period": "annual", "kind": "individual", "language": "ka", "submittedAt": "2026-05-11",
+             "fileId": "1002", "pdfUrl": "/uploads/bad.pdf"}]}],
+    }
+    info = {"companyId": 700001, "companyName": "შპს ტესტ კომპანია", "companyIdCode": "900000001",
+            "companyStatus": "რეორგანიზებულია", "persons": [], "reorganisations": {"type1": []},
+            "privatization": 2, "directPrivatization": 1}
+    api, _ = _ci(monkeypatch, {"getcorporation/": 700001, "corporations/": corp, "company-info/": info,
+                               "corporation-person-info/": {"ownership": []}})
+    res = api.company(id_code="900000001", history_limit=5)
+    assert res["found"] is True and res["company_status"] == "რეორგანიზებულია"
+    assert res["beneficiaries"] == [{"personId": 800001, "personName": "თეონა ტესტაძე"}]
+    assert res["manufactured_in_georgia"] == [{"product": "პროდუქტი"}]
+    assert res["privatization_count"] == 2 and res["direct_privatization_count"] == 1
+    assert res["privatization"] == [{"object": "ქონება"}] and res["direct_privatization"] == []
+    assert res["business_registry"]["activityCode"] == "55.10"
+    assert res["shareholders"] == [["Person", "Share"], "Person", "Share"]
+    files = res["financial_reports"][0]["files"]
+    assert files[0]["file_id"] == "1001"
+    assert files[0]["pdf_url"] == "https://companyinfo.ge/reportal/204/900000001_1001.pdf"
+    assert files[1]["file_id"] == "1002" and "pdf_url" not in files[1]
+    row = res["role_history"][0]
+    assert row["person_nationality"] == "საქართველო" and row["data_declarations"] is True
+    assert row["sanction_persons"] is False and row["indirect_sanction_persons"] is True
+    dump = json.dumps(res, ensure_ascii=False)
+    assert "/uploads/" not in dump and "https://companyinfo.ge/reportal/" in dump
+    # same status and null privatization lists: no redundant/absent keys
+    api2, _ = _ci(monkeypatch, {
+        "corporations/": {"corporation": {"idCode": "900000001", "name": "X"}, "status": "აქტიური",
+                          "legalForm": "4", "privatization": None, "directPrivatization": None},
+        "company-info/": {"companyStatus": "აქტიური", "privatization": 0, "directPrivatization": 0},
+        "corporation-person-info/": {}})
+    r2 = api2.company(company_id=700002)
+    assert "company_status" not in r2 and "privatization" not in r2 and "direct_privatization" not in r2
+
+
+def test_companyinfo_person_extra_fields_and_row_flags(monkeypatch):
+    person = {"person": {"name": ": თეონა ტესტაძე", "idNumber": PN1, "nationality": "საქართველო",
+                         "companyId": 700001, "personLegalForm": "შპს",
+                         "address": "საიდუმლო ქ. 1"},
+              "affiliations": [{"companyId": 700001, "companyName": "შპს ტესტ კომპანია", "idCode": "900000001",
+                                "role": "დირექტორი", "date": "December 02, 2026", "ex": False,
+                                "documentLink": "/uploads/y.pdf", "privatization": True,
+                                "directPrivatization": True, "manufacturedInGeorgia": [{"x": 1}],
+                                "businessRegistry": {"status": "active"}}],
+              "ownership": [], "sanctionPersons": [], "indirectSanctionPersons": [], "dataDeclarations": []}
+    api, _ = _ci(monkeypatch, {"people/": person})
+    res = api.person(800001)
+    assert res["person_legal_form"] == "შპს" and res["company_id"] == 700001
+    assert set(res["roles"][0]["company_flags"]) == {"privatization", "directPrivatization",
+                                                     "manufacturedInGeorgia", "businessRegistry"}
+    assert "address" not in res and "საიდუმლო ქ. 1" not in json.dumps(res, ensure_ascii=False)
+    assert "/uploads/" not in json.dumps(res, ensure_ascii=False)
+
+
+def test_companyinfo_entity_lookup_typeahead_and_privacy(monkeypatch):
+    companies = ([{"id": 700001, "name": "შპს ტესტ კომპანია", "idCode": " 900000001 "},
+                  {"id": 700002, "name": ": შპს მეორე", "idCode": "900000002"}]
+                 + [{"id": 700003 + i, "name": f"შპს {i}", "idCode": f"9000001{i:02d}"} for i in range(10)])
+    api, seen = _ci(monkeypatch, {"company/": companies})
+    res = api.entity_lookup("ბანკი")
+    assert seen[-1][0] == "company/" + urllib.parse.quote("ბანკი", safe="")
+    assert res["kind"] == "company" and res["count"] == 10 and res["source_url"].endswith("/ka")
+    assert res["items"][0] == {"id": 700001, "name": "შპს ტესტ კომპანია", "id_code": "900000001"}
+    assert res["items"][1]["name"] == "შპს მეორე" and "typeahead" in res["note"]
+    persons = [{"id": 800001, "name": "თეონა ტესტაძე", "idNumber": PN1, "nationality": "საქართველო"},
+               {"id": 800002, "name": "გიორგი ტესტაძე", "idNumber": "900000003", "nationality": "საქართველო"}]
+    api, seen = _ci(monkeypatch, {"person/": persons})
+    res = api.entity_lookup("გიორგი", kind="person")
+    assert seen[-1][0] == "person/" + urllib.parse.quote("გიორგი", safe="")
+    assert res["items"][0]["id_number"] == "" and res["items"][0]["id_number_withheld"] is True
+    assert PN1 not in json.dumps(res, ensure_ascii=False)
+    assert res["items"][1]["id_number"] == "900000003" and res["items"][1]["id_number_withheld"] is False
+    assert "error" in api.entity_lookup("ab") and "error" in api.entity_lookup("ბანკი", kind="other")
+
+
+def test_companyinfo_relationship_graph_caps_and_errors(monkeypatch):
+    graph = {
+        "nodes": [
+            {"id": "company700001", "label": "შპს ტესტ კომპანია", "idCode": "900000001", "group": "company",
+             "legalForm": "4", "status": "აქტიური", "hasPrivatization": True, "hasDirectPrivatization": False},
+            {"id": "person800001", "label": "თეონა ტესტაძე", "idCode": "900000002", "group": "user"},
+            {"id": "person800002", "label": "გიორგი ტესტაძე", "idCode": "900000003", "group": "user"},
+        ],
+        "edges": [{"from": "person800001", "to": "company700001", "is_new": "1"},
+                  {"from": "person800002", "to": "company700001", "is_new": "0"}],
+    }
+    api, seen = _ci(monkeypatch, {"relationship-graph": graph})
+    res = api.relationship_graph(company_id=700001, level=2)
+    assert seen[-1] == ("relationship-graph", {"company": "700001", "level": 2})
+    assert res["nodes_count"] == 3 and res["edges_count"] == 2 and res["truncated"] is False
+    assert res["nodes"][0]["legalForm"] == "4" and res["nodes"][0]["status"] == "აქტიური"
+    assert res["nodes"][0]["hasPrivatization"] is True and res["nodes"][0]["hasDirectPrivatization"] is False
+    assert res["edges"][0] == {"from": "person800001", "to": "company700001", "is_new": "1", "is_new_bool": True}
+    assert res["edges"][1]["is_new"] == "0" and res["edges"][1]["is_new_bool"] is False
+    assert res["source_url"] == "https://www.companyinfo.ge/ka"
+    capped = api.relationship_graph(company_id=700001, max_nodes=2, max_edges=1)
+    assert capped["nodes_count"] == 2 and capped["edges_count"] == 1 and capped["truncated"] is True
+    assert capped["nodes_total"] == 3 and capped["edges_total"] == 2
+    res_p = api.relationship_graph(person_id=800001)
+    assert seen[-1] == ("relationship-graph", {"person": "800001", "level": 1})
+    for bad in ({}, {"company_id": 700001, "person_id": 800001}, {"company_id": -1},
+                {"company_id": 700001, "level": 0}, {"company_id": 700001, "level": 5},
+                {"company_id": 700001, "max_nodes": 0}, {"company_id": True}, {"person_id": "abc"},
+                {"company_id": 700001, "max_edges": 0}):
+        assert "error" in api.relationship_graph(**bad)
+    # HTTP 500 is a structured error, never an empty graph
+    api500, _ = _ci(monkeypatch, {"relationship-graph": {"error": "ERROR: HTTP Error 500: Internal Server Error"}})
+    err = api500.relationship_graph(company_id=700001)
+    assert "error" in err and "nodes" not in err and "edges" not in err and "500" in err["note"]
+    api_empty, _ = _ci(monkeypatch, {"relationship-graph": {"empty": True}})
+    assert "error" in api_empty.relationship_graph(company_id=700001)
+
+
+def test_companyinfo_graph_card_flags_metadata_countries_and_cards(monkeypatch):
+    flags = {"companies": {"700001": {"idCode": "900000001", "businessRegistry": True}},
+             "people": {"800001": {"dataDeclarations": True}},
+             "peopleNationalities": {"800001": "საქართველო"}}
+    api, seen = _ci(monkeypatch, {"graph-card-flags": flags, "metadata": {
+        "updateDate": {"date": "2026-12-21 19:49:24.000000", "timezone": "Asia/Tbilisi"},
+        "corporationAmount": "1302434", "personAmount": "345941", "nationalities": []},
+        "countries": ["საქართველო", "საფრანგეთი"],
+        "person-info/": {"personIdNumber": PN1, "personName": ": თეონა ტესტაძე", "personId": 800001,
+                         "companyId": 700001, "personLegalForm": "შპს", "personNationality": "საქართველო",
+                         "address": "საიდუმლო ქ. 1",
+                         "companies": [{"companyId": 700001, "companyIdCode": "900000001",
+                                        "companyName": "შპს ტესტ კომპანია", "date": "December 02, 2026",
+                                        "personRole": "დირექტორი", "personShare": 100}]},
+        "company-info/": {"companyId": 700001, "companyName": "შპს ტესტ კომპანია",
+                          "companyIdCode": "900000001", "companyStatus": "აქტიური",
+                          "persons": [{"personId": 800001, "personIdNumber": "", "personName": ": თეონა ტესტაძე",
+                                      "personNationality": "საქართველო", "personRole": "დირექტორი", "personShare": 100}],
+                          "reorganisations": {"type1": []}, "privatization": 2, "directPrivatization": 1}})
+    res = api.graph_card_flags(company_ids=[700001, "700002"], person_ids="800001")
+    assert seen[-1] == ("graph-card-flags", {"companyIds": "700001,700002", "personIds": "800001"})
+    assert res["companies"]["700001"]["businessRegistry"] is True
+    assert res["people"]["800001"]["dataDeclarations"] is True
+    assert res["people_nationalities"] == {"800001": "საქართველო"}
+    for bad in ({}, {"company_ids": [0]}, {"person_ids": ["abc"]}, {"company_ids": [True]}):
+        assert "error" in api.graph_card_flags(**bad)
+    meta = api.metadata()
+    assert meta["update_date"] == "2026-12-21" and meta["data_as_of"] == "2026-12-21"
+    assert meta["corporation_amount"] == 1302434 and meta["person_amount"] == 345941
+    assert meta["nationalities"] == [] and meta["source_url"] == "https://www.companyinfo.ge/ka"
+    countries = api.countries()
+    assert countries["count"] == 2 and countries["countries"][0] == "საქართველო"
+    pi = api.person_info(800001)
+    assert pi["found"] and pi["id_number"] == "" and pi["id_number_withheld"] is True
+    assert pi["person_legal_form"] == "შპს" and pi["company_id"] == 700001
+    assert pi["companies"][0]["company_id"] == 700001 and pi["companies"][0]["date"] == "2026-12-02"
+    dump = json.dumps(pi, ensure_ascii=False)
+    assert PN1 not in dump and "address" not in pi and "საიდუმლო" not in dump
+    ci = api.company_info(700001)
+    assert ci["found"] and ci["name"] == "შპს ტესტ კომპანია" and ci["id_code"] == "900000001"
+    assert ci["status"] == "აქტიური" and ci["privatization_count"] == 2 and ci["direct_privatization_count"] == 1
+    assert ci["persons"][0]["name"] == "თეონა ტესტაძე"
+    assert "error" in api.company_info(904548)
+    assert "error" in api.person_info(0)
 
 
 def test_companyinfo_owns_is_capped_like_the_role_history(monkeypatch):

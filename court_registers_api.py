@@ -118,6 +118,33 @@ def _clean(text) -> str:
     return s.rstrip(",; ").strip()
 
 
+# an 11-digit personal number, contiguous or grouped by single spaces / hyphens
+_PN_RE = re.compile(r"(?<![\d+])(?<!\d[ -])\d(?:[ -]?\d){10}(?![ -]?\d)")
+_ISO_DMY_HM = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2}))?$")
+
+
+def _scrub(obj):
+    """Hide every 11-digit number (a personal number) in every string of a result."""
+    if isinstance(obj, str):
+        return _PN_RE.sub("[withheld]", obj) if _PN_RE.search(obj) else obj
+    if isinstance(obj, list):
+        return [_scrub(x) for x in obj]
+    if isinstance(obj, dict):
+        return {(_scrub(k) if isinstance(k, str) else k): _scrub(v) for k, v in obj.items()}
+    return obj
+
+
+def _iso_dmy_hm(value) -> str:
+    """'24.11.2026 09:55' -> '2026-11-24T09:55' (date-only input -> 'YYYY-MM-DD')."""
+    s = _clean(value)
+    m = _ISO_DMY_HM.match(s)
+    if not m:
+        return s
+    day, mon, year, hh, mm = m.groups()
+    date_part = f"{int(year):04d}-{int(mon):02d}-{int(day):02d}"
+    return f"{date_part}T{int(hh):02d}:{mm}" if hh is not None else date_part
+
+
 def _http_code(raw: str) -> Optional[int]:
     m = re.search(r"HTTP Error (\d{3})", raw or "")
     return int(m.group(1)) if m else None
@@ -326,6 +353,78 @@ _INS_ROW = re.compile(
     r'\s*<span>([^<]*)</span>', re.S)
 
 
+_INS_DETAIL_ATT = re.compile(
+    r'<div\b[^>]*>\s*<span>(.*?)</span>\s*<i\b[^>]*>(.*?)</i>\s*<figure>\s*'
+    r'<a\b[^>]*href="([^"]+)"', re.S | re.I)
+
+
+def _detail_field(header: str, label: str) -> str:
+    m = re.search(r'<p>\s*' + re.escape(label) + r'\s*</p>\s*<span>(.*?)</span>',
+                  header, re.S | re.I)
+    return _clean(m.group(1)) if m else ""
+
+
+def _parse_insolvency_detail(html: str, base: str = "https://ecourt.ge") -> dict:
+    """Parse an InsolvencyInner detail page -> header fields + attachment links, or {error}.
+    Attachment links are returned only; nothing is downloaded here."""
+    html = html or ""
+    hm = re.search(r'<header[^>]*class="[^"]*\bconversationInnerHeader\b[^"]*"[^>]*>(.*?)</header>',
+                   html, re.S | re.I)
+    if not hm:
+        return {"error": "page layout changed: no conversationInnerHeader marker"}
+    header = hm.group(1)
+    published_raw = _detail_field(header, "გამოქვეყნების თარიღი:")
+    case_no = _detail_field(header, "საქმის ნომერი:")
+    court = _detail_field(header, "სასამართლო:")
+    judge = _detail_field(header, "მოსამართლე:")
+    pm = re.search(r'<p>\s*მონაწილე პირ\(ებ\)ი:\s*</p>\s*<div>(.*?)</div>',
+                   header, re.S | re.I)
+    participants = []
+    if pm:
+        participants = [x for x in (_clean(t) for t in
+                                    re.findall(r'<p>(.*?)</p>', pm.group(1), re.S)) if x]
+    if not (case_no or published_raw):
+        return {"error": "page layout changed: detail header fields not found"}
+    fm = re.search(r'<div[^>]*class="[^"]*\bpublickInnerFiles\b[^"]*"[^>]*>(.*?)'
+                   r'(?=<ul[^>]*class="[^"]*\bbreadcr\b|</body>)', html, re.S | re.I)
+    if not fm:
+        return {"error": "page layout changed: no publickInnerFiles marker"}
+    files_block = fm.group(1)
+    anchor_count = len(re.findall(r'href="[^"]*?/Insolvency/DownloadFile\?', files_block, re.I))
+    base_parts = urllib.parse.urlsplit(base + "/")
+    attachments = []
+    for mm in _INS_DETAIL_ATT.finditer(files_block):
+        href = _html_lib.unescape(mm.group(3)).strip()
+        u = urllib.parse.urljoin(base + "/", href)
+        pu = urllib.parse.urlsplit(u)
+        if (pu.scheme != base_parts.scheme or pu.netloc != base_parts.netloc
+                or pu.path != "/Insolvency/DownloadFile"):
+            return {"error": f"page layout changed: unexpected attachment link {href!r}"}
+        q = urllib.parse.parse_qs(pu.query)
+        fid = (q.get("insolvenclyFileId") or q.get("insolvencyFileId") or [None])[0]
+        attachments.append({
+            "title": _clean(mm.group(1)),
+            "timestamp": _iso_dmy_hm(mm.group(2)),
+            "file_id": fid,
+            "url": u,
+        })
+    if len(attachments) != anchor_count:
+        return {"error": f"page layout changed: {anchor_count} file links but "
+                         f"{len(attachments)} parsed"}
+    published = _iso_dmy_hm(published_raw)
+    pub_date, pub_time = (published.split("T", 1) if "T" in published else (published, ""))
+    return {
+        "published": published,
+        "published_date": pub_date,
+        "published_time": pub_time,
+        "case_no": case_no,
+        "court": court,
+        "judge": judge,
+        "participants": participants,
+        "attachments": attachments,
+    }
+
+
 def _parse_insolvency_html(html: str, page: int = 1, base: str = "https://ecourt.ge") -> dict:
     """Parse an InsolvencyDocs page -> {total, items} or {error}. Never returns total 0 for
     an unrecognised page."""
@@ -373,6 +472,7 @@ class InsolvencyAPI(_RegBase):
               "url": "https://ecourt.ge/Insolvency"}
     PAGE_SIZE = 20
     PAGE_MAX = 500
+    MAX_TEXT_ATTACHMENTS = 2
     COVERAGE = ("insolvency filings published on ecourt.ge in the 5 courts with insolvency "
                 "jurisdiction; a filing is a procedural entry, not a ruling")
 
@@ -420,6 +520,90 @@ class InsolvencyAPI(_RegBase):
         total = parsed["total"]
         return _envelope(self.SOURCE, query, total, parsed["items"], self.COVERAGE,
                          page * self.PAGE_SIZE < total)
+
+    def get(self, doc_id, instance_id, with_text: bool = False, max_chars: int = 6000) -> dict:
+        """One insolvency filing in full (InsolvencyInner): case no, court, judge,
+        participants (names only), publication datetime (ISO) and the published
+        attachment links (title, timestamp, file_id, absolute url).
+
+        Use ``doc_id`` / ``instance_id`` from an insolvency_search row. Attachment
+        links are never fetched by default; with_text=True reads at most the first
+        ``MAX_TEXT_ATTACHMENTS`` PDFs via pdf_text (each up to ``max_chars`` chars)
+        and scrubs 11-digit personal numbers. A filing is not a ruling; parties are
+        names only (namesakes possible) and insolvency records are personal/business
+        case data."""
+        doc, inst = str(doc_id).strip(), str(instance_id).strip()
+        if not re.fullmatch(r"\d{1,12}", doc):
+            return _error(f"doc_id must be numeric, got {doc_id!r}", self.SOURCE,
+                          error_code="invalid_input")
+        if not re.fullmatch(r"\d{1,6}", inst):
+            return _error(f"instance_id must be numeric, got {instance_id!r}", self.SOURCE,
+                          error_code="invalid_input")
+        try:
+            max_chars = max(1, min(int(max_chars), 50000))
+        except (TypeError, ValueError):
+            return _error("max_chars must be an integer", self.SOURCE,
+                          error_code="invalid_input")
+        url = (f"{self.BASE}/Insolvency/InsolvencyInner?"
+               + urllib.parse.urlencode({"docId": doc, "instanceId": inst}))
+        raw = self._request(url)
+        if raw.startswith("ERROR"):
+            code = _http_code(raw)
+            if code == 404:
+                return _error("insolvency filing not found (HTTP 404): check doc_id and "
+                              "instance_id", self.SOURCE, retryable=False,
+                              error_code="not_found", http_status=404)
+            if code is not None:
+                return _error(raw[:300], self.SOURCE,
+                              retryable=code >= 500 or code in (408, 429),
+                              error_code="http_error", http_status=code)
+            return _error(raw[:300], self.SOURCE, retryable=True, error_code="network_error")
+        detail = _parse_insolvency_detail(raw, self.BASE)
+        if "error" in detail:
+            return _error(detail["error"], self.SOURCE, error_code="layout_changed")
+        attachments = detail.pop("attachments")
+        fetched = 0
+        if with_text and attachments:
+            import pdf_text
+            for att in attachments[:self.MAX_TEXT_ATTACHMENTS]:
+                self._wait_rate_limit()
+                txt = pdf_text.extract_pdf_text(att["url"], max_pages=20, max_chars=max_chars)
+                if "error" in txt:
+                    att["text_error"] = txt["error"]
+                else:
+                    att["text"] = _scrub(txt.get("text", ""))
+                    att["text_chars"] = txt.get("chars")
+                    att["text_truncated"] = bool(txt.get("text_truncated"))
+                    att["text_pages"] = txt.get("pages")
+                    att["text_pages_extracted"] = txt.get("pages_extracted")
+                    if txt.get("unreadable"):
+                        att["text_unreadable"] = True
+                    if txt.get("note"):
+                        att["text_note"] = txt["note"]
+                fetched += 1
+        out = {
+            "source": self.SOURCE,
+            "query": {"doc_id": doc, "instance_id": inst, "with_text": bool(with_text)},
+            "url": url,
+            "coverage": self.COVERAGE,
+            "warning": WARNING,
+            "kind": "insolvency_filing",
+            "match": "name_only",
+            "authority_level": 0,
+            "note": ("Detail of one insolvency filing: a procedural entry / attached document is "
+                     "not a ruling (the filed document prevails). Participants are party names "
+                     "only (name_only; namesakes possible); insolvency records are personal/"
+                     "business case data — mention only what the legal question needs. "
+                     "Attachments are listed as links and read only with with_text=True."),
+            **detail,
+            "attachments": attachments,
+            "text_attachments_fetched": fetched,
+        }
+        if with_text and len(attachments) > self.MAX_TEXT_ATTACHMENTS:
+            out["text_attachments_skipped"] = len(attachments) - self.MAX_TEXT_ATTACHMENTS
+        if not attachments:
+            out["attachments_note"] = "no attachments are published for this filing"
+        return _scrub(out)
 
 
 # ── 3. Hearing schedule ("Sessions" software) ────────────────

@@ -533,6 +533,107 @@ def test_kutaisi_us_dates():
     assert KutaisiDocumentsAPI._us_date("n/a") == "n/a"
 
 
+def test_kutaisi_council_sessions_list_host_lock_and_pagination():
+    api = KutaisiDocumentsAPI(rate_limit=0)
+    seen = _stub(api, "kutaisi_sessions.html")
+    r = api.council_sessions()
+    assert "error" not in r, r
+    assert seen == [("https://kutaisi.gov.ge/sakrebulos_sxdomebi", None)]
+    assert r["source"] == "kutaisi.gov.ge" and r["kind"] == "municipality"
+    assert r["page"] == 1 and r["total_pages"] == 19 and r["has_more"] is True
+    assert r["count"] == 2 and r["total"] is None
+    assert [i["id"] for i in r["items"]] == ["117", "118"]
+    it = r["items"][0]
+    assert it["title"] == "საკრებულოს კომისიის გაერთიანებული სხდომა"
+    assert it["date"] == "2026-11-20" and it["doc_type"] == "council session"
+    assert it["url"] == "https://kutaisi.gov.ge/open_sakrebulos_sxdomebi/117"
+    assert it["authority_level"] == 1 and r["warning"]["ka"]
+    # off-host block (id 999) and the sidebar popular post (id 50) are excluded
+    assert all("evil.example" not in i["url"] for i in r["items"])
+    assert "50" not in {i["id"] for i in r["items"]}
+    assert "free-text search" in r["note"]
+
+    api.council_sessions(page=2)
+    assert seen[-1][0] == "https://kutaisi.gov.ge/sakrebulos_sxdomebi?page=2"
+    n = len(seen)
+    for kw in (dict(page=0), dict(page=True), dict(page="2"), dict(page=1.5)):
+        assert api.council_sessions(**kw)["error_code"] == "bad_input", kw
+    assert len(seen) == n
+
+    api2 = KutaisiDocumentsAPI(rate_limit=0)
+    _stub(api2, lambda url, body: "<html>maintenance</html>")
+    assert api2.council_sessions()["error_code"] == "layout_changed"
+    api3 = KutaisiDocumentsAPI(rate_limit=0)
+    _stub(api3, lambda url, body: "ERROR: HTTP Error 502: Bad Gateway")
+    assert api3.council_sessions()["error_code"] == "http_error"
+
+
+def test_kutaisi_council_session_detail_agenda_pdfs_host_lock_and_validation():
+    api = KutaisiDocumentsAPI(rate_limit=0)
+    seen = _stub(api, "kutaisi_session.html")
+    r = api.council_session(117)
+    assert "error" not in r, r
+    assert seen == [("https://kutaisi.gov.ge/open_sakrebulos_sxdomebi/117", None)]
+    assert r["session_id"] == "117"
+    assert r["title"] == "საკრებულოს კომისიის გაერთიანებული სხდომა"
+    assert r["date"] == "2026-11-20"
+    assert "დღის წესრიგი:" in r["agenda"]
+    assert "ნიმუშის საკითხი" in r["agenda"]
+    assert r["url"] == "https://kutaisi.gov.ge/open_sakrebulos_sxdomebi/117"
+    assert r["source_url"] == r["url"] and r["source"] == "kutaisi.gov.ge"
+    assert r["warning"]["en"]
+    docs = r["documents"]
+    assert [d["title"] for d in docs] == ["კომისიის სხდომა", "დანართი"]
+    assert docs[0]["url"] == (
+        "https://kutaisi.gov.ge/public/storage/sakrebulosSxdomebiDocuments/syn-doc-1.pdf")
+    assert docs[1]["url"].endswith("syn-doc-2.PDF")
+    for d in docs:
+        u = urllib.parse.urlsplit(d["url"])
+        assert u.hostname == "kutaisi.gov.ge" and u.path.startswith("/public/storage/")
+        assert u.path.lower().endswith(".pdf")
+    # nav PDF (Gegma), image, external PDF and non-PDF links are excluded
+    assert not any(("Gegma" in d["url"] or "img.jpg" in d["url"]
+                    or "evil.example" in d["url"] or "searchDocument" in d["url"])
+                   for d in docs)
+
+    # cached by canonical numeric id
+    api.council_session("117")
+    assert len(seen) == 1
+    for bad in ("abc", "../117", "", None, True, 0, "000", "117/extra",
+                "100000000000"):
+        err = api.council_session(bad)
+        assert err["error_code"] == "bad_input", bad
+    assert len(seen) == 1
+
+    api2 = KutaisiDocumentsAPI(rate_limit=0)
+    _stub(api2, lambda url, body: "ERROR: HTTP Error 404: Not Found")
+    err = api2.council_session(117)
+    assert err["error_code"] == "http_error" and err["http_status"] == 404
+    api3 = KutaisiDocumentsAPI(rate_limit=0)
+    _stub(api3, lambda url, body: "<html>maintenance</html>")
+    assert api3.council_session(117)["error_code"] == "layout_changed"
+    api4 = KutaisiDocumentsAPI(rate_limit=0)
+    _stub(api4, lambda url, body: '<div class="blogs-detail"><h3>სათაური</h3></div>')
+    assert api4.council_session(117)["error_code"] == "layout_changed"
+
+
+def test_kutaisi_session_host_lock_helper_and_fixtures_have_no_pii():
+    assert KutaisiDocumentsAPI._session_href(
+        "https://kutaisi.gov.ge/open_sakrebulos_sxdomebi/117",
+        "https://kutaisi.gov.ge/sakrebulos_sxdomebi") == (
+        "https://kutaisi.gov.ge/open_sakrebulos_sxdomebi/117")
+    assert KutaisiDocumentsAPI._session_href(
+        "/open_sakrebulos_sxdomebi/118", "https://kutaisi.gov.ge/sakrebulos_sxdomebi") == (
+        "https://kutaisi.gov.ge/open_sakrebulos_sxdomebi/118")
+    for other in ("https://evil.example/open_sakrebulos_sxdomebi/1",
+                  "javascript:alert(1)", "//evil.example/x",
+                  "ftp://kutaisi.gov.ge/open_sakrebulos_sxdomebi/1"):
+        assert KutaisiDocumentsAPI._session_href(other, "https://kutaisi.gov.ge/") is None
+    for name in ("kutaisi_sessions.html", "kutaisi_session.html"):
+        text = fx(name)
+        assert not PN.search(text) and not EMAIL.search(text) and not MOBILE.search(text)
+
+
 # ══════════════════════════ poti.gov.ge ══════════════════════════
 
 def _po(status=200, headers=None, name="poti_media.json", text=None):

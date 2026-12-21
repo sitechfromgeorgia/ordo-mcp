@@ -1,0 +1,51 @@
+{
+  "schemaVersion": "1.8.0",
+  "dataVersion": "synthetic-ministries-v1",
+  "releaseCommit": "synthetic",
+  "generatedAt": "2026-12-18T08:13:08.420Z",
+  "publisher": "Fiscal.ge",
+  "licence": "CC BY 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Fiscal.ge, CC BY 4.0",
+  "datasetId": "ministries",
+  "notice": "ამ ფაილში ერთდროულადაა ჯამები და მათი შემადგენელი ნაწილები.",
+  "noticeEn": "This file contains totals and their component rows. Summing all rows double-counts amounts; use level and parentSeriesId.",
+  "catalogue": {
+    "datasets": [
+      {"datasetId": "ministries", "budgetScope": "state_budget_administrative", "labelKa": "სამინისტროები", "labelEn": "Ministries and major programmes", "entityTypes": ["country"], "measures": ["amount_gel", "share_of_total_pct", "share_of_gdp_pct"], "years": [2004, 2026]}
+    ],
+    "series": [
+      {"seriesId": "admin_spending.total", "labelKa": "მთლიანი ხარჯი", "labelEn": "Total expenditure", "level": "total", "parentSeriesId": null, "availability": "calculated_total", "years": [2004, 2026]},
+      {"seriesId": "admin_spending.education_science_youth", "labelKa": "განათლება, მეცნიერება და ახალგაზრდობა", "labelEn": "Education, science and youth", "level": "admin_category", "parentSeriesId": null, "availability": "served", "years": [2004, 2026]},
+      {"seriesId": "admin_spending.other_costs", "labelKa": "სხვა ხარჯები", "labelEn": "Other costs", "level": "admin_category", "parentSeriesId": null, "availability": "served", "years": [2004, 2026]},
+      {"seriesId": "admin_program.09_01.f5bec61a", "labelKa": "საერთო სასამართლოების სისტემის განვითარება და ხელშეწყობა", "labelEn": "Development and support of the common courts system", "level": "major_program", "parentSeriesId": "admin_spending.other_costs", "availability": "served", "years": [2004, 2026]},
+      {"seriesId": "admin_program.57_04.0a3e2d38", "labelKa": "ავტონომიური რესპუბლიკებისა და მუნიციპალიტეტებისათვის გადასაცემი ტრანსფერები", "labelEn": "Transfers to autonomous republics and municipalities", "level": "major_program", "parentSeriesId": "admin_spending.other_costs", "availability": "served", "years": [2012, 2026]}
+    ],
+    "exclusions": []
+  },
+  "observations": [
+    {"observationId": "ministries:country.georgia:admin_spending.total:2025:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_spending.total", "seriesLabelKa": "მთლიანი ხარჯი", "seriesLabelEn": "Total expenditure", "level": "total", "parentSeriesId": null, "year": 2025, "measure": "amount_gel", "unit": "GEL", "value": 22000000000, "availability": "available", "basis": "actual", "sourceIds": ["source.test_2025"], "caveatIds": []},
+    {"observationId": "ministries:country.georgia:admin_spending.education_science_youth:2025:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_spending.education_science_youth", "seriesLabelKa": "განათლება, მეცნიერება და ახალგაზრდობა", "seriesLabelEn": "Education, science and youth", "level": "admin_category", "parentSeriesId": null, "year": 2025, "measure": "amount_gel", "unit": "GEL", "value": 1600000000, "availability": "available", "basis": "actual", "sourceIds": ["source.test_2025"], "caveatIds": []},
+    {"observationId": "ministries:country.georgia:admin_spending.other_costs:2025:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_spending.other_costs", "seriesLabelKa": "სხვა ხარჯები", "seriesLabelEn": "Other costs", "level": "admin_category", "parentSeriesId": null, "year": 2025, "measure": "amount_gel", "unit": "GEL", "value": 700000000, "availability": "available", "basis": "actual", "sourceIds": ["source.test_2025"], "caveatIds": []},
+    {"observationId": "ministries:country.georgia:admin_program.09_01.f5bec61a:2025:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_program.09_01.f5bec61a", "seriesLabelKa": "საერთო სასამართლოების სისტემის განვითარება და ხელშეწყობა", "seriesLabelEn": "Development and support of the common courts system", "level": "major_program", "parentSeriesId": "admin_spending.other_costs", "year": 2025, "measure": "amount_gel", "unit": "GEL", "value": 120000000, "availability": "available", "basis": "actual", "sourceIds": ["source.test_2025"], "caveatIds": ["program_parent_category_modern_grouping"]},
+    {"observationId": "ministries:country.georgia:admin_program.57_04.0a3e2d38:2025:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_program.57_04.0a3e2d38", "seriesLabelKa": "ავტონომიური რესპუბლიკებისა და მუნიციპალიტეტებისათვის გადასაცემი ტრანსფერები", "seriesLabelEn": "Transfers to autonomous republics and municipalities", "level": "major_program", "parentSeriesId": "admin_spending.other_costs", "year": 2025, "measure": "amount_gel", "unit": "GEL", "value": 450000000, "availability": "available", "basis": "actual", "sourceIds": ["source.test_2025"], "caveatIds": ["program_parent_category_modern_grouping"]},
+    {"observationId": "ministries:country.georgia:admin_spending.total:2026:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_spending.total", "seriesLabelKa": "მთლიანი ხარჯი", "seriesLabelEn": "Total expenditure", "level": "total", "parentSeriesId": null, "year": 2026, "measure": "amount_gel", "unit": "GEL", "value": 25000000000, "availability": "available", "basis": "planned", "sourceIds": ["source.test_2026"], "caveatIds": ["planned_values"]},
+    {"observationId": "ministries:country.georgia:admin_spending.education_science_youth:2026:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_spending.education_science_youth", "seriesLabelKa": "განათლება, მეცნიერება და ახალგაზრდობა", "seriesLabelEn": "Education, science and youth", "level": "admin_category", "parentSeriesId": null, "year": 2026, "measure": "amount_gel", "unit": "GEL", "value": 1800000000, "availability": "available", "basis": "planned", "sourceIds": ["source.test_2026"], "caveatIds": ["planned_values"]},
+    {"observationId": "ministries:country.georgia:admin_spending.other_costs:2026:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_spending.other_costs", "seriesLabelKa": "სხვა ხარჯები", "seriesLabelEn": "Other costs", "level": "admin_category", "parentSeriesId": null, "year": 2026, "measure": "amount_gel", "unit": "GEL", "value": 800000000, "availability": "available", "basis": "planned", "sourceIds": ["source.test_2026"], "caveatIds": ["planned_values"]},
+    {"observationId": "ministries:country.georgia:admin_program.09_01.f5bec61a:2026:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_program.09_01.f5bec61a", "seriesLabelKa": "საერთო სასამართლოების სისტემის განვითარება და ხელშეწყობა", "seriesLabelEn": "Development and support of the common courts system", "level": "major_program", "parentSeriesId": "admin_spending.other_costs", "year": 2026, "measure": "amount_gel", "unit": "GEL", "value": 140000000, "availability": "available", "basis": "planned", "sourceIds": ["source.test_2026"], "caveatIds": ["planned_values", "program_parent_category_modern_grouping"]},
+    {"observationId": "ministries:country.georgia:admin_program.57_04.0a3e2d38:2026:amount_gel", "datasetId": "ministries", "budgetScope": "state_budget_administrative", "entityId": "country.georgia", "entityType": "country", "entityLabelKa": "საქართველო", "entityLabelEn": "Georgia", "seriesId": "admin_program.57_04.0a3e2d38", "seriesLabelKa": "ავტონომიური რესპუბლიკებისა და მუნიციპალიტეტებისათვის გადასაცემი ტრანსფერები", "seriesLabelEn": "Transfers to autonomous republics and municipalities", "level": "major_program", "parentSeriesId": "admin_spending.other_costs", "year": 2026, "measure": "amount_gel", "unit": "GEL", "value": 500000000, "availability": "available", "basis": "planned", "sourceIds": ["source.test_2026"], "caveatIds": ["planned_values"]}
+  ],
+  "coverage": {
+    "admin_category": {"requestedYears": [2025, 2026], "availableYears": [2025, 2026], "missingCells": []},
+    "major_program": {"requestedYears": [2025, 2026], "availableYears": [2025, 2026], "missingCells": []}
+  },
+  "supportingValues": {"gdpFacts": []},
+  "sources": [
+    {"sourceId": "source.test_2025", "name": "Synthetic source 2025", "lastReviewedAt": "2026-11-15"},
+    {"sourceId": "source.test_2026", "name": "Synthetic source 2026", "lastReviewedAt": "2026-12-10"}
+  ],
+  "caveats": [
+    {"code": "planned_values", "severity": "severe", "messageEn": "The result contains planned rather than actual values."},
+    {"code": "program_parent_category_modern_grouping", "severity": "moderate", "messageEn": "The parent administrative category is a modern grouping; do not treat it as a containment claim for older years."}
+  ]
+}

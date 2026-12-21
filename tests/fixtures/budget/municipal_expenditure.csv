@@ -1,0 +1,14 @@
+﻿year,entity_id,row_type,category_id,functional_code,amount_gel,basis,source_id
+2025,04,function,municipal.education,7.9,900.50,actual,source.municipal_test
+2025,04,function,municipal.health,7.7,400.00,actual,source.municipal_test
+2025,04,function,municipal.defence,7.2,100.00,actual,source.municipal_test
+2025,04,total,municipal.total,,1400.50,actual,source.municipal_test
+2025,06,function,municipal.education,7.9,250.25,actual,source.municipal_test
+2025,06,function,municipal.health,7.7,75.00,actual,source.municipal_test
+2025,06,total,municipal.total,,325.25,actual,source.municipal_test
+2025,country.georgia,function,municipal.education,7.9,1500.00,actual,source.municipal_test
+2025,country.georgia,total,municipal.total,,2000.00,actual,source.municipal_test
+2024,04,function,municipal.education,7.9,800.00,actual,source.municipal_test
+2024,04,total,municipal.total,,800.00,actual,source.municipal_test
+2015,07,function,municipal.education,7.9,50.00,actual,source.municipal_test
+2015,07,total,municipal.total,,50.00,actual,source.municipal_test

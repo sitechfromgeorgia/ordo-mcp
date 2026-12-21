@@ -32,6 +32,14 @@ Asset declarations
   agent, never crawling: no bulk/iteration helpers, an in-process cache, and
   ``AssetDeclarationsAPI.MIN_INTERVAL`` (default 5 s) between requests — raise it if the
   owner of the site asks for stricter behaviour.
+  Public-access caveat (observed 2026-12-21): from some networks/egresses the portal answers
+  every path with HTTP 200 + an ~840-byte WAF interstitial ("Access Denied", "Oops! Something
+  went wrong… Ref ID: …") instead of the API. This is detected and returned as
+  ``error_code: "blocked"`` (not proof of absence; do not retry or try to bypass). Known
+  fallbacks: the IDFI yearly XLSX exports of declarations 2017–2024
+  (https://idfi.ge/ge/exported-data-of-asset-declarations-of-public-officials), an FOI
+  request to the Anti-Corruption Bureau, or the official PDF when reachable. Pacing and the
+  robots crawl-delay are unchanged.
 
 Political finance (monitoring.sao.ge)
 -------------------------------------
@@ -127,6 +135,35 @@ def _num(s):
 
 _NAME_RE = re.compile(r"[A-Za-zႠ-ჿᲐ-Ჿ][A-Za-zႠ-ჿᲐ-Ჿ\s.'-]{0,59}")
 
+# declaration.acb.gov.ge WAF interstitial served with HTTP 200 instead of JSON
+_WAF_MARKERS = re.compile(
+    r"Oops!\s*Something\s+went\s+wrong|Ref\s*ID\s*:|Access\s+Denied|<title>\s*Access\s+Denied\s*</title>",
+    re.I)
+_HTML_PAGE = re.compile(r"<(?:!doctype\s+html|html|head|title|body)\b", re.I)
+_WAF_FALLBACK = ("The portal is WAF-blocked from some egress networks: this is not proof that no "
+                 "declaration exists; do not retry or try to bypass it. Known fallbacks: the IDFI "
+                 "yearly XLSX exports (2017–2024, "
+                 "https://idfi.ge/ge/exported-data-of-asset-declarations-of-public-officials), an FOI "
+                 "request to the Anti-Corruption Bureau, or the official PDF when reachable.")
+
+
+def _is_waf_page(raw: str) -> bool:
+    """True for the declaration portal's HTTP-200 WAF interstitial (not API JSON)."""
+    return bool(_WAF_MARKERS.search(raw or ""))
+
+
+def _is_html_page(raw: str) -> bool:
+    return bool(_HTML_PAGE.search(raw or ""))
+
+
+def _blocked(url: str, raw: str = "") -> dict:
+    if _is_waf_page(raw):
+        what = "the portal's WAF blocked this network's request (Access Denied page, not an API reply)"
+    else:
+        what = "the portal returned an HTML page instead of JSON (WAF/CDN block or maintenance page)"
+    return {"error": f"{url}: {what}. {_WAF_FALLBACK}", "error_code": "blocked", "url": url,
+            "warning": WARNING}
+
 
 class _ACBase(_StrictBase):
     KIND = "public_register"
@@ -156,6 +193,12 @@ class AssetDeclarationsAPI(_ACBase):
     the official PDF URL; organisations()/positions()/years() → filter ids.
     Robots ``Crawl-delay: 480`` — single on-demand lookups only; MIN_INTERVAL
     seconds (default 5) between requests, results cached in-process.
+
+    Public-access note: the portal may be WAF/geo-blocked (HTTP 200 "Access Denied"
+    interstitial instead of JSON). Such a reply is returned as structured
+    ``error_code: "blocked"`` — it is not proof of absence; do not retry or bypass it.
+    Documented fallbacks: IDFI yearly XLSX exports (2017–2024) or an FOI request to the
+    Anti-Corruption Bureau. Pacing (5 s) and the robots crawl-delay are unchanged.
     """
 
     BASE = "https://declaration.acb.gov.ge"
@@ -268,6 +311,8 @@ class AssetDeclarationsAPI(_ACBase):
             try:
                 data = json.loads(raw)
             except ValueError:
+                if _is_waf_page(raw) or _is_html_page(raw):
+                    return _blocked(url, raw)
                 return _err(f"{url}: response is not JSON — API changed or blocked "
                             f"(starts {raw[:80]!r})")
             if not isinstance(data, list):
@@ -308,6 +353,8 @@ class AssetDeclarationsAPI(_ACBase):
             raw = self._fetch(url, retries=1)
             if raw.startswith("ERROR"):
                 return _err(f"{url}: {raw}")
+            if _is_waf_page(raw):
+                return _blocked(url, raw)
             lk = {n: self._select_options(raw, n)
                   for n in ("OrganisationIds", "PositionIds", "YearSelectedValues")}
             if not lk["OrganisationIds"]:

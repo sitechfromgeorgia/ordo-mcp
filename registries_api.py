@@ -2027,24 +2027,102 @@ def _scrub(obj):
     return obj
 
 
+def _ci_pdf_url(value) -> str:
+    """Resolve a reportal/report PDF path against companyinfo.ge (empty when absent)."""
+    url = str(value or "").strip()
+    if not url:
+        return ""
+    if url.startswith("//"):
+        return "https:" + url
+    if not urllib.parse.urlsplit(url).scheme:
+        return "https://companyinfo.ge" + (url if url.startswith("/") else "/" + url)
+    return url
+
+
+def _ci_truth(value):
+    """Boolean view of a site flag that may be a bool/0/1/'0'/'1'; None when unrecognized."""
+    if value is None:
+        return None
+    if isinstance(value, bool):
+        return value
+    s = str(value).strip().lower()
+    if s in ("1", "true", "yes"):
+        return True
+    if s in ("0", "false", "no", ""):
+        return False
+    return None
+
+
+def _ci_int(value, label: str, lo: int = 0, hi: Optional[int] = None) -> tuple[Optional[int], str]:
+    """Strict integer argument validation -> (int, '') or (None, error message)."""
+    if isinstance(value, bool) or (isinstance(value, float) and not value.is_integer()):
+        return None, f"{label} must be an integer, got {value!r}"
+    try:
+        n = int(value)
+    except (TypeError, ValueError):
+        return None, f"{label} must be an integer, got {value!r}"
+    if n < lo:
+        return None, f"{label} must be >= {lo}, got {value!r}"
+    if hi is not None and n > hi:
+        return None, f"{label} must be between {lo} and {hi}, got {value!r}"
+    return n, ""
+
+
+def _ci_id_list(value, label: str) -> tuple[list, str]:
+    """Positive numeric ids from a scalar, comma string or list -> ([ints], '') or ([], error)."""
+    if value is None or value == "":
+        return [], ""
+    raw = value if isinstance(value, (list, tuple, set)) else [value]
+    flat = []
+    for item in raw:
+        if isinstance(item, (list, tuple, set)):
+            flat.extend(item)
+        elif isinstance(item, str) and "," in item:
+            flat.extend(item.split(","))
+        else:
+            flat.append(item)
+    out = []
+    for item in flat:
+        if isinstance(item, bool):
+            return [], f"{label} must contain positive numeric ids, got {item!r}"
+        s = str(item).strip()
+        if not re.fullmatch(r"[0-9]+", s) or int(s) <= 0:
+            return [], f"{label} must contain positive numeric ids, got {item!r}"
+        n = int(s)
+        if n not in out:
+            out.append(n)
+    return out, ""
+
+
 class CompanyInfoAPI(_RegistryBase):
     """
     companyinfo.ge — Transparency International Georgia's monthly mirror of the NAPR business
     registry, joined with sanctions, procurement black/warning lists, asset declarations,
-    financial reports (reportal), mining licences and construction permits.
+    financial reports (reportal), mining licences and construction permits. Also wraps the
+    site's connections graph (/relationship-graph, /graph-card-flags), entity typeahead
+    (/company/{q}, /person/{q}), metadata/country lists, advanced filter-only company search,
+    people-search filters and the compact /company-info and /person-info cards.
 
-    Its robots.txt disallows individual-entrepreneur pages and /uploads/ (registry PDFs), so
-    individual entrepreneurs are excluded and document links are never returned.
+    Profile pages on www.companyinfo.ge are client-rendered shells (all profile data comes from
+    the XHR API endpoints below). Its robots.txt disallows individual-entrepreneur pages and
+    /uploads/ (registry PDFs), so individual entrepreneurs are excluded and /uploads/ document
+    links are never returned; report PDFs under /reportal/ are allowed. Only anonymous read
+    endpoints are wrapped (the reCAPTCHA report/update POST endpoints and the static DBS bulk
+    downloads are not).
     """
 
     BASE = "https://api.companyinfo.ge/api"
     BODY = "companyinfo.ge (საერთაშორისო გამჭვირვალობა — საქართველო; NAPR-ის ყოველთვიური ასლი)"
     _EXCLUDED_IDS = {904548, 944894, 259504}  # listed in companyinfo.ge robots.txt
     _FLAGS = ("sanctionPersons", "indirectSanctionPersons", "procurementBlacklist", "procurementWarningList",
-              "dataDeclarations", "officialAffiliationPersons", "privatization", "miningLicenses",
-              "constructionPermits", "financialReports", "beneficiaries")
-    # `status` is an exact-text filter on the company status; these are the texts that occur.
+              "dataDeclarations", "officialAffiliationPersons", "privatization", "directPrivatization",
+              "miningLicenses", "constructionPermits", "financialReports", "beneficiaries",
+              "manufacturedInGeorgia", "businessRegistry")
+    # Friendly status aliases; the site accepts 23 exact Georgian status texts and any other
+    # non-empty status value is passed through unchanged (advanced-search filter).
     STATUSES = {"registered": "რეგისტრირებულია", "liquidated": "ლიკვიდირებულია", "active": "აქტიური"}
+    _GRAPH_NODE_KEYS = ("id", "label", "idCode", "group", "legalForm", "status",
+                        "hasPrivatization", "hasDirectPrivatization")
 
     def __init__(self, rate_limit: float = 1.1):
         super().__init__(rate_limit)
@@ -2062,35 +2140,64 @@ class CompanyInfoAPI(_RegistryBase):
             return {"error": "Invalid JSON from companyinfo.ge"}
 
     def _flags(self, row: dict) -> list:
-        return [f for f in self._FLAGS if row.get(f) is True or (isinstance(row.get(f), list) and row[f])]
+        out = []
+        for f in self._FLAGS:
+            v = row.get(f)
+            if (v is True or (isinstance(v, (list, dict)) and bool(v))
+                    or (isinstance(v, (int, float)) and not isinstance(v, bool) and v != 0)):
+                out.append(f)
+        return out
 
-    def search_companies(self, name: str = "", id_code: str = "", status: str = "", page: int = 1) -> dict:
+    def search_companies(self, name: str = "", id_code: str = "", status: str = "", page: int = 1,
+                         address: str = "", email: str = "", legal_form: str = "",
+                         registered_after: str = "", registered_before: str = "") -> dict:
         """
-        Companies by name (substring) or identification code → id, name, address, form, flags.
-        status (optional): registered | liquidated | active (or the Georgian text) — an exact
-        match on the company's status text; companies with other status texts are not reachable
-        through this filter.
+        Advanced company search — any combination of filters works (no name or ID code needed):
+        name (substring), id_code (9-digit legal-entity code), address, email, status (any
+        Georgian company-status text such as 'აქტიური' or 'რეორგანიზებულია'; friendly aliases
+        registered/liquidated/active map to Georgian), legal_form ('1'..'10' — the site's
+        numeric form codes), registered_after / registered_before (YYYY-MM-DD). Returns id,
+        name, address, form, registration date and linked-dataset flags.
         """
         bad = _check_page(page)
         if bad:
             return self._err(bad)
         params = {"page": page}
-        if id_code:
+        if id_code not in (None, ""):
             code, kind = _ident(id_code)
             if not code:
                 return self._err(kind)
+            if kind != "legal_entity":
+                return self._err(f"id_code must be a 9-digit legal-entity code, got '{id_code}'")
             params["idCode"] = code
-        elif (name or "").strip():
-            params["name"] = name.strip()
-        else:
-            return self._err("give name or id_code")
-        if status:
-            st = str(status).strip()
-            st = self.STATUSES.get(st.lower(), st)
-            if st not in self.STATUSES.values():
-                return self._err(f"status must be one of {list(self.STATUSES)} (or its Georgian text); "
-                                 f"got '{status}'")
-            params["status"] = st
+        if (name or "").strip():
+            params["name"] = " ".join(name.split())
+        if (address or "").strip():
+            params["address"] = " ".join(address.split())
+        if (email or "").strip():
+            params["email"] = email.strip()
+        if legal_form not in (None, ""):
+            lf = str(legal_form).strip()
+            if not re.fullmatch(r"(?:[1-9]|10)", lf):
+                return self._err(f"legal_form must be a numeric code 1..10 (site legal-form list), "
+                                 f"got '{legal_form}'")
+            params["legalForm"] = lf
+        if (status or "").strip():
+            st = " ".join(str(status).split())
+            params["status"] = self.STATUSES.get(st.lower(), st)
+        for key, value in (("registered_after", registered_after), ("registered_before", registered_before)):
+            if value not in (None, ""):
+                ymd = str(value).strip()
+                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", ymd):
+                    return self._err(f"{key} must be YYYY-MM-DD, got '{value}'")
+                try:
+                    datetime.strptime(ymd, "%Y-%m-%d")
+                except ValueError:
+                    return self._err(f"{key} must be a real date (YYYY-MM-DD), got '{value}'")
+                params[key] = ymd
+        if len(params) <= 1:
+            return self._err("give at least one filter: name, id_code, status, address, email, legal_form, "
+                             "registered_after, registered_before")
         res = self._api("corporations/search", params)
         if "error" in res:
             return self._err(res["error"])
@@ -2103,7 +2210,7 @@ class CompanyInfoAPI(_RegistryBase):
                 skipped += 1
                 continue
             k = code or f"id:{r.get('id')}"
-            # junk duplicate rows (e.g. " 204378869" with no registration date): keep the real one
+            # junk duplicate rows (e.g. "\xa0204378869" with no registration date): keep the real one
             if k not in best or (not best[k].get("registrationDate") and r.get("registrationDate")):
                 best[k] = r
         dups = len(rows) - skipped - len(best)
@@ -2111,20 +2218,24 @@ class CompanyInfoAPI(_RegistryBase):
                   "address": r.get("address"), "legal_form": r.get("legalForm"),
                   "registered": _ci_date(r.get("registrationDate")), "flags": self._flags(r)}
                  for r in best.values()]
+        filters = {k: v for k, v in params.items() if k != "page"}
         return self._result(total=res.get("totalItems"), page=res.get("currentPage"), per_page=res.get("itemPerPage"),
                             items=items, returned=len(items), excluded_individual_entrepreneurs=skipped,
-                            duplicates_removed=dups, status_filter=params.get("status"),
+                            duplicates_removed=dups, status_filter=params.get("status"), filters=filters,
                             source_url="https://www.companyinfo.ge/ka",
                             note="'total' is the site's count and includes excluded individual entrepreneurs and "
-                                 "duplicate rows; flags show linked datasets — open with companyinfo_company")
+                                 "duplicate rows; filters echoes the query sent to the site; flags show linked "
+                                 "datasets — open with companyinfo_company")
 
     def company(self, id_code: str = "", company_id: int = 0, history_limit: int = 40) -> dict:
         """
         Full company card: status, legal form, address, email, current directors/partners with roles
         and shares, role history (newest first: up to history_limit CURRENT and up to history_limit
-        FORMER distinct person+role entries, with totals), owned companies, business registry data
-        (size, NACE activity), sanctions, procurement black/warning list, asset declarations of
-        linked officials, mining licences, construction permits, financial reports.
+        FORMER distinct person+role entries, with totals, nationality and per-row linked-dataset
+        flags), owned companies, business registry data (size, NACE activity), beneficiaries,
+        manufactured-in-Georgia list, privatization counts and lists, sanctions, procurement
+        black/warning list, asset declarations of linked officials, mining licences, construction
+        permits, financial reports (with reportal PDF links).
         """
         try:
             cid, limit = int(company_id or 0), int(history_limit)
@@ -2157,10 +2268,12 @@ class CompanyInfoAPI(_RegistryBase):
             return self._err("individual entrepreneurs are excluded (companyinfo.ge robots.txt) — "
                              "use geostat_company or registry_company_search")
         info = self._api(f"company-info/{cid}")
+        if not isinstance(info, dict) or "error" in info:
+            info = {}
         current = [{"person_id": p.get("personId"), "name": (p.get("personName") or "").lstrip(": ").strip(),
                     "id_number": _pn(p.get("personIdNumber")), "nationality": p.get("personNationality"),
                     "role": p.get("personRole"), "share": p.get("personShare")}
-                   for p in (info.get("persons") or [] if isinstance(info, dict) else [])]
+                   for p in info.get("persons") or [] if isinstance(p, dict)]
         aff = c.get("corporationAffiliations") or []
         seen, cur_rows, former_rows = set(), [], []
         for a in aff:                       # upstream order is newest first
@@ -2170,9 +2283,12 @@ class CompanyInfoAPI(_RegistryBase):
                 continue
             seen.add(k)
             row = {"person_id": a.get("personId"), "name": (a.get("personName") or "").lstrip(": ").strip(),
-                   "id_number": _pn(a.get("personIdNumber")), "role": role,
-                   "share": a.get("share"), "date": _en_date(a.get("date")) or a.get("date"),
-                   "former": bool(a.get("exPerson")), "registry_application": a.get("registration_number")}
+                   "id_number": _pn(a.get("personIdNumber")), "person_nationality": a.get("personNationality"),
+                   "role": role, "share": a.get("share"), "date": _en_date(a.get("date")) or a.get("date"),
+                   "former": bool(a.get("exPerson")), "registry_application": a.get("registration_number"),
+                   "data_declarations": bool(a.get("dataDeclarations")),
+                   "sanction_persons": bool(a.get("sanctionPersons")),
+                   "indirect_sanction_persons": bool(a.get("indirectSanctionPersons"))}
             (former_rows if row["former"] else cur_rows).append(row)
         history = cur_rows[:limit] + former_rows[:limit]
         history.sort(key=lambda r: str(r["date"] or ""), reverse=True)
@@ -2180,9 +2296,12 @@ class CompanyInfoAPI(_RegistryBase):
         owns_all = owned.get("ownership") if isinstance(owned, dict) else None
         owns = owns_all[:limit] if isinstance(owns_all, list) else owns_all
         reports = [{"year": r.get("year"), "categories": r.get("categories"),
-                    "files": [{k: f.get(k) for k in ("period", "kind", "language", "submittedAt")}
-                              for f in r.get("files") or []]} for r in c.get("financialReports") or []]
-        return self._result(**_scrub(dict(
+                    "files": [{"period": f.get("period"), "kind": f.get("kind"), "language": f.get("language"),
+                               "submittedAt": f.get("submittedAt"), "file_id": f.get("fileId"),
+                               "pdf_url": _ci_pdf_url(f.get("pdfUrl"))}
+                              for f in r.get("files") or [] if isinstance(f, dict)]}
+                   for r in c.get("financialReports") or [] if isinstance(r, dict)]
+        out = dict(
             found=True, company_id=cid, id_code=corp.get("idCode"), name=corp.get("name"),
             legal_form=c.get("legalFormKa"), status=c.get("status"),
             registered=_ci_date(corp.get("registrationDate")), address=corp.get("address"),
@@ -2194,8 +2313,12 @@ class CompanyInfoAPI(_RegistryBase):
             shareholders=c.get("shareHolders"),
             owns=owns, owns_total=(len(owns_all) if isinstance(owns_all, list) else None),
             owns_truncated=(isinstance(owns_all, list) and len(owns_all) > limit),
-            reorganisations=(info.get("reorganisations") if isinstance(info, dict) else None),
+            reorganisations=info.get("reorganisations"),
             business_registry=c.get("businessRegistry"),
+            beneficiaries=c.get("beneficiaries") or [],
+            manufactured_in_georgia=c.get("manufacturedInGeorgia") or [],
+            privatization_count=info.get("privatization"),
+            direct_privatization_count=info.get("directPrivatization"),
             sanctions=c.get("sanctionPersons") or [], indirect_sanctions=c.get("indirectSanctionPersons") or [],
             procurement_blacklist=c.get("procurementBlacklist") or [],
             procurement_warning_list=c.get("procurementWarningList") or [],
@@ -2206,37 +2329,56 @@ class CompanyInfoAPI(_RegistryBase):
             source_url=f"https://www.companyinfo.ge/ka/corporations/{cid}",
             note="monthly mirror of the NAPR registry (see data_as_of) — confirm current directors/partners "
                  "with an official extract; role_history entries are distinct person+role pairs, newest first "
-                 "(role_history_total counts the raw rows); financial report PDFs are on reportal.ge")))
+                 "(role_history_total counts the raw rows); financial report PDFs are on reportal.ge")
+        info_status = info.get("companyStatus")
+        if info_status and info_status != c.get("status"):
+            out["company_status"] = info_status
+        for key, raw in (("privatization", c.get("privatization")),
+                         ("direct_privatization", c.get("directPrivatization"))):
+            if raw is not None:
+                out[key] = raw
+        return self._result(**_scrub(out))
 
-    def search_people(self, name: str = "", id_number: str = "", page: int = 1) -> dict:
+    def search_people(self, name: str = "", id_number: str = "", page: int = 1,
+                      address: str = "", nationality: str = "") -> dict:
         """
-        People registered as directors / partners / founders, by full name (first + last,
-        substring) or by personal number. Name results can include namesakes: each item has
-        match="name_only" and `candidate_identities` counts distinct personal numbers.
+        People registered as directors / partners / founders, by name (single word or full
+        name, substring) or personal number; address and nationality are optional filters and
+        any combination works (filter-only queries included). Name results can include
+        namesakes: each item has match="name_only"; `candidate_identities` and `namesakes`
+        describe this page only. Home address is filtered on but never returned; each item
+        includes comp_count, legal_form and company_id from the site row.
         """
         bad = _check_page(page)
         if bad:
             return self._err(bad)
         params = {"page": page}
         by_id = False
-        if id_number:
+        if id_number not in (None, ""):
             code, kind = _ident(id_number)
             if not code:
                 return self._err(kind)
             params["idNumber"] = code
             by_id = True
-        elif len((name or "").split()) >= 2:
-            params["name"] = " ".join(name.split())
-        else:
-            return self._err("give a full name (first + last) or a personal number")
+        name_q = " ".join((name or "").split())
+        if name_q:
+            params["name"] = name_q
+        if (address or "").strip():
+            params["address"] = " ".join(address.split())
+        if (nationality or "").strip():
+            params["nationality"] = nationality.strip()
+        if len(params) <= 1:
+            return self._err("give at least one filter: name, id_number, address, nationality")
         res = self._api("people/search", params)
         if "error" in res:
             return self._err(res["error"])
         items = [{"person_id": r.get("id"), "name": (r.get("name") or "").lstrip(": ").strip(),
                   "id_number": _pn(r.get("idNumber") or r.get("personalIdNumber")),
                   "nationality": r.get("nationality"), "flags": self._flags(r),
+                  "comp_count": r.get("compCnt"), "legal_form": r.get("legalForm"),
+                  "company_id": r.get("companyId"),
                   "match": "id_confirmed" if by_id else "name_only"}
-                 for r in res.get("items") or []]
+                 for r in res.get("items") or [] if isinstance(r, dict)]
         names = [i["name"] for i in items]
         namesakes = sorted({n for n in names if names.count(n) > 1})
         ids = {i["id_number"] for i in items if i["id_number"]}
@@ -2245,7 +2387,236 @@ class CompanyInfoAPI(_RegistryBase):
                             identity_warning_detail=("Several different people match — identify the right one by "
                                                      "personal number and roles before attributing any company, "
                                                      "debt or fact to them.") if (len(ids) > 1 or namesakes) else "",
-                            source_url="https://www.companyinfo.ge/ka")
+                            source_url="https://www.companyinfo.ge/ka",
+                            note="home address is filtered on but never returned; candidate_identities and "
+                                 "namesakes describe this page only")
+
+    def entity_lookup(self, query: str = "", kind: str = "company") -> dict:
+        """
+        Graph typeahead lookup: GET /company/{q} or /person/{q} (min 3 characters, Georgian
+        URL-encoded) -> up to 10 rows. Company rows: id, name, id_code. Person rows: id, name,
+        id_number, id_number_withheld (an 11-digit personal number is withheld), nationality.
+        This is the autocomplete endpoint of the connections graph, not the paginated search.
+        """
+        k = str(kind or "").strip().lower()
+        if k not in ("company", "person"):
+            return self._err(f"kind must be 'company' or 'person', got '{kind}'")
+        q = " ".join(str(query or "").split())
+        if len(q) < 3:
+            return self._err("query must be at least 3 characters (the site suppresses shorter typeahead queries)")
+        data = self._api(f"{k}/{urllib.parse.quote(q, safe='')}")
+        if isinstance(data, dict) and "error" in data:
+            return self._err(data["error"])
+        if isinstance(data, list):
+            rows = data
+        elif isinstance(data, dict) and not data.get("empty"):
+            rows = data.get("items") if isinstance(data.get("items"), list) else []
+        else:
+            rows = []
+        items = []
+        if k == "company":
+            for r in rows:
+                if not isinstance(r, dict):
+                    continue
+                items.append({"id": r.get("id"),
+                              "name": (r.get("name") or "").lstrip(": ").strip(),
+                              "id_code": (r.get("idCode") or "").strip()})
+        else:
+            for r in rows:
+                if not isinstance(r, dict):
+                    continue
+                digits = re.sub(r"\D", "", str(r.get("idNumber") or ""))
+                withheld = len(digits) == 11
+                items.append({"id": r.get("id"),
+                              "name": (r.get("name") or "").lstrip(": ").strip(),
+                              "id_number": "" if withheld else _pn(r.get("idNumber")),
+                              "id_number_withheld": withheld,
+                              "nationality": r.get("nationality")})
+        items = items[:10]
+        return self._result(kind=k, query=q, items=items, count=len(items),
+                            source_url="https://www.companyinfo.ge/ka",
+                            note="graph typeahead (up to 10 rows, minimum 3 characters) — not the paginated "
+                                 "search; use search_companies / search_people for result lists"
+                                 + ("; person personal numbers of 11 digits are withheld" if k == "person" else ""))
+
+    def relationship_graph(self, company_id: int = 0, person_id: int = 0, level: int = 1,
+                           max_nodes: int = 200, max_edges: int = 500) -> dict:
+        """
+        Connections graph around exactly one seed (company_id or person_id) at layer level 1..4.
+        Returns {nodes, edges, nodes_count, edges_count, truncated, source_url}; node fields id,
+        label, idCode, group, legalForm, status, hasPrivatization, hasDirectPrivatization are
+        preserved, edges keep the raw is_new string plus is_new_bool. Lists are capped at
+        max_nodes / max_edges (truncated flag). An upstream HTTP 500 is an error, never an
+        empty graph.
+        """
+        cid, err = _ci_int(company_id, "company_id", 0)
+        if err:
+            return self._err(err)
+        pid, err = _ci_int(person_id, "person_id", 0)
+        if err:
+            return self._err(err)
+        if (cid > 0) == (pid > 0):
+            return self._err("give exactly one of company_id or person_id (positive integer)")
+        lvl, err = _ci_int(level, "level", 1, 4)
+        if err:
+            return self._err(err)
+        ncap, err = _ci_int(max_nodes, "max_nodes", 1, 5000)
+        if err:
+            return self._err(err)
+        ecap, err = _ci_int(max_edges, "max_edges", 1, 10000)
+        if err:
+            return self._err(err)
+        kind, seed_id = ("company", cid) if cid > 0 else ("person", pid)
+        params = {kind: str(seed_id), "level": lvl}
+        res = self._api("relationship-graph", params)
+        if isinstance(res, dict) and "error" in res:
+            out = self._err(res["error"])
+            if "HTTP Error 500" in str(res["error"]):
+                out["note"] = ("companyinfo.ge relationship-graph answered HTTP 500 (upstream error); "
+                               "this is not an empty graph — try again later")
+            return out
+        if not isinstance(res, dict) or "empty" in res:
+            return self._err("unexpected relationship-graph response from companyinfo.ge")
+        if "nodes" not in res and "edges" not in res:
+            return self._err("relationship-graph response has no nodes/edges")
+        raw_nodes = res.get("nodes") if isinstance(res.get("nodes"), list) else []
+        raw_edges = res.get("edges") if isinstance(res.get("edges"), list) else []
+        nodes = [{k: n.get(k) for k in self._GRAPH_NODE_KEYS}
+                 for n in raw_nodes if isinstance(n, dict)]
+        edges = [{"from": e.get("from"), "to": e.get("to"), "is_new": e.get("is_new"),
+                  "is_new_bool": _ci_truth(e.get("is_new"))}
+                 for e in raw_edges if isinstance(e, dict)]
+        nodes_total, edges_total = len(nodes), len(edges)
+        nodes, edges = nodes[:ncap], edges[:ecap]
+        return self._result(nodes=nodes, edges=edges, nodes_count=len(nodes), edges_count=len(edges),
+                            nodes_total=nodes_total, edges_total=edges_total,
+                            truncated=len(nodes) < nodes_total or len(edges) < edges_total,
+                            seed={"kind": kind, "id": seed_id}, level=lvl,
+                            source_url="https://www.companyinfo.ge/ka",
+                            note="companyinfo.ge connections graph (layers 1..4; level 3-4 can be large); "
+                                 "edges are the site's raw relations and is_new is kept as sent")
+
+    def graph_card_flags(self, company_ids=None, person_ids=None) -> dict:
+        """
+        Badge flags for graph cards in one request: GET /graph-card-flags?companyIds=a,b&
+        personIds=x,y -> {companies, people, people_nationalities, source_url}. All ids must
+        be positive numeric ids.
+        """
+        cids, err = _ci_id_list(company_ids, "company_ids")
+        if err:
+            return self._err(err)
+        pids, err = _ci_id_list(person_ids, "person_ids")
+        if err:
+            return self._err(err)
+        if not cids and not pids:
+            return self._err("give company_ids and/or person_ids (positive numeric ids)")
+        params = {}
+        if cids:
+            params["companyIds"] = ",".join(str(i) for i in cids)
+        if pids:
+            params["personIds"] = ",".join(str(i) for i in pids)
+        res = self._api("graph-card-flags", params)
+        if isinstance(res, dict) and "error" in res:
+            return self._err(res["error"])
+        if not isinstance(res, dict) or "empty" in res:
+            return self._err("unexpected graph-card-flags response from companyinfo.ge")
+        def _map(v) -> dict:
+            return v if isinstance(v, dict) else {}
+        return self._result(companies=_map(res.get("companies")), people=_map(res.get("people")),
+                            people_nationalities=_map(res.get("peopleNationalities")),
+                            requested={"company_ids": cids, "person_ids": pids},
+                            source_url="https://www.companyinfo.ge/ka",
+                            note="one request: boolean badge flags for the requested company/person graph cards")
+
+    def metadata(self) -> dict:
+        """Dataset freshness and totals: update_date, corporation_amount, person_amount, nationalities."""
+        res = self._api("metadata")
+        if isinstance(res, dict) and "error" in res:
+            return self._err(res["error"])
+        if not isinstance(res, dict) or "empty" in res:
+            return self._err("unexpected metadata response from companyinfo.ge")
+        def _amount(v):
+            try:
+                return int(str(v).strip())
+            except (TypeError, ValueError):
+                return v
+        update_date = _ci_date(res.get("updateDate"))
+        nationalities = res.get("nationalities") if isinstance(res.get("nationalities"), list) else []
+        return self._result(update_date=update_date, data_as_of=update_date,
+                            corporation_amount=_amount(res.get("corporationAmount")),
+                            person_amount=_amount(res.get("personAmount")),
+                            nationalities=nationalities,
+                            source_url="https://www.companyinfo.ge/ka",
+                            note="site totals as of update_date (monthly NAPR mirror; counts include all rows)")
+
+    def countries(self) -> dict:
+        """Country/nationality autocomplete list used by the people-search nationality filter."""
+        res = self._api("countries")
+        if isinstance(res, dict) and "error" in res:
+            return self._err(res["error"])
+        if isinstance(res, list):
+            names = [str(c).strip() for c in res if isinstance(c, str) and str(c).strip()]
+        elif isinstance(res, dict) and "empty" in res:
+            names = []
+        else:
+            return self._err("unexpected countries response from companyinfo.ge")
+        return self._result(count=len(names), countries=names,
+                            source_url="https://www.companyinfo.ge/ka",
+                            note="country names for the nationality filter / typeahead")
+
+    def person_info(self, person_id: int) -> dict:
+        """Compact graph-card person summary from /person-info/{id} (current companies, legal form, nationality)."""
+        pid, err = _ci_int(person_id, "person_id", 1)
+        if err:
+            return self._err(err)
+        info = self._api(f"person-info/{pid}")
+        if isinstance(info, dict) and "error" in info:
+            return self._err(info["error"])
+        if not isinstance(info, dict) or not (info.get("personName") or info.get("personId")):
+            return self._result(found=False, person_id=pid,
+                                note="companyinfo.ge has no person-info card for this id")
+        companies = [{"company_id": c.get("companyId"), "company": c.get("companyName"),
+                      "id_code": (c.get("companyIdCode") or "").strip(), "role": c.get("personRole"),
+                      "share": c.get("personShare"), "date": _en_date(c.get("date")) or c.get("date")}
+                     for c in info.get("companies") or [] if isinstance(c, dict)]
+        digits = re.sub(r"\D", "", str(info.get("personIdNumber") or ""))
+        withheld = len(digits) == 11
+        return self._result(**_scrub(dict(
+            found=True, person_id=info.get("personId", pid),
+            name=(info.get("personName") or "").lstrip(": ").strip(),
+            id_number="" if withheld else _pn(info.get("personIdNumber")),
+            id_number_withheld=withheld, nationality=info.get("personNationality"),
+            person_legal_form=info.get("personLegalForm"), company_id=info.get("companyId"),
+            companies=companies, companies_count=len(companies),
+            source_url=f"https://www.companyinfo.ge/ka/people/{pid}",
+            note="compact graph-card person summary (no home address; 11-digit personal numbers withheld)")))
+
+    def company_info(self, company_id: int) -> dict:
+        """Compact graph-card company summary from /company-info/{id}: status, persons, reorganisation and privatization counts."""
+        cid, err = _ci_int(company_id, "company_id", 1)
+        if err:
+            return self._err(err)
+        if cid in self._EXCLUDED_IDS:
+            return self._err("this record is excluded by companyinfo.ge robots.txt")
+        info = self._api(f"company-info/{cid}")
+        if isinstance(info, dict) and "error" in info:
+            return self._err(info["error"])
+        if not isinstance(info, dict) or not (info.get("companyId") or info.get("companyName")):
+            return self._result(found=False, company_id=cid,
+                                note="companyinfo.ge has no company-info card for this id")
+        persons = [{"person_id": p.get("personId"), "name": (p.get("personName") or "").lstrip(": ").strip(),
+                    "id_number": _pn(p.get("personIdNumber")), "nationality": p.get("personNationality"),
+                    "role": p.get("personRole"), "share": p.get("personShare")}
+                   for p in info.get("persons") or [] if isinstance(p, dict)]
+        return self._result(**_scrub(dict(
+            found=True, company_id=info.get("companyId", cid),
+            id_code=(info.get("companyIdCode") or "").strip(), name=info.get("companyName"),
+            status=info.get("companyStatus"), persons=persons,
+            reorganisations=info.get("reorganisations") or [],
+            privatization_count=info.get("privatization"),
+            direct_privatization_count=info.get("directPrivatization"),
+            source_url=f"https://www.companyinfo.ge/ka/corporations/{cid}",
+            note="compact graph-card company summary; use company() for role history, sanctions and reports")))
 
     def person(self, person_id: int) -> dict:
         """A person's business roles: companies (current and former), role, date, ownership, sanctions."""
@@ -2263,14 +2634,17 @@ class CompanyInfoAPI(_RegistryBase):
         info = p.get("person") or {}
         if not info:
             return self._result(found=False, person_id=pid, note="companyinfo.ge has no person with this id")
-        roles = [{"company_id": a.get("companyId"), "company": a.get("companyName"), "id_code": a.get("idCode"),
+        roles = [{"company_id": a.get("companyId"), "company": a.get("companyName"),
+                  "id_code": (a.get("idCode") or "").strip(),
                   "role": a.get("role"), "date": _en_date(a.get("date")) or a.get("date"),
                   "former": bool(a.get("ex")), "company_flags": self._flags(a)}
-                 for a in p.get("affiliations") or []]
+                 for a in p.get("affiliations") or [] if isinstance(a, dict)]
         roles.sort(key=lambda r: (r["former"], ""))
         return self._result(**_scrub(dict(
             found=True, person_id=pid, name=(info.get("name") or "").lstrip(": ").strip(),
             id_number=_pn(info.get("idNumber")), nationality=info.get("nationality"),
+            person_legal_form=info.get("personLegalForm") or info.get("legalForm"),
+            company_id=info.get("companyId"),
             roles=roles, roles_current=sum(not r["former"] for r in roles),
             roles_former=sum(r["former"] for r in roles), ownership=p.get("ownership") or [],
             sanctions=p.get("sanctionPersons") or [],

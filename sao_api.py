@@ -459,7 +459,8 @@ class StateAuditAPI(_StrictBase):
     opinions (audit=False) with the site's own filters; get_report() — summary,
     recommendations and PDF links; filters() — the live option lists (sector,
     audit type, audited body, period, state level); presidium_decisions() and
-    documents() — the PDF lists.
+    documents() — the PDF lists; annual_reports() — annual activity reports
+    (2016→, numeric-entity PDF links, pager pages 1-2).
     """
 
     BASE = "https://www.sao.ge"
@@ -468,6 +469,9 @@ class StateAuditAPI(_StrictBase):
                "recommendations are non-binding (implementation is monitored by the SAO)")
     PAGE_SIZE = 10
     REPORTS_PATH = "/ka/ანგარიშები"
+    ANNUAL_REPORTS_PATH = "/ka/about-us/Annual-Reports"
+    ANNUAL_PAGE_SIZE = 10
+    MAX_ANNUAL_PAGES = 10
 
     DOC_SECTIONS = {
         "presidium_decisions": ("/ka/reports_/presidium-decisions", "პრეზიდიუმის გადაწყვეტილებები",
@@ -773,6 +777,112 @@ class StateAuditAPI(_StrictBase):
     def presidium_decisions(self, page: int = 1, query: str = "") -> dict:
         """Decisions of the SAO Presidium (PDFs) — shortcut for documents()."""
         return self.documents("presidium_decisions", page=page, query=query)
+
+    # ── annual activity reports ───────────────────────────────
+    def _annual_page(self, page: int) -> dict:
+        url = self._url(self.ANNUAL_REPORTS_PATH, {"page": page} if page > 1 else None)
+        raw = self._fetch(url)
+        if raw.startswith("ERROR"):
+            return {"error": f"{_readable_url(url)}: {raw}", "url": url}
+        pager = re.search(r'<div class="pagination-container"[^>]*>(.*?)</div>',
+                          raw, re.S)
+        pager_html = _html_lib.unescape(pager.group(1) if pager else raw)
+        pages = [int(n) for n in re.findall(r"[?&]page=(\d+)", pager_html)]
+        i = raw.find('class="link-list"')
+        if i < 0:
+            if page > 1 and ("pagination-container" in raw or "Annual-Reports" in raw):
+                return {"url": url, "items": [], "pages": pages}
+            return {"error": f"{_readable_url(url)}: no 'link-list' block — "
+                             "structure changed", "url": url}
+        j = raw.find('<div class="pagination-container"', i)
+        block = raw[i:j] if j > 0 else raw[i:]
+        items = []
+        for m in re.finditer(r"<a\b([^>]*)>(.*?)</a>", block, re.S):
+            attrs, label_html = m.group(1), m.group(2)
+            if "document-download" not in attrs:
+                continue
+            hm = re.search(r'href="([^"]+)"', attrs)
+            if not hm:
+                continue
+            href = _html_lib.unescape(hm.group(1)).strip()
+            if not href:
+                continue
+            pdf = _quote_url(urllib.parse.urljoin(self.BASE, href))
+            title = _clean(label_html)
+            if not title:
+                continue
+            ym = re.search(r"(\d{4})\s*წლის", title)
+            year = int(ym.group(1)) if ym else None
+            fname = _readable_url(pdf).rsplit("/", 1)[-1]
+            items.append(self._item(
+                id=fname, title=title, date="", number="", url=url, pdf_url=pdf,
+                doc_type="annual activity report",
+                binding=("annual activity report of the State Audit Office — "
+                         "informational; not an audit finding on an entity"),
+                year=year, filename=fname, section="annual_reports"))
+        return {"url": url, "items": items, "pages": pages}
+
+    def annual_reports(self, page: int = 1, query: str = "") -> dict:
+        """SAO annual activity reports (`/ka/about-us/Annual-Reports`, PDF list).
+
+        Each item: ``title``, ``year`` (from "<YYYY> წლის", None if absent),
+        ``pdf_url`` (entity-unescaped, percent-encoded /Uploads/... URL), ``url``
+        (the list page fetched), ``filename``, ``authority_level``/``body`` etc.
+        ``page`` is 1-based (the live pager has pages 1-2; 10 reports on page 1).
+        With ``query`` all pages are scanned (bounded) and titles/years matched
+        locally (mode: local title/year match).
+        """
+        if isinstance(page, bool):
+            return {"error": "page must be an integer >= 1"}
+        try:
+            page = int(page)
+        except (TypeError, ValueError):
+            return {"error": "page must be an integer >= 1"}
+        if page < 1:
+            return {"error": "page must be >= 1"}
+        q = (query or "").strip()
+        if q:
+            ql = q.casefold()
+            found, total_pages, scanned, first_url = [], 0, 0, None
+            for p in range(1, self.MAX_ANNUAL_PAGES + 1):
+                res = self._annual_page(p)
+                if "error" in res:
+                    return res
+                if first_url is None:
+                    first_url = res["url"]
+                scanned = p
+                pages, items = res["pages"], res["items"]
+                total_pages = max(pages + [p if items else total_pages])
+                if not items:
+                    break
+                for it in items:
+                    hay = f"{it.get('year') or ''} {it['title']}".casefold()
+                    if ql in hay:
+                        found.append(it)
+                if p >= max(pages + [p]):
+                    break
+            return {"section": "annual_reports", "query": query,
+                    "mode": "local title/year match", "pages_scanned": scanned,
+                    "page": 1, "total_pages": total_pages, "url": first_url,
+                    "total": len(found), "items": found}
+        res = self._annual_page(page)
+        if "error" in res:
+            return res
+        items = res["items"]
+        if not items and page == 1:
+            return {"error": f"{_readable_url(res['url'])}: no annual reports parsed — "
+                             "structure changed", "url": res["url"]}
+        pages = res["pages"]
+        if items:
+            total_pages = max(pages + [page])
+        else:
+            total_pages = max(pages + [page - 1]) if pages else page - 1
+        out = {"section": "annual_reports", "page": page,
+               "page_size": self.ANNUAL_PAGE_SIZE, "total_pages": total_pages,
+               "has_more": page < total_pages, "url": res["url"], "items": items}
+        if not items:
+            out["note"] = f"page {page} is past the last page"
+        return out
 
 
 # ══════════════════════════════════════════════════════════════
@@ -1194,6 +1304,15 @@ if __name__ == "__main__":
     show("presidium decisions p1", sao.presidium_decisions())
     show("presidium decisions p3", sao.presidium_decisions(page=3), n=1)
     show("annual audit plan", sao.documents("annual_audit_plan"), n=1)
+    ar = sao.annual_reports()
+    if "error" in ar:
+        print(f"  ✗ annual reports: {ar['error']}"); ok = False
+    else:
+        print(f"  ✓ annual reports: page={ar['page']} last={ar['total_pages']} "
+              f"items={len(ar['items'])}")
+        for it in ar["items"][:2]:
+            print(f"      [{it.get('year')}] {it['title'][:80]}")
+            print(f"        {it['pdf_url']}")
     show("recommendation monitoring", sao.documents("recommendation_monitoring"), n=1)
     show("municipal summaries", sao.documents("municipal_summaries"), n=1)
     t0 = time.time()

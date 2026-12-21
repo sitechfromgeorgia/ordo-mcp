@@ -1006,6 +1006,9 @@ class KutaisiDocumentsAPI(_Base):
     &migebis_tarigi=&page=N`` (HTML, 16 rows per page, newest first, no total - only the last page
     number). Empty value = all ("ALL" returns nothing). The page's free-text box shares the
     name `document_type` with the type list and returned nothing in tests - not offered.
+    Also ``council_sessions(page)`` (the `/sakrebulos_sxdomebi` session list) and
+    ``council_session(session_id)`` (one page's agenda text + host-locked PDF links under
+    `/public/storage/...`, titles/URLs only): paged list only, no free-text search claim.
     """
 
     BASE = "https://kutaisi.gov.ge"
@@ -1015,6 +1018,10 @@ class KutaisiDocumentsAPI(_Base):
     BINDING = "municipal legal act (PDF as published by the municipality)"
     PAGE_SIZE = 16
     BODIES = {"council": "17", "city_hall": "23"}
+    SESSIONS_PATH = "/sakrebulos_sxdomebi"
+    SESSION_PATH = "/open_sakrebulos_sxdomebi"
+    SESSION_PAGE_SIZE = 6
+    SESSION_HOSTS = ("kutaisi.gov.ge", "www.kutaisi.gov.ge")
 
     def types(self) -> dict:
         """Live lists of document types and issuing bodies from the search form. Cached 1 h."""
@@ -1119,6 +1126,165 @@ class KutaisiDocumentsAPI(_Base):
             return datetime.strptime(text.strip(), "%m/%d/%Y").date().isoformat()
         except ValueError:
             return text.strip()
+
+    @staticmethod
+    def _session_href(href: str, base: str) -> Optional[str]:
+        """Absolute host-locked kutaisi.gov.ge URL; None for another host / bad URL."""
+        url = urllib.parse.urljoin(base, _html_lib.unescape(href or ""))
+        parts = urllib.parse.urlsplit(url)
+        if parts.scheme not in ("http", "https"):
+            return None
+        if (parts.hostname or "").lower() not in KutaisiDocumentsAPI.SESSION_HOSTS:
+            return None
+        return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path,
+                                        parts.query, ""))
+
+    def council_sessions(self, page: int = 1) -> dict:
+        """One page (6 items) of Kutaisi City Council sessions
+        (`GET /sakrebulos_sxdomebi?page=N`, 19 pages on the live site).
+
+        Items: id, title, date (ISO), url (`/open_sakrebulos_sxdomebi/{id}`), source,
+        authority metadata and the municipality warning. Links to another host or a
+        non-numeric session id are rejected (host lock + numeric id validation).
+        The site has NO free-text search for sessions — this is a paged list only.
+        """
+        if isinstance(page, bool) or not isinstance(page, int) or page < 1:
+            return _err("page must be an integer >= 1", "bad_input")
+        url = (self.BASE + self.SESSIONS_PATH
+               + (f"?page={page}" if page > 1 else ""))
+        hit = self._cache.get(url)
+        if hit:
+            return hit
+        html, err = self._get(url)
+        if err:
+            return err
+        items, seen = [], set()
+        for block in re.split(
+                r'<div[^>]*class="[^"]*\bnews-block-two\b[^"]*"[^>]*>',
+                html)[1:]:
+            tm = re.search(
+                r'<h3[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S)
+            if not tm:
+                continue
+            href = self._session_href(tm.group(1), url)
+            if not href:
+                continue
+            path = urllib.parse.urlsplit(href).path
+            m = re.fullmatch(r"/open_sakrebulos_sxdomebi/(\d+)", path)
+            if not m:
+                continue
+            sid = str(int(m.group(1)))
+            if sid == "0" or sid in seen:
+                continue
+            seen.add(sid)
+            title = _scrub(_clean(tm.group(2)))
+            if not title:
+                continue
+            dm = re.search(r'class="post-date"[^>]*>([^<]*)<', block)
+            date_text = _clean(dm.group(1)) if dm else ""
+            parsed_date = _parse_date(date_text)
+            date_iso = parsed_date.isoformat() if parsed_date else date_text
+            items.append(self._item(
+                source=self.SOURCE, id=sid, title=title, date=date_iso, url=href,
+                pdf_url=None, doc_type="council session"))
+        pages = [int(n) for n in re.findall(r"[?&](?:amp;)?page=(\d+)", html)]
+        last = max(pages + [page if items else 0])
+        if not items and (page == 1 or
+                          ("pagination" not in html and "open_sakrebulos_sxdomebi" not in html)):
+            return _err("kutaisi.gov.ge: no council sessions parsed (layout changed)",
+                        "layout_changed", url=url)
+        out = self._out(
+            url=url, page=page, page_size=self.SESSION_PAGE_SIZE, total=None,
+            total_pages=last,
+            total_note="the site shows no total - only the last page number",
+            has_more=page < last, count=len(items), items=items,
+            note=("the site offers no free-text search for council sessions - this is "
+                  "a paged list only; call council_session(session_id) for the agenda "
+                  "text and PDF links"))
+        if not items:
+            out["note"] = (f"no council sessions on this page - page {page} may be past "
+                           "the last page")
+        return self._cache.put(url, out)
+
+    def council_session(self, session_id) -> dict:
+        """One Kutaisi City Council session page
+        (`GET /open_sakrebulos_sxdomebi/{id}`): title, date, agenda plain text and
+        PDF links under `/public/storage/...` (titles/URLs only — never downloaded or
+        parsed). ``session_id`` must be the numeric id returned by council_sessions();
+        every link is host-locked to kutaisi.gov.ge. No free-text search claim.
+        """
+        if isinstance(session_id, bool):
+            return _err("session_id must be a numeric id from council_sessions()",
+                        "bad_input")
+        raw = str(session_id if session_id is not None else "").strip()
+        if not re.fullmatch(r"\d{1,10}", raw) or int(raw) < 1:
+            return _err(f"session_id must be a numeric id from council_sessions(), "
+                        f"got {session_id!r}", "bad_input")
+        sid = str(int(raw))
+        url = f"{self.BASE}{self.SESSION_PATH}/{sid}"
+        hit = self._cache.get(url)
+        if hit:
+            return hit
+        html, err = self._get(url)
+        if err:
+            return err
+        start = html.find('<div class="blogs-detail">')
+        if start < 0:
+            start = html.find('id="sizeThis"')
+        if start < 0:
+            return _err("kutaisi.gov.ge: session detail block not found "
+                        "(layout changed)", "layout_changed", url=url)
+        ends = [p for p in (html.find('<div class="sidebar-side', start),
+                            html.find("<aside", start)) if p > start]
+        block = html[start:min(ends)] if ends else html[start:]
+        tm = re.search(r"<h3[^>]*>(.*?)</h3>", block, re.S)
+        if not tm:
+            return _err("kutaisi.gov.ge: session title not found (layout changed)",
+                        "layout_changed", url=url)
+        title = _scrub(_clean(tm.group(1)))
+        if not title:
+            return _err("kutaisi.gov.ge: empty session title (layout changed)",
+                        "layout_changed", url=url)
+        dm = (re.search(r'class="post-date"[^>]*>([^<]*)<', block)
+              or re.search(r'class="post-date"[^>]*>([^<]*)<', html))
+        date_text = _clean(dm.group(1)) if dm else ""
+        parsed_date = _parse_date(date_text)
+        date_iso = parsed_date.isoformat() if parsed_date else date_text
+        am = re.search(r'<div class="text">(.*?)</div>\s*(?:<ul\b|<!--post-share-options-->)',
+                       block, re.S)
+        if not am:
+            am = re.search(r'<div class="text">(.*?)</div>', block, re.S)
+        if not am:
+            return _err("kutaisi.gov.ge: session agenda text not found "
+                        "(layout changed)", "layout_changed", url=url)
+        lines = [re.sub(r"[ \t\xa0]+", " ", ln).strip()
+                 for ln in _html_to_text(am.group(1)).splitlines()]
+        agenda = _scrub("\n".join(ln for ln in lines if ln))
+        docs, seen = [], set()
+        for m in re.finditer(r'<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', block, re.S):
+            href = _html_lib.unescape(m.group(1)).strip()
+            if not href:
+                continue
+            doc_url = self._session_href(href, url)
+            if not doc_url:
+                continue
+            path = urllib.parse.urlsplit(doc_url).path
+            if not path.startswith("/public/storage/") or \
+                    not path.lower().endswith(".pdf"):
+                continue
+            if doc_url in seen:
+                continue
+            seen.add(doc_url)
+            label = _scrub(_clean(m.group(2))) or urllib.parse.unquote(
+                path.rsplit("/", 1)[-1])
+            docs.append({"title": label, "url": doc_url})
+        out = self._out(
+            url=url, source_url=url, session_id=sid, title=title, date=date_iso,
+            agenda=agenda, documents=docs, count=len(docs),
+            note=("agenda text and PDF links only - PDFs are not downloaded or parsed; "
+                  "session links are host-locked to kutaisi.gov.ge; the site offers no "
+                  "free-text search for sessions"))
+        return self._cache.put(url, out)
 
 
 # ══════════════════════════════════════════════════════════════════
@@ -1329,6 +1495,20 @@ def _selftest() -> int:
     kn = ku.search(doc_type="განკარგულება", number="113")
     check("kutaisi number filter", "error" not in kn and kn.get("items")
           and all(i["number"] == "113" for i in kn["items"]), kn.get("error", ""))
+    cs = ku.council_sessions()
+    check("kutaisi council sessions list", "error" not in cs
+          and len(cs.get("items", [])) == 6 and cs.get("total_pages", 0) >= 19
+          and all(i["url"].startswith("https://kutaisi.gov.ge/open_sakrebulos_sxdomebi/")
+                  for i in cs.get("items", [])),
+          cs.get("error", f"items {len(cs.get('items', []))}, pages {cs.get('total_pages')}"))
+    sid = (cs.get("items") or [{}])[0].get("id")
+    sd = ku.council_session(sid) if sid else {"error": "no session id"}
+    check("kutaisi council session detail", "error" not in sd and sd.get("title")
+          and sd.get("agenda")
+          and all(d["url"].startswith("https://kutaisi.gov.ge/public/storage/")
+                  and d["url"].lower().endswith(".pdf") for d in sd.get("documents", [])),
+          sd.get("error", f"docs {len(sd.get('documents', []))}, "
+                          f"agenda {len(sd.get('agenda', ''))} chars"))
 
     po = PotiDocumentsAPI()
     pr = po.search("განკარგულება", limit=5)

@@ -40,8 +40,27 @@ Modules:
   register (`__NEXT_DATA__` / gateway API; 1 h per-instance cache)
 - **`sao_api.py`** — State Audit Office reports/documents + the Personal Data Protection Service
   (pdp.sao.ge) with its archive (oldpdp.sao.ge) and journal (journalpdp.sao.ge)
-- **`anticorruption_api.py`** — officials' asset declarations, political finance monitoring
-  (donations, advertising, salaries, party declarations), FARA register
+- **`anticorruption_api.py`** — officials' asset declarations (with 200-HTML WAF/blocked detection
+  and IDFI XLSX/FOI fallback notes), political finance monitoring (donations, advertising, salaries,
+  party declarations), FARA register
+- **`anticorruption_registers_api.py`** — `FitrAPI` (Foreign Influence Subjects Registry
+  fitreg.napr.gov.ge: entities, applications, entity/application detail, explicit annex PDF text),
+  `NbePublicNoticesAPI` (nbe.gov.ge public notices — metadata + PDF link only; PDFs contain debtor
+  name/home address/11-digit number and are NEVER auto-fetched), `ComcomRegistryAPI`
+  (registry.comcom.ge public licences + seizures; `/Organisation.aspx` and other tabs are compromised
+  cloaked spam and are blocklisted/never requested)
+- **`fiscal_budget_api.py`** — `FiscalBudgetAPI` (fiscal.ge open budget data, CC BY 4.0: dataset
+  catalogue, annual national expenditure 2004–2026, ministry/major-programme series, municipal
+  expenditure 2015–2025) and `MofBudgetAPI` (mof.ge official municipal XLSX list/parse + annual
+  functional-classification XLSX; one workbook per call, unit/verified flags, stdlib XLSX parser)
+- **`public_money_registers_api.py`** — `NasapSOEAPI` (NASP 92 state-shareholding enterprises XLSX,
+  share normalization), `RdaCoopAPI` (RDA 287 agricultural cooperatives XLSX, sparse-cell safe),
+  `InnovationStatusAPI` (innovation-status awarded companies, 21 live, no grant amounts); all Tier 2
+  opt-in with link-out fallbacks
+- **`sanctions_api.py`** — `SanctionsAPI`: cached screening of official sanctions lists (US OFAC SDN,
+  UK FCDO/OFSI, EU consolidated, UN Security Council) + MDB debarment (World Bank, EBRD, IDB);
+  streaming/cached downloads under state_dir; `screen`, `debarment`, `list_status`, `refresh`;
+  name matches `name_only`, 9-digit registration-code matches `id_confirmed`, cross-debarment groups
 - **`ip_api.py`** — `SakpatentiAPI`: trademarks, patents, industrial designs (single lookups only)
 - **`registries_api.py`** — public registries (anonymous endpoints only): companies, real estate,
   liens, movable pledges, lawyers, law bureaus, notaries, procurement supplier lists, mediators,
@@ -49,7 +68,17 @@ Modules:
   Service special-status lists, plus companyinfo.ge (Transparency International's company/people
   graph) and the Geostat business register. `CompanyRegistryAPI.company_detail` /
   `company_detail_by_id_code` read the enreg public entity card, application history and document
-  links (CAPTCHA removed; `show_app` applicant PII deliberately excluded; 11-digit numbers scrubbed)
+  links (CAPTCHA removed; `show_app` applicant PII deliberately excluded; 11-digit numbers scrubbed).
+  `CompanyInfoAPI` covers 14 read endpoints: advanced filter-only company search (23 statuses,
+  address/email/legal_form/registration date range), single-word people search + nationality/address
+  filters, entity typeahead (`company/{q}`, `person/{q}`), connections graph (`relationship-graph`
+  levels 1–4, `graph-card-flags`), metadata/countries, `person_info`/`company_info`; `company()` keeps
+  beneficiaries (state-programme beneficiaries — NOT beneficial owners), privatization counts/lists,
+  manufactured_in_georgia, report `file_id`/`pdf_url` (`/reportal/` allowed, `/uploads/` robots-
+  disallowed & scrubbed), row-level nationality/sanction/declaration flags; 11-digit PNs withheld.
+  `InsolvencyAPI.get` reads the InsolvencyInner detail + attachment links (optionally bounded PDF text);
+  `StateAuditAPI.annual_reports` adds SAO annual activity reports 2016–2025; `KutaisiDocumentsAPI`
+  adds council sessions/detail (agenda + host-locked PDF links)
 - **`saras_api.py`** — SARAS (saras.gov.ge) beyond the auditor registers: `SarasRegistersAPI` (public
   notices served by publication, certified accountants, AML/CFT registers of accountants and accounting
   firms) and `SarasGuidanceAPI` (FAQ, document / list pages, news)
@@ -58,6 +87,10 @@ Modules:
   per-entity audit and group tabs, slow profile), the public-interest-entity list, disclosure
   statistics, form option lists, news / pages / site search / static documents, `size_category` from
   the LIVE law (matsne 3311504)
+- **`tenders_ge_api.py`** — `TendersGeAPI` (OWNER-AUTHORIZED Tier 2 opt-in tenders.ge private/corporate
+  tenders: GET-only search with strict exact-date filters, tender detail with deadline UTC+4 and
+  link-only attachments, selected company/group pages; login-gated proposal/result tabs never touched;
+  every result carries the ToS warning)
 - **`municipal_api.py`** — MSDA platforms on api.municipal.gov.ge: `TbilisiComplaintDecisionsAPI`
   (decisions.tbilisi.gov.ge), `MsdaSiteAPI` (msda.ge CMS + service centres), `MunicipalCalendarAPI`
   (calendar.ms.gov.ge events), `MunicipalInfrastructureAPI` (build.municipal.gov.ge works, tenders,
@@ -123,7 +156,7 @@ Modules:
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 918 tests in 32 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 1061 tests in 39 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -175,7 +208,13 @@ uv run --no-project --with pypdfium2 python reportal_api.py  # live test: report
 python municipal_api.py                     # live test: MSDA platforms (decisions, msda.ge, calendar, build, idea)
 python procurement_api.py                   # live test: procurement site, DRC, cpp, e-procurement (paced 1.5 s)
 python person_search.py                     # live test: person_find fan-out
-python business_api.py                      # live smoke: all 28 business sources + Batumi hotels dedupe + cache check
+python business_api.py                      # live smoke: all 29 business sources + Batumi hotels dedupe + cache check
+python business_bia_api.py                  # live check: BIA categories/listing/search/detail
+python tenders_ge_api.py                    # live check: tenders.ge search/detail/org (opt-in Tier 2)
+python fiscal_budget_api.py                 # live check: fiscal.ge + MOF XLSX
+python public_money_registers_api.py        # live check: NASP SOE, RDA coops, innovation status
+python anticorruption_registers_api.py      # live check: FITR, NBE notices, ComCom registry
+python sanctions_api.py                     # live check: sanctions/debarment cache screen
 python business_directories_api.py          # live test: yell, biznesebi, city24, madloba
 python business_catalogs_api.py             # live test: gobatumi, tradewithgeorgia, compania, associations
 python business_extra_dirs_api.py           # live test: infoajara, phonebook, kompas, ibn
@@ -909,24 +948,28 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   never cached). The cache key is `call|<source>|<method>|<sha256 of raw args>`, so distinct 11-digit
   queries never collide and case-sensitive `source_id` keeps its case while no personal number is ever
   written to the SQLite file.
-- **28 sources**: 2 registers (`geostat`, `companyinfo`); directories `yell`, `biznesebi`, `city24`,
+- **29 sources**: 2 registers (`geostat`, `companyinfo`); directories `yell`, `biznesebi`, `city24`,
   `madloba`, `infoajara`, `phonebook`, `kompas`, `ibn`, `1020` (1020.ge SSR categories + AJAX name/city
   search + detail), `dentos` (dental-clinic vertical; `*.dentos.ge` profile subdomains are profiles,
   never the clinic's own `website`/domain key), `expertclub` (67k places, 39 cities, SSR browse +
   JSON-LD; JS-only search); catalogues `gobatumi`, `tradewithgeorgia`, `compania` [opt-in], `lari`
   [opt-in, ToS republication restriction, SSR category + `/search/12/<q>`], `market` [opt-in, legacy
   static 57-category catalogue]; verticals `doc100`, `medicard`, `korter`, `wine_gov`, `getwine`,
-  `fixup`; associations `bag`, `icca`, `eugbc`, `amcham` [opt-in]. Defaults: every `DEFAULT=True`
-  source (21, incl. 2 registers); opt-in: `compania`, `lari`, `market`, `bag`, `icca`, `eugbc`,
-  `amcham`.
+  `fixup`; associations `bag`, `icca`, `eugbc`, `amcham` [opt-in]. **`bia` (`business_bia_api.py`,
+  BIA/bia.ge) is an owner-authorized Tier 2 opt-in directory** (public profile fields only; ToS §2.1
+  automated-browsing ban noted; 2 s pacing, 10/page, no bulk; `bia_company`/`bia_catalog` expose its
+  extras/taxonomy; city filter honestly `not_applicable` — only login-gated advanced search has it).
+  Defaults: every `DEFAULT=True` source (21, incl. 2 registers); opt-in: `bia`, `compania`, `lari`,
+  `market`, `bag`, `icca`, `eugbc`, `amcham`.
 - **Deliberately not wrapped (`NOT_WRAPPED` carries the exact reason, shown by `business_sources`; entries
-  for `bia.ge`, `tenders.ge`, `08.ge`, `itrade.ge` also carry `manual_url`, `licence_contact` and `access`
-  for manual browser follow-up or licensed/written-permission access — never scraping):**
-  `gcci.ge`, `08.ge`, `bia.ge` (public basics exist but ToS §2.1 forbids automated browsing/downloading;
-  deeper fields paid), `infoshop.ge`, `2gis.ge`, `georgiayp.com` (ToS), `finfo.ge` (FAQ bans scraping),
-  `tenders.ge` (ToS), `itrade.ge` (PII/small), `statsnet.co` (ToS), `opencorporates.com`,
-  `kompass.com/z/ge`, `opensanctions.org`, `data.gov.ge`, `data.mepa.gov.ge`, `info-tbilisi.com`
-  (expired TLS), `creditinfo.ge`, `dnb.com`, `google.com/maps`, `linkedin.com`.
+  for `08.ge`, `itrade.ge` also carry `manual_url`, `licence_contact` and `access` for manual browser
+  follow-up or licensed/written-permission access — never scraping):**
+  `gcci.ge`, `08.ge`, `infoshop.ge`, `2gis.ge`, `georgiayp.com` (ToS), `finfo.ge` (FAQ bans scraping),
+  `itrade.ge` (PII/small), `statsnet.co` (ToS), `opencorporates.com`, `kompass.com/z/ge`,
+  `opensanctions.org`, `data.gov.ge`, `data.mepa.gov.ge`, `info-tbilisi.com` (expired TLS),
+  `creditinfo.ge`, `dnb.com`, `google.com/maps`, `linkedin.com`. (`bia.ge` and `tenders.ge` moved out
+  of this list: BIA is the opt-in Tier 2 `bia` business source; tenders.ge is opt-in Tier 2
+  `tenders_ge_*` tools — both carry strong legal/ToS warnings and are never bulk-scraped.)
 - Union-find dedupe over `id` / `phone` / `domain` / `social` / `name+city` keys (never merges distinct
   9-digit ID codes; generic phones/domains on 4+ differently named records excluded from merge keys -
   spellings of one name, where one contains another, count once: `_name_count`). The name+city merge is
@@ -996,8 +1039,8 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **274 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
-  verify_act, notices_search, notice_types, hearings_search) + 2 `insolvency_*`; 10 `supreme_*`
+- **311 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
+  verify_act, notices_search, notice_types, hearings_search) + 3 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`
   (`verify_citation`, `verify_citations`) + `research_article`; 5 `deadline_*`; 3 `fee_*`; 2 `pdf_*`;
@@ -1007,25 +1050,37 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   (news, market_research_notices, entry, guidance_sections, guidance, 9 tender tools, cmr / con / smp /
   plan / market_research search + get, org_find, org_profile, cpv_search, classifiers, latest_events),
   3 `drc_*`, 3 `construction_prices_*`, 3 `tendermonitor_*` (search, tender, organization — Tier 2
-  mirror of the official e-procurement system); municipal: 2 `tbilisi_complaint_*`, 4 `msda_*`, 5
+  mirror of the official e-procurement system), 3 `tenders_ge_*` (opt-in Tier 2 private tenders —
+  search, get, org; ToS warning on every result); fiscal/MOF budget: 4 `fiscal_*` (dataset_info,
+  national_expenditure, ministries, municipal_expenditure), 4 `mof_*` (municipal/functional list+get);
+  public money: 2 `nasp_*` (SOE list/sources), 1 `rda_cooperatives`, 2 `innovation_status_*`, 1
+  `sao_annual_reports`; municipal: 2 `tbilisi_complaint_*`, 4 `msda_*`, 5
   `ms_calendar_*`, 4 `ms_infrastructure_*`, 3 `ms_idea_*`; construction / property: 4 `ms_map_*`,
   `ms_permits_search`, 3 `ms_application_*` (kinds, list, get), 3 `tbilisi_architecture_*`, 2
-  `tbilisi_council_*`, 4 `tbilisi_property_*`, 3 `eauction_*`, 5 `tcsa_*`, 2 `kutaisi_*`,
-  `poti_documents`; 4 `companyinfo_*`; 5 `geostat_*`; 4 `ip_*`;
+  `tbilisi_council_*`, 4 `tbilisi_property_*`, 3 `eauction_*`, 5 `tcsa_*`, 4 `kutaisi_*` (documents +
+  council sessions/session), `poti_documents`; 7 `companyinfo_*` (search, company, people_search,
+  person, lookup, graph, meta); 5 `geostat_*`; 4 `ip_*`;
   administrative bodies: 4 `tax_*`
   (`tax_dispute_*`, `tax_guidance_*`), 3 `rs_*` (`rs_dispute_*` x2 + `rs_status_lists`), 2
-  `competition_*`, 2 `ombudsman_*`, 2 `procurement_dispute_*`, 1 `bar_ethics_search`; regulators: 2
-  `comcom_*`, 10 `nbg_*` (3 legal acts/sanctions/supervisory measures + 7 public registers:
+  `competition_*`, 2 `ombudsman_*`, 2 `procurement_dispute_*`, 1 `bar_ethics_search`; regulators: 4
+  `comcom_*` (2 acts + 2 public registry licences/seizures), 10 `nbg_*` (3 legal acts/sanctions/supervisory measures + 7 public registers:
   `nbg_commercial_banks`, `nbg_microbanks`, `nbg_payment_providers`, `nbg_securities_participants`,
   `nbg_nonbank_register_files`, `nbg_register_xlsx_rows`, `nbg_directories_applications`), 2 `gnerc_*`,
   2 `hcoj_*`, 1 `csb_library_search`; 8 `pdp_*`; 4 `sao_*`;
-  3 `asset_declaration_*`; 6 `political_finance_*`; 1 `fara_search`; 1 `person_find` (22 sources);
+  3 `asset_declaration_*`; 6 `political_finance_*`; 1 `fara_search`; 5 `fitr_*` (entities,
+  applications, entity, application, attachment_text); 1 `nbe_public_notices` (metadata only);
+  4 `sanctions_*` (screen, debarment_check, list_status, refresh — cached official sanctions/MDB
+  debarment lists); 1 `person_find` (22 sources);
   8 `business_*` (`business_search`, `business_company`, `business_contacts`, `business_sources`,
-  `business_dedupe_plan`, `business_health`, `business_web_profile`, `business_dossier` — 28 sources + dossier)
+  `business_dedupe_plan`, `business_health`, `business_web_profile`, `business_dossier` — 29 sources
+  + dossier), 2 `bia_*` (`bia_company` full public BIA extras; `bia_catalog` taxonomy — `BiaSource`
+  in `business_bia_api.py` is the owner-authorized Tier 2 opt-in directory, KEY="bia", DEFAULT=False,
+  2 s pacing, city queries honestly `not_applicable`)
 - 5 prompts: `legal_memo`, `case_analysis` (IRAC), `law_change_review`, `business_investigation`
   (multi-source business/person OSINT sweep, reconciliation, subagent split), `tender_investigation`
   (anti-corruption tender/public-money investigation: official e-procurement, tendermonitor risk
-  flags, bidder ownership, officials/declarations/party finance, red-flag report) — they share `_RULES`
+  flags, opt-in tenders.ge, bidder sanctions/debarment + ownership, officials/declarations/party
+  finance, budget/SOE/subsidy cross-checks, red-flag report) — they share `_RULES`
 - 6 resources: `matsne://today` (concrete) + 5 templates `matsne://document/{doc_id}`,
   `court://decision/{decision_document_id}/{instance_id}`, `supreme://case/{case_id}/{palata}`,
   `constitutional://act/{legal_id}`, `echr://case/{itemid}`
@@ -1051,10 +1106,12 @@ Ordo is built for *other people's* agents. Route by what the question needs, cit
 |---|---|---|
 | Law text / version in force / amendments | `matsne_search_documents` | `matsne_get_article` / `matsne_list_articles` with `as_of_date`; `matsne_check_status`; `matsne_law_changes`; if `paywalled`, relay the notice and use `matsne_reconstruct_article` (unofficial, confidence) or offer the user their own paid login (`matsne_login_window`) |
 | Court practice / precedent | `court_*`, `supreme_*` (cassation, Grand Chamber), `constitutional_*`, `echr_*` | weigh by `authority_level`; verify every quote with `verify_citation` / `verify_citations`; `research_article` for one article's practice |
-| Company legal identity, status, filings | `registry_company_search` | `registry_company_detail` (entity card, applications, document links); `companyinfo_company` (role history, ownership graph); `geostat_company` (NACE, size, status, representatives); `registry_property_*`, `registry_liens`, `registry_movable_pledges` |
+| Company legal identity, status, filings | `registry_company_search` | `registry_company_detail` (entity card, applications, document links); `companyinfo_company_search`/`companyinfo_company` (advanced filters, role history, ownership graph, flags, report links); `companyinfo_lookup` + `companyinfo_graph` (connections levels 1–4 + badges); `companyinfo_meta`; `geostat_company` (NACE, size, status, representatives); `registry_property_*`, `registry_liens`, `registry_movable_pledges`; `insolvency_search` → `insolvency_get` |
 | Accounting / audit supervision | `reportal_*` (reporting entities, size category, sanction orders), `saras_*` | `reportal_sanction_order` for fine details |
-| Procurement | `procurement_*`, e-procurement supplier/contract tools, `procurement_lists_*`, `drc_*`, `construction_prices_*` | `tendermonitor_*` (independent analytics + risk flags over the official system) |
-| Regulated financial institutions | `nbg_commercial_banks`, `nbg_microbanks`, `nbg_payment_providers`, `nbg_securities_participants`, `nbg_nonbank_register_files` / `nbg_register_xlsx_rows` | `nbg_legal_acts_search`, `nbg_sanctions_search` (AML + supervisory measures), `nbg_sanction_get` |
+| Procurement | `procurement_*`, e-procurement supplier/contract tools, `procurement_lists_*`, `drc_*`, `construction_prices_*` | `tendermonitor_*` (official-system analytics/risk flags); `tenders_ge_*` only for private/corporate tenders (opt-in Tier 2, ToS warning); `sanctions_debarment_check` for suppliers |
+| Sanctions / debarment / foreign influence / media regulators | `sanctions_screen` (official OFAC/UK/EU/UN + World Bank/EBRD/IDB; start with `sanctions_list_status` to see cache) | `sanctions_debarment_check`; `fitr_entities`/`fitr_applications` + detail (foreign funding registry), `nbe_public_notices` (metadata only), `comcom_registry_licences`/`comcom_registry_seizures` (media licences/seizures) |
+| Public budgets, SOEs, subsidies | `fiscal_dataset_info`, `fiscal_national_expenditure`/`fiscal_ministries`/`fiscal_municipal_expenditure` (CC BY 4.0); `mof_municipal_budget_list` → `mof_municipal_budget`; `mof_functional_budget_list` → `mof_functional_budget` | `nasp_soe_list` (92 state enterprises, state share/board/status), `rda_cooperatives` (287 cooperatives), `innovation_status_companies`/`_company`, `kutaisi_council_sessions`/`_session`, `sao_report_search`/`sao_annual_reports`, `matsne_search` local council acts; join by 9-digit ID code to `procurement_*`/`companyinfo_*`/`business_dossier` |
+| Regulated financial institutions | `nbg_commercial_banks`, `nbg_microbanks`, `nbg_payment_providers`, `nbg_securities_participants`, `nbg_nonbank_register_files` / `nbg_register_xlsx_rows` | `nbg_legal_acts_search`, `nbg_sanctions_search` (AML + supervisory measures), `nbg_sanction_get`; `sanctions_screen` for OFAC/UK/EU/UN named entities |
 | Business discovery, contacts, OSINT | `business_search` | `business_company` → `business_contacts` → `business_dossier`; `business_web_profile`; `business_sources`; `business_health`; `business_dedupe_plan` |
 | A specific person | `person_find` name mode (`first_name` + `last_name`) | read `candidate_identities`, ask/decide who is meant, re-run in number mode (11-digit personal number or 9-digit code); only `id_confirmed` hits may be attributed |
 | Maps, permits, municipal property | `ms_map_point_info`, `ms_permits_search`, `ms_application_*`, `tbilisi_architecture_*`, `tbilisi_council_*`, `eauction_*`, `tcsa_*`, `kutaisi_*`, `poti_documents` | cross-check with `registry_property_*` and the company dossier |
@@ -1086,7 +1143,9 @@ Goal: gather everything the public sources say, keep every fact tied to its sour
 
 `legal_memo`, `case_analysis`, `law_change_review`, `business_investigation` and
 `tender_investigation` are ready-made workflows; they share the same rules (sources cited, errors are
-not "no results", quotes verified, personal data respected).
+not "no results", quotes verified, personal data respected). For anti-corruption research chain the
+tools in "Anti-corruption & public-money investigation playbook" above (sanctions/debarment → tender →
+ownership graph → people/declarations/party finance → budget/SOE/subsidies → enforcement).
 
 ### Tender & public-money investigation playbook (anti-corruption)
 
@@ -1104,11 +1163,17 @@ that need explanation**, never an unsupported allegation.
    sort="tender.flagsCount")` → `tendermonitor_tender`, `tendermonitor_organization`; risk flags
    (single bidder, high price decrease, newly established/donor-linked company, …) are leads — verify
    against the official record; one page at a time, never bulk. **tenders.ge (private/corporate
-   tenders) is NOT scraped** (ToS forbids copying/reuse without agreement): point the researcher to
-   `manual_url` / `licence_contact` in `business_sources().not_wrapped["tenders.ge"]`
-   (`info@tenders.ge`, +995 322 47 88 77) or ask for written/API permission — then it can become an
-   authorized opt-in source.
-3. **Bidder / winner / procurer due diligence:** `registry_company_search` + `registry_company_detail`,
+   tenders)** is now an owner-authorized **Tier 2 opt-in** wrapper: `tenders_ge_search` (GET only,
+   50/page, keyword/tag/buyer/status/type/CPV/exact dates — no ranges, no bulk loop),
+   `tenders_ge_get` (detail; winner/bids/prices remain login-gated and are never bypassed),
+   `tenders_ge_org` (selected company/group pages). Its ToS forbids copying/reproducing/reuse without
+   the publisher+Tenders.ge administration's agreement — use sparingly for public-interest research,
+   relay the warning on every result, cite source_url; contact info@tenders.ge (+995 322 47 88 77)
+   for licensed/API permission or any wider use. Never download attachment ZIPs/individual files.
+3. **Bidder / winner / procurer due diligence:** `sanctions_screen` / `sanctions_debarment_check`
+   (OFAC/UK/EU/UN + World Bank/EBRD/IDB; cached official lists; name-only hits are candidates,
+   id_confirmed only on exact 9-digit code; cross-debarment groups) and `sanctions_list_status`;
+   `registry_company_search` + `registry_company_detail`,
    `companyinfo_company` + `companyinfo_person` / `companyinfo_people_search` (ownership & role graph,
    linked datasets: procurement blacklist/warning, sanctions, asset declarations, financial reports),
    `geostat_company`, `reportal_entity` + `reportal_sanction_orders`, `registry_liens` +
@@ -1132,6 +1197,37 @@ that need explanation**, never an unsupported allegation.
    present / absent / unknown; relay all warnings; never return 11-digit personal numbers. If the host
    supports subagents, split official documents/CMR, tendermonitor risk, bidder registry/ownership,
    persons/officials/party finance, courts/insolvency/sanctions, then merge cited facts.
+
+### Anti-corruption & public-money investigation playbook (thinking like both investigator and corrupt minister)
+
+Corrupt actors move money through public tenders, subsidies/grants, state-owned enterprises, municipal budgets,
+reserve funds, party finance and opaque ownership. Every scheme below has a public-data footprint in Ordo:
+
+| Scheme (what a corrupt minister/agency head does) | Public-data footprint / Ordo tools |
+|---|---|
+| Tailored specs, split contracts, single bidder, repeat winner, inflating contract via amendments | `procurement_tender_search` → `tender_get`/`bids`/`results`/`contract`/`documents`/`bidder_documents`/`qa`/`bid_history`; `procurement_cmr_search/get` (modifications), `procurement_smp_search/get` (small-value), `procurement_plan_search/get`; `tendermonitor_search` (`risk_flags`, sort flags) + `tendermonitor_tender`/`organization`; private/corporate tenders: `tenders_ge_search/get/org` (opt-in Tier 2, ToS warning); `procurement_org_find`/`org_profile`; `procurement_guidance` rules |
+| Winner is a shell / debarred firm rebranded / sanctioned beneficiary | `sanctions_screen` + `sanctions_debarment_check` (OFAC SDN, UK FCDO/OFSI, EU, UN, World Bank/EBRD/IDB; cross-debarment groups; 9-digit ID matches id_confirmed); `registry_procurement_list/search/get` black/white/warning lists; `companyinfo_company_search` + `companyinfo_company` flags; `registry_company_detail`; `registry_company_search`; `geostat_company`; `companyinfo_graph`/`companyinfo_lookup`; `business_dossier`; `business_contacts` (shared phones/addresses/websites) |
+| Hidden owners / relatives / nominees / PEP ties | `companyinfo_graph` (levels 1–4 + badges), `companyinfo_lookup`, `companyinfo_company` (current/former directors, partners, shares, nationality, linked-official declarations, sanctions flags), `companyinfo_person`/`companyinfo_people_search`; `registry_company_detail` + `registry_company_participations`; `registry_liens` + `registry_movable_pledges` + `registry_property_*`; `person_find` name→candidates→number; `asset_declaration_search/get/lookup` (WAF-`blocked` if geo-blocked, 5 s pacing, IDFI yearly XLSX fallback note); `political_finance_donations/advertising/salaries/declarations` |
+| Party capture / buying influence / donations from state contractors | `political_finance_donations` (company/person donors) + `_advertising` + `_salaries` + `_declarations`; `procurement_*`/`tendermonitor_*` for same company wins; `companyinfo_person`/`companyinfo_company` for donor-official links; `parliament_*` and `parliament_package_bills`; `fara_search`; `fitr_entities`/`fitr_applications`/`fitr_entity`/`fitr_application` (foreign-influence registry: funded NGOs/media; statuses, annex links) |
+| Subsidy/grant capture (Innovation, RDA cooperatives, agriculture) | `innovation_status_companies` + `innovation_status_company` (status awardees, 9-digit ID codes, no amounts), `rda_cooperatives` (287 cooperatives with ID codes/members/regions/test-mode banner), `nasp_soe_list` (state-shareholding SOEs), `fiscal_municipal_expenditure` (subsidies line by municipality/year) joined by 9-digit ID/name to `procurement_*`, `companyinfo_company`, `business_dossier`, `asset_declaration_*` |
+| State-owned enterprise patronage / board opacity / asset stripping | `nasp_soe_list` (92 enterprises: state share raw/normalized, board yes/no, operating vs non-operating 71/21) + `nasp_soe_sources` (link-out only); `companyinfo_company` (state SOEs by ID code, linked officials), `procurement_tender_search` (supplier = SOE id/name), `tendermonitor_organization`, `sao_report_search`/`sao_documents`/`sao_annual_reports`, `eauction_*` (privatisation lots), `registry_company_detail`/`registry_property_*`; `matsne_search` for the MoF SOE sectorisation registry order (e.g. query “სექტორიზაციის რეესტრის”, doc_type ბრძანება) |
+| Municipal budgets, transfers, reserve funds, council amendments | `fiscal_dataset_info` + `fiscal_municipal_expenditure` (CC BY 4.0, 2015–2025, functional categories, totals); `mof_municipal_budget_list` + `mof_municipal_budget` (official XLSX 2016–2026 incl. subsidies/capital; unit flag) + `mof_functional_budget_list/functional_budget`; `matsne_search` with `doc_type=თვითმმართველობის დადგენილება|გადაწყვეტილება` + `issuer` city (Batumi/Kutaisi 2026 budgets + amendments verified — no new wrapper needed); `kutaisi_council_sessions`/`kutaisi_council_session` (agenda+PDF links), `kutaisi_documents`; `sao_report_search` (municipal audits), `sao_annual_reports` |
+| Enforcement/insolvency used to hide assets or punish rivals | `insolvency_search` → `insolvency_get` (case, court, judge, parties, attachment links; optional bounded PDF text); `nbe_public_notices` (metadata + PDF link only — never auto-parse PDFs with debtor PII/11-digit ID); `registry_liens`, `registry_movable_pledges`, `registry_property_*`; `court_search_decisions`, `supreme_*`, `constitutional_*`, `echr_*`; `eauction_*` (seized assets) |
+| Media ownership / regulatory capture / licence seizures | `comcom_registry_licences` (broadcaster licences: ownership kind, holder, tax code, decision link; compromised detail pages never fetched) + `comcom_registry_seizures` (licence prohibitions, applicant/status); `comcom_search`/`comcom_get` legal acts; `fitr_entities/applications` for media entities with foreign funding; `companyinfo_graph`/`companyinfo_company` owners; `political_finance_advertising` |
+| Sanctioned persons doing business via relatives/shells | `sanctions_screen` (aliases/nationality/DOB; 9-digit code exact) → `person_find` → `companyinfo_people_search`/`companyinfo_company` roles (current+former) → `procurement_*`/`tendermonitor_*` wins/contracts → `business_dossier` same-address/contact clusters → `asset_declaration_*`; never attribute a `name_only` hit without confirming identity |
+
+Reconciliation and ethics: cite `source_url` + `source_date` for every claim; list failures/missing lists (sanctions
+`lists_failed`; budget `layout_changed`; WAF `blocked`) — an empty result or blocked portal is not proof of absence.
+Cross-check `companyinfo` flags with the underlying source (its `beneficiaries` flag means state-programme
+beneficiaries, NOT beneficial owners/LBO). There is no public Georgian beneficial-ownership register, no public
+vehicle-owner lookup, and no named appointment/salary table (documented negatives; use declarations, Matsne, budgets).
+11-digit personal numbers are always withheld; names are `name_only` unless id-confirmed. Avoid bulk/all-pages,
+never bypass login/CAPTCHA/WAF. Deliberately not wrapped (documented negatives/exclusions): asset declarations are wrapped
+but may return `blocked` under a WAF (IDFI yearly XLSX/FOI fallback); OpenSanctions (CC BY-NC, key, robots), OCCRP Aleph
+(robots Disallow /, sign-in), ADB debarment (MSAL login + Cloudflare), UNGM vendor sanctions (401 key), EU EDES (429/restricted),
+Australia DFAT (unreachable), UK Companies House (free key required), ICIJ Offshore Leaks bulk (73 MB zip / 1 GB database —
+not wrapped), Enterprise Georgia (TLS unreachable here; no beneficiary list found), privatization.ge (robots Disallow /),
+no public beneficial-ownership register, no public vehicle-owner lookup, and no named appointment/salary table.
 
 ## Gotchas
 

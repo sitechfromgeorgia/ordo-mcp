@@ -83,12 +83,6 @@ NOT_WRAPPED = [
                                   "11808.ge) - not read",
      "access": "manual_or_written_permission_only", "manual_url": "https://08.ge/",
      "licence_contact": "08 Group / 11808 (phone service; use the site's contact form for API/data permission)"},
-    {"source": "bia.ge", "reason": "public basic company pages and category listings are anonymous, but ToS "
-                                  "§2.1 forbids any automated browsing/downloading and building a database; "
-                                  "deeper fields (management, finance, marketing, online press) are paid "
-                                  "(sales@bia.ge) - not wrapped",
-     "access": "manual_licence_or_written_permission_only", "manual_url": "https://www.bia.ge/",
-     "licence_contact": "sales@bia.ge / info@bia.ge, +995 32 219 55 55 (БИА / BIA licensing)"},
     {"source": "infoshop.ge", "reason": "paid service (organisation details are login/paid-gated)"},
     {"source": "2gis.ge", "reason": "JS map app; robots/licences restrict automated data use and the data API "
                                    "is paid; no anti-bot challenge reproduced 2026-12-21 but licensing/ToS "
@@ -101,13 +95,6 @@ NOT_WRAPPED = [
     {"source": "finfo.ge", "reason": "FAQ explicitly forbids scraping ('სკრეიპინგი არ არის დაშვებული'): data "
                                     "only via paid API/bulk packages for authorised users; anonymous /api/* "
                                     "returned 503"},
-    {"source": "tenders.ge", "reason": "ToS (/terms) expressly prohibits copying, reproducing or further use "
-                                      "of any material without agreement of the publisher and Tenders.ge "
-                                      "administration (robots.txt is empty but does not override ToS); the "
-                                      "official state procurement system and tendermonitor cover public "
-                                      "tenders - tenders.ge adds private/corporate tenders",
-     "access": "manual_written_permission_only", "manual_url": "https://tenders.ge/",
-     "licence_contact": "info@tenders.ge, +995 322 47 88 77 (ask for API/feed or written research permission)"},
     {"source": "itrade.ge", "reason": "tiny JS-only Next.js app behind an undocumented client API (~690 "
                                       "companies, 723 tenders, 1 active); public API embeds 11-digit personal "
                                       "numbers and named contact-person PII; no ToS/privacy policy; low value + "
@@ -753,13 +740,23 @@ class CompanyInfoSource(_RegistrySource):
     COVERAGE = "legal entities of the NAPR business registry (monthly copy)"
     GIVES = ("name", "legal_name", "id_code", "legal_form", "address", "emails", "director")
     FILTERS = ("query",)
-    LIMITS = ("name / ID-code lookup only (no category or city filter); individual entrepreneurs are excluded by "
-              "its robots.txt; the ID lookup is the wrapper's company card = 4 paced API requests")
+    LIMITS = ("name or 9-digit ID-code lookup only (no category or city filter); individual entrepreneurs are "
+              "excluded by its robots.txt; an ID-code query uses the local search endpoint (1 request), while "
+              "company_by_id_code opens the wrapper's company card (4 paced API requests)")
+    # numeric legalForm codes of the site's advanced-search form (verified 2026-12 on /ka/additional-search)
+    LEGAL_FORMS = {
+        "1": "ინდივიდუალური მეწარმე", "2": "სპს", "3": "კოოპერატივი", "4": "შპს",
+        "5": "სააქციო საზოგადოება", "6": "კომანდიტური საზოგადოება",
+        "7": "არასამეწარმეო (არაკომერციული) იურიდიული პირი",
+        "8": "საჯარო სამართლის იურიდიული პირი", "9": "უცხოური საწარმოს ფილიალი",
+        "10": "უცხოური არასამეწარმეო იურ. პირის ფილიალი",
+    }
 
     def _record(self, c: dict, cid) -> dict:
         addr = c.get("address")
         slug = norm_city(addr)
-        form = c.get("legal_form") if not str(c.get("legal_form") or "").isdigit() else ""
+        raw_form = str(c.get("legal_form") or "").strip()
+        form = self.LEGAL_FORMS.get(raw_form, f"legal form {raw_form}") if raw_form.isdigit() else raw_form
         boss = next((p.get("name") for p in c.get("current_persons") or [] if isinstance(p, dict)
                      and "დირექტორ" in str(p.get("role") or "")), "")
         return record(self.KEY, f"https://www.companyinfo.ge/ka/corporations/{cid}", c.get("name"),
@@ -768,21 +765,26 @@ class CompanyInfoSource(_RegistrySource):
                       director=boss, source_id=cid)
 
     def search(self, category: str = "", city: str = "", query: str = "", page: int = 1) -> dict:
-        name = _clean(query) or ("" if resolve_category(category) else _clean(category))
-        if not name:
-            return self._na("name / ID-code lookup only: pass a company name as query")
-        res = self.w.search_companies(name=name, page=page)
+        q = _clean(query) or ("" if resolve_category(category) else _clean(category))
+        if not q:
+            return self._na("name / ID-code lookup only: pass a company name or 9-digit ID code as query")
+        digits = re.sub(r"[\s-]", "", q)
+        by_code = bool(re.fullmatch(r"\d{9}", digits))
+        res = self.w.search_companies(id_code=digits, page=page) if by_code else \
+            self.w.search_companies(name=q, page=page)
         if "error" in res:
             return self._err(res)
         rows = [r for r in res.get("items") or [] if isinstance(r, dict)]
         keep = [r for r in rows if not self._is_person(r.get("id_code"))]
         total, per = res.get("total"), res.get("per_page") or 0
-        return {"items": [self._record(r, r.get("company_id")) for r in keep], "total": total, "raw_rows": len(rows),
-                "page": page, "has_more": isinstance(total, int) and bool(per) and page * per < total,
-                "source": self.KEY, "source_url": "https://www.companyinfo.ge/ka", "applied": {"query": name},
+        return {"items": [self._record(r, r.get("company_id")) for r in keep], "total": total,
+                "raw_rows": len(rows), "page": page,
+                "has_more": isinstance(total, int) and bool(per) and page * per < total,
+                "source": self.KEY, "source_url": "https://www.companyinfo.ge/ka", "applied": {"query": q},
                 "not_applied": [f for f, v in (("category", resolve_category(category)), ("city", city)) if v],
                 "excluded_natural_persons": len(rows) - len(keep) + (res.get("excluded_individual_entrepreneurs") or 0),
-                "note": "matched by name only"}
+                "matched_by": "id_code" if by_code else "name",
+                "note": "matched by ID code" if by_code else "matched by name only"}
 
     def company_by_id_code(self, id_code: str) -> dict:
         res = self.w.company(id_code=id_code, history_limit=0)
@@ -799,7 +801,8 @@ def load_adapters() -> list:
     """Instances of every adapter class listed in the business adapter modules' SOURCES."""
     out = []
     for mod in ("business_directories_api", "business_catalogs_api", "business_extra_dirs_api",
-                "business_verticals_api", "business_new_dirs_api", "business_catalogs_more_api"):
+                "business_verticals_api", "business_new_dirs_api", "business_catalogs_more_api",
+                "business_bia_api"):
         try:
             classes = list(getattr(__import__(mod), "SOURCES", []))
         except Exception:  # noqa: BLE001 - a broken adapter module must not take the server down

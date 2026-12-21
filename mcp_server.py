@@ -61,6 +61,10 @@ from saras_api import SarasGuidanceAPI, SarasRegistersAPI
 from reportal_api import ReportalAPI
 from procurement_api import ProcurementAgencySiteAPI, DrcSiteAPI, ConstructionPricesAPI, EProcurementAPI
 from tendermonitor_api import TenderMonitorAPI
+from tenders_ge_api import TendersGeAPI
+from fiscal_budget_api import FiscalBudgetAPI, MofBudgetAPI
+from public_money_registers_api import NasapSOEAPI, RdaCoopAPI, InnovationStatusAPI
+from sanctions_api import SanctionsAPI
 from municipal_api import (TbilisiComplaintDecisionsAPI, MsdaSiteAPI, MunicipalCalendarAPI,
                            MunicipalInfrastructureAPI, MunicipalPetitionsAPI)
 from msmaps_api import MsMapsAPI, MsApplicationsAPI
@@ -70,6 +74,8 @@ from court_registers_api import PublicNotificationAPI, InsolvencyAPI, HearingSch
 from ip_api import SakpatentiAPI
 from sao_api import DataProtectionAPI, StateAuditAPI, OldPdpArchiveAPI, PdpJournalAPI
 from anticorruption_api import AssetDeclarationsAPI, PoliticalFinanceAPI, FaraAPI
+from anticorruption_registers_api import FitrAPI, NbePublicNoticesAPI, ComcomRegistryAPI
+from business_bia_api import BiaSource
 from person_search import PersonSearch, PERSON_SOURCES
 from business_api import BusinessSearch, load_adapters
 from business_dossier import BusinessDossier
@@ -135,6 +141,13 @@ drc_site = DrcSiteAPI()
 cpp = ConstructionPricesAPI()
 eproc = EProcurementAPI()
 tendermonitor = TenderMonitorAPI()
+tenders_ge = TendersGeAPI()
+fiscal = FiscalBudgetAPI()
+mof_budget = MofBudgetAPI()
+nasp = NasapSOEAPI()
+rda = RdaCoopAPI()
+innovation = InnovationStatusAPI()
+sanctions = SanctionsAPI()
 arbitrators = ArbitratorRosterAPI()
 rs_lists = RevenueServiceListsAPI()
 court_notices = PublicNotificationAPI()
@@ -148,6 +161,10 @@ pdp_journal_api = PdpJournalAPI()
 declarations = AssetDeclarationsAPI()
 political_finance = PoliticalFinanceAPI()
 fara = FaraAPI()
+fitr = FitrAPI()
+nbe_notices = NbePublicNoticesAPI()
+comcom_registry = ComcomRegistryAPI()
+bia = BiaSource()
 person_search = PersonSearch(
     company_registry=company_registry, property_registry=property_registry,
     lien_registry=lien_registry, pledge_registry=pledge_registry,
@@ -559,6 +576,12 @@ def insolvency_search(party: str = "", case_no: str = "", date_from: str = "",
 @app.tool(description="Court codes for insolvency_search(court_code=…).")
 def insolvency_courts() -> dict:
     return insolvency.courts()
+
+
+@app.tool(description="One insolvency filing in full (ecourt.ge InsolvencyInner) by doc_id + instance_id from an insolvency_search item: case number, court, judge, participants (party names only; namesakes possible), publication datetime ISO, and published attachment list [{title, timestamp, file_id, absolute url}] (links only — never auto-downloaded). with_text=true explicitly reads at most 2 attachment PDFs (paced, bounded max_chars, 11-digit numbers scrubbed) and sets text_truncated/chars/pages/errors. 404 → not_found; malformed page → layout_changed. A filing or attachment is NOT a ruling; insolvency records are personal/business case data — relay the warning and confirm identity before attributing. Reference copy only: the official court document prevails; party names are match name_only (never attribute a namesake without confirmation).")
+def insolvency_get(doc_id: str, instance_id: str, with_text: bool = False,
+                   max_chars: int = 6000) -> dict:
+    return insolvency.get(doc_id, instance_id, with_text=with_text, max_chars=max_chars)
 
 
 @app.tool(description="""Hearing schedule of the Tbilisi City Court (tcc.court.ge), searched by party or judge name text (party required, >= 3 chars). Dates default to today through today+30 days; earlier dates also work. category: all | criminal | civil | administrative. Each item: hearing_date, hearing_time, sides, judge, room, case_category.
@@ -1493,6 +1516,16 @@ def kutaisi_document_types() -> dict:
     return kutaisi_docs.types()
 
 
+@app.tool(description="Kutaisi City Council session list (kutaisi.gov.ge/sakrebulos_sxdomebi): paginated council-session items with id, title, date and URL (/open_sakrebulos_sxdomebi/{id}); 6/page live, 19 pages; IDs feed kutaisi_council_session. Host-locked to kutaisi.gov.ge; PDFs are links only. No free-text search.")
+def kutaisi_council_sessions(page: int = 1) -> dict:
+    return kutaisi_docs.council_sessions(page=page)
+
+
+@app.tool(description="One Kutaisi City Council session by numeric id from kutaisi_council_sessions: title, date, plain-text agenda (11-digit numbers/contacts scrubbed) and attached documents [{title, url}] — PDFs under /public/storage on kutaisi.gov.ge only, links only (never downloaded/parsed). Cached; not a ruling; confirm identity.")
+def kutaisi_council_session(session_id: str) -> dict:
+    return kutaisi_docs.council_session(session_id)
+
+
 @app.tool(description="Poti municipality (poti.gov.ge): text search over its published PDFs (council ordinances, mayor's orders, privatisation and auction acts, budgets; ~5,000 files) or its pages (kind='page'). Exact total; limit <= 50.")
 def poti_documents(query: str, page: int = 1, limit: int = 20, kind: str = "pdf") -> dict:
     return poti_docs.search(query, page=page, limit=limit, kind=kind)
@@ -1588,6 +1621,251 @@ def tendermonitor_tender(tender_id: str) -> dict:
 @app.tool(description="Organization profile on tendermonitor.ge by its site id (from a tender's procurer/supplier id, e.g. 149621): name, 9-digit ID code (11-digit person numbers withheld), category, address, phone/fax/email (contacts omitted for natural persons), tender success/failed/ongoing counts and percentages, total estimated and contract values, savings %, average participants/duration, simplified/consolidated counts and values, and a bounded tender sample. The live page is ~7 MB; only a bounded summary is read." + _TENDERMONITOR)
 def tendermonitor_organization(organization_id: str) -> dict:
     return tendermonitor.organization(organization_id)
+
+
+_TENDERS_GE = (" Source: tenders.ge — PRIVATE/CORPORATE tender aggregation platform (not the official state e-procurement "
+               "system; use procurement_* / tendermonitor_* for official records). Owner-authorized TIER 2 OPT-IN "
+               "only; its ToS /terms prohibits copying, reproducing or further use of material without the publisher's "
+               "and Tenders.ge administration's agreement (info@tenders.ge, +995 322 47 88 77). Use sparingly for "
+               "public-interest research, cite source_url, never bulk-loop, never download attachment ZIPs, never "
+               "bypass login-gated proposal/result tabs. 11-digit personal numbers are withheld; keep the warning.")
+
+
+@app.tool(description="Search tenders.ge (PRIVATE/CORPORATE tenders), 50/page. GET only, one page per call. query → keyword (title+buyer name; e.g. ქაღალდი); tag → one of construction, it-equipment, stationary, transportation, building-materials, el-equipment (other slug pattern passed through); buyer → full announcer/company name (company= + filter=1); status → codes 2–10 or names/Georgian labels comma/list (2 current, 3 trading, 4 completed, 5 evaluation, 6 winner identified, 7 contracted, 8 rejected, 9 failed/not held, 10 terminated); tender_type → announcement (type=1) or etender (etender=1); cpv → 8-digit CPV code(s); announcement_date / deadline_date → EXACT dates YYYY-MM-DD only (the site treats them as exact announcement/submission dates, not ranges — range requests are rejected); page ≥ 1. Returns total (when count text exists; null on unfiltered home/out-of-range), total_pages, has_more, items (id, url, title, buyer, buyer_alias, flags, status, day-month dates without year), applied/not_applied (city/region/value/sort/page_size unavailable), warning. Auction winners/prices/bids are login-gated and NOT available anonymously." + _TENDERS_GE)
+def tenders_ge_search(query: str = "", tag: str = "", buyer: str = "", status: str = "",
+                      tender_type: str = "", cpv: str = "", announcement_date: str = "",
+                      deadline_date: str = "", page: int = 1) -> dict:
+    return tenders_ge.search(query=query, tag=tag, buyer=buyer, status=status, tender_type=tender_type,
+                             cpv=cpv, announcement_date=announcement_date, deadline_date=deadline_date, page=page)
+
+
+@app.tool(description="One tenders.ge tender by numeric id (or its URL id; wrong slug tolerated): title, buyer + full name/alias/website, procurement_type (announcement/ელ. ტენდერი), status + class, deadline text + epoch/ISO (UTC+4), optional e-tender offer_currency/trade_type/participation_start/free_participation, CPV categories [{code,name}], sanitized description (bounded), attachment names/URLs/extensions (links ONLY — never fetched), documents_archive_url (link only), login_gated_tabs + has_public_result=false. locale ka|en. 404 → not_found; missing key selectors → layout_changed. Winner/bids/prices remain login-gated." + _TENDERS_GE)
+def tenders_ge_get(tender_id: str, lang: str = "ka", include_description: bool = True,
+                   include_attachments: bool = True, max_description_chars: int = 20000) -> dict:
+    return tenders_ge.get(tender_id, lang=lang, include_description=include_description,
+                          include_attachments=include_attachments, max_description_chars=max_description_chars)
+
+
+@app.tool(description="tenders.ge company/group landing page by alias (e.g. 'gm', 'rmg-gold'): only selected profiles exist — this is NOT a general company registry; 404 → not_found. Returns company_id when inline JS exposes it, promo media, tender cards with status (50/page), keyword search within the page, pagination. buyer= / query= search covers other buyers." + _TENDERS_GE)
+def tenders_ge_org(alias: str, keyword: str = "", page: int = 1) -> dict:
+    return tenders_ge.org(alias, keyword=keyword, page=page)
+
+
+_BIA = (" Source: bia.ge (Business Information Agency) — OWNER-AUTHORIZED TIER 2 OPT-IN source (business_search sources=['bia']). "
+        "Its ToS §2.1 prohibits automated browsing/downloading and building a database; only public anonymous fields are read "
+        "(trade names, legal form, 9-digit ID code, registration data, legal/contact address, phones, e-mails, websites, socials, "
+        "working hours, products/services, activity categories, NACE, branches, service centres, public tender status/history, "
+        "description); management/marketing/finance/press tabs are paid and NEVER touched, and login/CAPTCHA are never bypassed. "
+        "Polite 2 s pacing, one page per call, no bulk loops; 11-digit personal numbers withheld; cite source_url; keep the warning.")
+
+
+@app.tool(description="Full public BIA (bia.ge) company profile by numeric company id (from business_search/business_company items with source 'bia'): standard record fields (name, legal_form, 9-digit id_code, categories, nace, city/region, address, phones, emails, website, socials, description) PLUS `extra`: trademarks, brands, registration_number/registered/registration_authority, status, working_hours, products_services, categories_ids, subcategories [{id,name}], nace_2004/nace_2016 named lists, branches and service_centers (capped 20 with totals/truncated flags; each with hours/contacts), tender_status + tender_history (capped 10 with total/truncated), last_updated, logo, suspended, profile_fill, contact_address, websites. Logged-in/paid tabs and contact/analytics forms are never requested. Soft 404 → found=false." + _BIA)
+def bia_company(company_id: str) -> dict:
+    return bia.company(company_id)
+
+
+@app.tool(description="BIA (bia.ge) category taxonomy: with no category_id returns all 28 top-level categories [{id, name, count, url}] (ids 56..89, non-contiguous; e.g. 56 ავტობიზნესი, 66 რესტორნები/ბარები); with category_id returns its subcategories [{id, name, count, url}] (e.g. 56 → 2322 ავტოსერვისი / 3715 ავტობაზრობა). Use top category id or numeric subcategory id in business_search(category=…, sources=['bia']); lang ka|en; cached per instance (Tier 2 opt-in; cite source_url)." + _BIA)
+def bia_catalog(category_id: str = "", lang: str = "ka") -> dict:
+    if str(category_id or "").strip():
+        return bia.bia_subcategories(category_id, lang=lang)
+    return bia.bia_categories(lang=lang)
+
+
+_FITR = (" Source: Foreign Influence Subjects Registry (fitreg.napr.gov.ge, NAPR/Ministry of Justice; anonymous public register). "
+         "Legal entities only, but charters/founding documents/annexes may name natural persons — use only for a legitimate purpose, "
+         "do not build profiles of people, never bulk-crawl; namesakes are possible and an empty result is not proof of absence. "
+         "Attachments are bs.napr.gov.ge links only; fetch one PDF only when explicitly requested, never in a loop; 11-digit personal "
+         "numbers are withheld. Relay the warning.")
+
+
+@app.tool(description="Search Foreign Influence Subjects Registry entities (8/page; live ~398): legal_number (9-digit company ID code; 11-digit personal numbers rejected), legal_name (organisation name substring), legal_form (select code 1..17 or canonical Georgian label: 1 ი/მ, 2 სოლიდარული, 3 კოოპერატივი, 4 შპს, 5 სს, 6 კომანდიტური, 7 არასამეწარმეო, 17 სხვა), page ≥1 (filtered pages repeat POST with ?page=N). Returns rows with 9-digit ID code, name, legal form, entity_id and per-row `roa` token (needed for fitr_entity; tokens expire → not_found)." + _FITR)
+def fitr_entities(legal_number: str = "", legal_name: str = "", legal_form: str = "",
+                  page: int = 1) -> dict:
+    return fitr.entities(legal_number=legal_number, legal_name=legal_name, legal_form=legal_form, page=page)
+
+
+@app.tool(description="Search Foreign Influence Subjects Registry applications (8/page; live ~467): app_id (numeric application number), reg_num (registration number like FT2026000086), date_from / date_to (ISO YYYY-MM-DD, inclusive), page. Returns application rows (registration no, application no, type, ID code, organisation, status/dates, app_id + `roa` token for fitr_application)." + _FITR)
+def fitr_applications(app_id: str = "", reg_num: str = "", date_from: str = "",
+                      date_to: str = "", page: int = 1) -> dict:
+    return fitr.applications(app_id=app_id, reg_num=reg_num, date_from=date_from, date_to=date_to, page=page)
+
+
+@app.tool(description="One FITR entity by entity_id + roa token from fitr_entities: name, 9-digit ID code, legal form, applications by year (with app_id/roa links). with_text=true explicitly fetches the main PDF of the first listed application and extracts bounded text via pdf_text (never automatic; 11-digit numbers scrubbed); expired/invalid roa → not_found." + _FITR)
+def fitr_entity(entity_id: str, roa: str, with_text: bool = False) -> dict:
+    return fitr.entity(entity_id, roa, with_text=with_text)
+
+
+@app.tool(description="One FITR application by app_id + roa token from fitr_applications/fitr_entity: registration number, application date/time, ID code, subject, legal form, status and completion datetime, sections and annex attachment links (bs.napr.gov.ge GetBlob — links only). with_text=true explicitly fetches the first annex PDF and extracts bounded text via pdf_text (never automatic; 11-digit numbers scrubbed); expired roa → not_found." + _FITR)
+def fitr_application(app_id: str, roa: str, with_text: bool = False) -> dict:
+    return fitr.application(app_id, roa, with_text=with_text)
+
+
+@app.tool(description="Explicitly fetch and extract text from ONE FITR annex PDF URL (only https://bs.napr.gov.ge/GetBlob is allowed): returns text/pages/scanned/truncated; max_pages bounds PDF pages. Never called automatically; single on-demand request only, paced; treat names inside as personal data; 11-digit numbers scrubbed." + _FITR)
+def fitr_attachment_text(url: str, max_pages: int | None = None) -> dict:
+    return fitr.attachment_text(url, max_pages=max_pages)
+
+
+@app.tool(description="National Bureau of Enforcement (nbe.gov.ge) PUBLIC NOTICES — METADATA ONLY: paginated list (10/page; live total ~6,877, last_page ~688) from /publications?id=63?locale=ka: person_name (natural-person debtor name), info (notice title text), date, pdf_url (host-locked api.nbe.gov.ge/api/nbe-pub-files/{id}). PDFs contain full name, home address and 11-digit personal number and are NEVER downloaded or parsed automatically — this tool returns the link only. A notice is not proof of debt, wrongdoing or identity; personal data, namesakes; no bulk paging. Relay the warning." + _REG)
+def nbe_public_notices(page: int = 1, locale: str = "ka") -> dict:
+    return nbe_notices.publications(page=page, locale=locale)
+
+
+_COMCOM_REG = (" Source: Communications Commission public licence/seizure registry (registry.comcom.ge; anonymous ASP.NET WebForms, 1.5 s pacing). "
+               "Licences: lic no/type (broadcaster/frequency/numbering), broadcast kind TV/radio, ownership kind private/community/cultural, "
+               "subtype, holder, tax code, subject, issue date, validity, decision no+date+comcom.ge legal-act link, status; ~20 rows/page. "
+               "Seizures (ყადაღა): company, prohibition text, date, applicant, letter no/date, status. Individual holder detail pages "
+               "(Organisation.aspx) are COMPROMISED cloaked spam and are NEVER requested; other tabs (Permissions/Authorizations/LicOperations) "
+               "currently also serve that compromised page and are not exposed. 11-digit personal numbers withheld; keep the warning.")
+
+
+@app.tool(description="Communications Commission public LICENCES registry (registry.comcom.ge /Licenses.aspx): lic_type all|broadcaster|frequency|numbering (or 0..3); optional filters dict keys: lic_no, holder (substring), status (all|active|cancelled|suspended|expired; default site shows active — pass status='all' to see all), broadcast_kind (all|radio|tv), ownership_kind (all|private|community|cultural), subtype (all|general|specialized|general_specialized), category (all|broadcasting|frequency|numbering). page ≥1 (postback preserves full form state; 20 rows/page live; cached 10 min). Returns items + total/pages/source_url; compromised detail pages are never fetched." + _COMCOM_REG)
+def comcom_registry_licences(lic_type: str = "all", page: int = 1,
+                              filters: dict | None = None) -> dict:
+    return comcom_registry.licences(lic_type=lic_type, page=page, filters=filters)
+
+
+@app.tool(description="Communications Commission public SEIZURES/prohibitions registry (registry.comcom.ge /Juridical/Incasos.aspx): rows with company, prohibition text, date, applicant, letter no/date and status (e.g. მოეხსნა). 7 rows live; no pager/count label (total derived from rows); 10 min cache. Applicant fields may name natural persons — personal data; no profiles; 11-digit numbers withheld. Compromised detail pages never fetched." + _COMCOM_REG)
+def comcom_registry_seizures(page: int = 1) -> dict:
+    return comcom_registry.seizures(page=page)
+
+
+_FISCAL = (" Source: fiscal.ge open budget data (CC BY 4.0 — attribute 'fiscal.ge' and cite licence URL). "
+           "Annual data only: state expenditure 2004–2026 (2026 = approved plan) and 64 municipalities 2015–2025 (actuals); "
+           "no monthly/quarterly, no individual capital projects, no procurement, no beneficiary-level data; exclusions: "
+           "functional/programme codes 05/42/43/46/64. Reference data — an error/empty result is not proof of absence.")
+
+
+@app.tool(description="fiscal.ge dataset catalogue + licence/attribution: dataset URLs, coverage, generatedAt/source review dates, exclusions and caveats (one small cached request; CC BY 4.0). Call before budget queries to confirm coverage/version." + _FISCAL)
+def fiscal_dataset_info() -> dict:
+    return fiscal.dataset_info()
+
+
+@app.tool(description="fiscal.ge national state-budget expenditure (ANNUAL, 2004–2026; 2026 approved plan): filter by year (int or 'YYYY') and category text/id (14 administrative categories/functions); bounded pagination limit 1..2000 + offset. Returns rows (year, category/function, amount GEL), total, applied, available_years, licence/attribution, source_url. No quarterly/monthly or programme granularity here (use fiscal_ministries)." + _FISCAL)
+def fiscal_national_expenditure(year: str | int = "", category: str = "",
+                                limit: int = 200, offset: int = 0) -> dict:
+    return fiscal.national_expenditure(year=year, category=category, limit=limit, offset=offset)
+
+
+@app.tool(description="fiscal.ge state expenditure by MINISTRY/agency and major programme (69 series: total + 14 administrative categories + 54 programmes ≥ GEL 100m; annual 2004–2026): filters year, query (series/name substring), programme (code/id/label; major_program level only), limit 1..2000 + offset. Returns rows, summary (matched observations/series, by level, years), series metadata and source/licence." + _FISCAL)
+def fiscal_ministries(year: str | int = "", query: str = "", programme: str = "",
+                       limit: int = 200, offset: int = 0) -> dict:
+    return fiscal.ministries(year=year, query=query, programme=programme, limit=limit, offset=offset)
+
+
+@app.tool(description="fiscal.ge municipal expenditure 2015–2025 (64 municipalities + country aggregate; 11 functional categories + total; basis=actual): filters entity (name/Georgian/English/slug/id), year, category (name/id), functional_code, basis, limit 1..2000 + offset. Returns rows (year, entity, row_type, category, functional_code, amount_gel, basis, source_id), totals computed before pagination, coverage/limitations/exclusions/source URLs; amounts in GEL (numeric)." + _FISCAL)
+def fiscal_municipal_expenditure(entity: str = "", year: str = "", category: str = "",
+                                 functional_code: str = "", basis: str = "",
+                                 limit: int = 200, offset: int = 0) -> dict:
+    return fiscal.municipal_expenditure(entity=entity, year=year, category=category,
+                                        functional_code=functional_code, basis=basis,
+                                        limit=limit, offset=offset)
+
+
+_MOF = (" Source: Ministry of Finance of Georgia (mof.ge) official municipal/functional budget XLSX sheets "
+        "(anonymous; robots 404; public-information disclosure). ONE workbook per call, no bulk auto-download of all 71; "
+        "values are in MOF convention thousands GEL where the worksheet note says so (unit_note/unit_verified flags report "
+        "whether verified) — check before quoting an amount. Cite source_url; cached 1 h.")
+
+
+@app.tool(description="MOF municipal budget file list (mof.ge FileList id=79): 71 official XLSX links (municipalities + autonomous entities, deduped thumbnail/title links, Georgian names + direct URLs); pagination does not apply (page=2 identical). No downloads. Use a name/index/url in mof_municipal_budget." + _MOF)
+def mof_municipal_budget_list() -> dict:
+    return mof_budget.municipal_budget_list()
+
+
+@app.tool(description="One MOF municipal budget XLSX (2016–2025 actuals, 2026 plan, 2026 Jan–Sep actual): choose municipality (index, name substring, or exact URL from mof_municipal_budget_list; ambiguous names return candidates). Returns sheet/title/header rows with year+measure columns, line_items (revenues/expenditures incl. subsidies, grants, capital, liabilities; missing cells null), other_sections, unit/unit_note/unit_verified (conservative if no explicit note), download bytes and source_url. One workbook per call; 20 MB cap; no auto-download of all." + _MOF)
+def mof_municipal_budget(municipality: str | int = "", url: str = "") -> dict:
+    return mof_budget.municipal_budget(municipality=municipality, url=url)
+
+
+@app.tool(description="MOF annual functional-classification budget file list (mof.ge FileList id=82): 6 annual XLSX files 2020–2025 with names + URLs. No downloads." + _MOF)
+def mof_functional_budget_list() -> dict:
+    return mof_budget.functional_budget_list()
+
+
+@app.tool(description="One MOF functional-classification budget XLSX by year ('2025'..'2020'), index/name, or URL: columns (CPV-like function codes + labels) and rows by municipality/entity with values; explicit unit='thousand GEL' + unit_verified when the worksheet states it; total_row; also accepts a municipal-layout workbook with a note. One workbook per call; 20 MB cap." + _MOF)
+def mof_functional_budget(year: str | int = "", url: str = "") -> dict:
+    return mof_budget.functional_budget(year=year, url=url)
+
+
+_NASP = (" Source: National Agency of State Property (nasp.gov.ge) — OWNER-APPROVED TIER 2 opt-in: state-enterprise list is a public "
+         "Google Sheets XLSX export (link-out metadata; if Google export fails the result carries fallback_url, never a silent empty). "
+         "92 rows live: ID code, state share raw + best-effort normalized fraction/percent (ambiguous values flagged), activity sphere, "
+         "legal address, supervisory board yes/no, status (71 operating / 21 not operating). No Drive-folder crawl; cite source_url.")
+
+
+@app.tool(description="NASP official list of enterprises with STATE SHAREHOLDING (92 live; cached 1 h): rows with number, name, 9-digit ID code, state_share_raw + state_share_fraction/percent + state_share_parse (fraction|percent|ambiguous|unclear|empty), activity_sphere, legal_address, supervisory_board/has_board, status/operating. Filters query (name substring), status (operating/active|not_operating/inactive or Georgian), has_board bool, limit (None=all; int >=1). Returns counts, matched/total_rows, truncated, sheet metadata, source_url/export_url/sheet_url, link_out_only, Tier 2 warning." + _NASP)
+def nasp_soe_list(query: str = "", status: str = "", has_board: bool | None = None,
+                  limit: int | None = None) -> dict:
+    return nasp.list_soes(query=query, status=status, has_board=has_board, limit=limit)
+
+
+@app.tool(description="NASP state-enterprise page metadata (link-out only, no crawl): Google Sheet title/id/url/export_url, Drive files and folders links, annual-reports link. Use to verify the source or fall back when the XLSX export fails." + _NASP)
+def nasp_soe_sources() -> dict:
+    return nasp.sources()
+
+
+_RDA = (" Source: Rural Development Agency (rda.gov.ge) agricultural COOPERATIVES registry XLSX export (anonymous; 287 rows live; "
+        "site banner says it runs in test mode — recheck before publishing counts). Chairperson is a natural person's name published "
+        "for a legal entity: personal data — use only for a legitimate purpose, do not build profiles; 11-digit numbers withheld; "
+        "Tier 2 opt-in; cite source_url.")
+
+
+@app.tool(description="RDA agricultural cooperatives registry (287 live; XLSX parsed by cell reference A–M so sparse rows do not shift columns; cached 1 h): filters query, region, municipality, status (local substrings), limit (default 200; None=all). Rows: id_code (9-digit), cooperative, chairperson, region, municipality, address, activity_field, members_count, registration_date ISO, order_number, high_mountain/high_mountain_status, status, description. Returns counts (by_status/by_region/by_high_mountain), matched/total_rows, truncated, test_mode banner/note, personal_data_warning, source_url/export_url." + _RDA)
+def rda_cooperatives(query: str = "", region: str = "", municipality: str = "",
+                     status: str = "", limit: int | None = 200) -> dict:
+    return rda.cooperatives(query=query, region=region, municipality=municipality,
+                            status=status, limit=limit)
+
+
+_INNOV = (" Source: innovationstatus.gov.ge (Innovation and Technology Agency status registry) — OWNER-APPROVED TIER 2 opt-in; "
+          "only 21 awarded companies, no grant amounts; list is Cloudflare-fronted with Content-Signal search=yes, ai-train=no, "
+          "use=reference (reference use only, no bulk/training); cite source_url; 11-digit numbers withheld.")
+
+
+@app.tool(description="Innovation-status awarded companies (innovationstatus.gov.ge; 21 live; cards deduped by id): filters query (name substring) and status (Georgian or active|terminated). Items: id, name, 9-digit id_code, status, activity_field, status_assigned_date ISO, url; counts/total/duplicates_removed, content_signal_note, Tier 2 warning. Call innovation_status_company(id) for dates/territory detail (one detail request, not all 21)." + _INNOV)
+def innovation_status_companies(query: str = "", status: str = "") -> dict:
+    return innovation.awarded_companies(query=query, status=status)
+
+
+@app.tool(description="One innovationstatus.gov.ge awarded-company detail by numeric id from innovation_status_companies (cached 1 h): name, 9-digit id_code, status_type, status_assigned_date, registry_enrolled_date, activation_date, validity_date, termination_date, territorial_area, activity_field, business_model, url; 404 → not_found; layout changes → layout_changed." + _INNOV)
+def innovation_status_company(awarded_id: str) -> dict:
+    return innovation.company(awarded_id)
+
+
+_SANCTIONS = (" Source: official public sanctions/debarment lists cached locally (TTL 24 h): US OFAC SDN XML, UK FCDO/OFSI sanctions CSV, "
+              "EU consolidated financial sanctions CSV, UN Security Council consolidated XML, World Bank ineligible firms, EBRD ineligible "
+              "entities, IDB sanctioned firms. First query of a list downloads and parses the official file (UK/EU/OFAC are 30–50 MB — "
+              "may take time; subsequent queries use the cache); refresh=true re-downloads only when explicitly needed. Matching: "
+              "name-only hits are CANDIDATES (transliteration/namesakes/aliases); only id_confirmed (exact 9-digit registration code match) "
+              "is identity-confirmed. A list hit is NOT a finding of wrongdoing; cite the source_url/source_date and relay the warning. "
+              "11-digit personal numbers are withheld; excluded/restricted sources (OpenSanctions, OCCRP Aleph, ADB login, UNGM key, EU EDES) "
+              "are not wrapped.")
+
+
+@app.tool(description="Screen a person or company across sanctions (OFAC SDN, UK OFSI/FCDO, EU consolidated, UN Security Council) and MDB debarment (World Bank, EBRD, IDB) lists. Inputs: name OR first_name+last_name (Georgian/Latin; name_only candidate matching), id_code (9-digit registration/company code → id_confirmed where a list carries it), nationality, birth_date (YYYY-MM-DD or Year/Month/Day variants), lists (subset e.g. ['ofac_sdn','uk_sanctions','eu_sanctions','un_consolidated','wb_debarment','ebrd_ineligible','idb_sanctions'] or aliases 'sanctions'/'debarment'/'all'; default all), limit 1..200, refresh=false. Returns normalized hits [{list,list_name,category,record_id,name,aliases,entity_type,programmes,countries,nationality,ids (9-digit code kept; 11-digit scrubbed),from,to,active,indefinite,reason/grounds excerpt,source_url,source_date,match ('id_confirmed'|'name_only'),cross_debarred_lists}], cross_debarment summary groups, lists_checked/lists_failed, cache metadata and warning. Partial per-list failures do not lose other lists." + _SANCTIONS)
+def sanctions_screen(name: str = "", id_code: str = "", first_name: str = "",
+                     last_name: str = "", nationality: str = "", birth_date: str = "",
+                     lists: list[str] | None = None, limit: int = 50,
+                     refresh: bool = False) -> dict:
+    return sanctions.screen(name=name, id_code=id_code, first_name=first_name, last_name=last_name,
+                            nationality=nationality, birth_date=birth_date, lists=lists,
+                            limit=limit, refresh=refresh)
+
+
+@app.tool(description="MDB DEBARMENT check only (World Bank, EBRD, IDB): name and/or 9-digit id_code, limit 1..200, refresh=false. Returns active/expired/indefinite debarment hits with reason/grounds, dates, source_url/source_date and name_only or id_confirmed match flags, plus cross-debarment flags/groups (same normalized name on ≥2 MDB lists; e.g. Georgian cross-debarred cluster). A debarment hit is an official exclusion record, but name matches are still candidates — confirm identity/aliases before naming a local company." + _SANCTIONS)
+def sanctions_debarment_check(name: str = "", id_code: str = "", limit: int = 50,
+                              refresh: bool = False) -> dict:
+    return sanctions.debarment(name=name, id_code=id_code, limit=limit, refresh=refresh)
+
+
+@app.tool(description="Status of the local sanctions/debarment cache (NO network, no parsing): per list — cached?, downloaded_at, source date (e.g. report/publish date), record count, stale flag (TTL 24 h), endpoint URL; plus overall lists. Call this first to see whether a screen will download 30–50 MB files (UK/EU/OFAC) or is already fresh." + _SANCTIONS)
+def sanctions_list_status() -> dict:
+    return sanctions.list_status()
+
+
+@app.tool(description="Force a conditional download + re-parse of selected sanctions/debarment lists (lists subset/aliases or None=all; default only stale? this forces). Can download 30–50 MB per large list (UK/EU/OFAC) — call only when the user explicitly wants fresh lists; returns per-list status/counts/errors; lists are cached under the Ordo state dir." + _SANCTIONS)
+def sanctions_refresh(lists: list[str] | None = None) -> dict:
+    return sanctions.refresh(lists=lists)
 
 
 _EPROC = (" Source: the e-procurement system's guest view (tenders.procurement.gov.ge) — single on-demand lookups "
@@ -1767,24 +2045,112 @@ def rs_status_lists(list_key: str = "", id_code: str = "", name: str = "", page:
 
 # ── companyinfo.ge + Geostat business register (registries_api.py) ──
 
-@app.tool(description="companyinfo.ge (Transparency International Georgia, monthly mirror of the NAPR business registry): find companies by name (substring) or identification code → company_id, id code, name, address, registration date, flags of linked datasets (sanctions, procurement blacklist/warning list, asset declarations of linked officials, financial reports, mining licences, construction permits). status (optional): registered | liquidated | active — an exact match on the status text (companies with other status texts are not reachable through it). Individual entrepreneurs are excluded (site robots.txt)." + _REG)
-def companyinfo_company_search(name: str = "", id_code: str = "", status: str = "", page: int = 1) -> dict:
-    return companyinfo.search_companies(name=name, id_code=id_code, status=status, page=page)
+@app.tool(description="companyinfo.ge (Transparency International Georgia, monthly mirror of the NAPR business registry; ~1.30M companies): ADVANCED company search — all filters optional and combinable (filter-only works): name (substring), id_code (9-digit; NBSP duplicates deduped), address (address fragment), email, legal_form ('1'..'10'; 1 = individual entrepreneur, whose rows are excluded by robots policy), status (live Georgian status text pass-through; aliases registered | liquidated | active map to რეგისტრირებულია | ლიკვიდირებულია | აქტიური; 23 statuses exist, e.g. რეორგანიზებულია), registered_after / registered_before (YYYY-MM-DD), page. 25 rows/page; returns totalItems/currentPage plus items with company_id, id_code, name, address, legal_form, registered, flags (sanctions, indirectSanctionPersons, procurementBlacklist, procurementWarningList, dataDeclarations, officialAffiliationPersons, privatization, directPrivatization, miningLicenses, constructionPermits, financialReports, beneficiaries [state-programme beneficiaries, NOT beneficial owners], manufacturedInGeorgia, businessRegistry). Individual entrepreneurs and robots-disallowed company ids are excluded. Individual entrepreneurs are excluded (site robots.txt)." + _REG)
+def companyinfo_company_search(name: str = "", id_code: str = "", status: str = "", page: int = 1,
+                               address: str = "", email: str = "", legal_form: str = "",
+                               registered_after: str = "", registered_before: str = "") -> dict:
+    return companyinfo.search_companies(name=name, id_code=id_code, status=status, page=page,
+                                        address=address, email=email, legal_form=legal_form,
+                                        registered_after=registered_after, registered_before=registered_before)
 
 
-@app.tool(description="companyinfo.ge full company card by identification code (or company_id): status, form, address, email, CURRENT directors/partners with roles and shares, role history newest first — up to history_limit current AND up to history_limit FORMER distinct person+role entries, with totals (role_history_total, _current_distinct, _former_distinct, _truncated) — shareholders, companies it owns (`owns`, also capped at history_limit: owns_total / owns_truncated), reorganisations, business-registry size/activity, sanctions, procurement black/warning list, linked officials and their asset declarations, mining licences, construction permits, financial-report years. found=false for an unknown code/id. Best single call for counterparty due diligence; personal numbers are returned in full — use them to cross-check people in registry_liens, registry_movable_pledges, companyinfo_people_search." + _REG)
+@app.tool(description="companyinfo.ge full company card by identification code (or company_id): status/company_status, form, address, email, CURRENT directors/partners with roles, shares and nationality, role history newest first — up to history_limit CURRENT and up to history_limit FORMER distinct person+role entries with totals (role_history_total, _current_distinct, _former_distinct, _truncated) and per-row flags (data_declarations, sanction_persons, indirect_sanction_persons, person_nationality) — shareholders (legacy shape passed through), companies it owns (`owns`, owns_total/owns_truncated), reorganisations, business_registry (size/activity/NACE), sanctions, procurement black/warning list, linked officials and their asset declarations, mining licences, construction permits, privatization_count / direct_privatization_count (+ privatization/direct_privatization lists when present), beneficiaries (state-programme beneficiaries — NOT beneficial owners), manufactured_in_georgia, financial_reports (years + files with file_id/pdf_url — /reportal report PDFs allowed, /uploads/ robots disallowed and scrubbed). found=false for an unknown code/id. 11-digit personal numbers are NEVER returned (withheld); cross-check identities in registry_liens, registry_movable_pledges, companyinfo_people_search." + _REG)
 def companyinfo_company(id_code: str = "", company_id: int = 0, history_limit: int = 40) -> dict:
     return companyinfo.company(id_code=id_code, company_id=company_id, history_limit=history_limit)
 
 
-@app.tool(description="companyinfo.ge people search — persons registered as directors/partners/founders, by FULL name (first + last, substring; match name_only) or by personal number (match id_confirmed). candidate_identities counts the distinct personal numbers among the hits; namesakes lists repeated names. Pick the right person by personal number and roles before attributing anything, then cross-check that number in registry_company_participations, registry_liens, registry_lien_applications, registry_movable_pledges, registry_property_applications, registry_company_applicants." + _REG)
-def companyinfo_people_search(name: str = "", id_number: str = "", page: int = 1) -> dict:
-    return companyinfo.search_people(name=name, id_number=id_number, page=page)
+@app.tool(description="companyinfo.ge people search — persons registered as directors/partners/founders, by name (single word or full name substring; match name_only), personal number (match id_confirmed), nationality, or address fragment (the address filter is sent upstream; the home address is never returned). Every filter is optional; 25 rows/page. Items include id, name, flags (dataDeclarations, sanctionPersons, indirectSanctionPersons), comp_count, legal_form, company_id; candidate_identities counts distinct personal numbers among hits and namesakes lists repeated names. Pick the right person by number and roles before attributing anything, then cross-check in registry_company_participations, registry_liens, registry_lien_applications, registry_movable_pledges, registry_property_applications, registry_company_applicants." + _REG)
+def companyinfo_people_search(name: str = "", id_number: str = "", page: int = 1,
+                              address: str = "", nationality: str = "") -> dict:
+    return companyinfo.search_people(name=name, id_number=id_number, page=page,
+                                     address=address, nationality=nationality)
 
 
-@app.tool(description="companyinfo.ge person card by person_id (from companyinfo_people_search or companyinfo_company): business roles only — companies (current and former, with counts), role, date, ownership, sanctions, asset declarations. Home address is withheld; found=false for an unknown id." + _REG)
+@app.tool(description="companyinfo.ge person card by person_id (from companyinfo_people_search, companyinfo_lookup or companyinfo_company): business roles only — companies (current and former, with counts), role, date, ownership, sanctions, asset declarations, person_legal_form/company_id when published, full row flags. Home address is withheld; 11-digit personal numbers are never returned; found=false for an unknown id." + _REG)
 def companyinfo_person(person_id: int) -> dict:
     return companyinfo.person(person_id)
+
+
+@app.tool(description="companyinfo.ge graph TYPESEARCH (min 3 characters; up to 10 rows, not paginated): kind='company' finds companies by name fragment or 9-digit ID code → [{id, name, id_code}]; kind='person' finds people by name fragment → [{id, name, id_number (11-digit values withheld with id_number_withheld=true), nationality}]. Use the numeric `id` in companyinfo_graph / companyinfo_company / companyinfo_person." + _REG)
+def companyinfo_lookup(query: str, kind: str = "company") -> dict:
+    return companyinfo.entity_lookup(query=query, kind=kind)
+
+
+@app.tool(description="companyinfo.ge CONNECTIONS GRAPH (the site's home-network tool): up to 5 company_ids and/or 5 person_ids seeds, relationship level 1..4, returns merged nodes {id,label,idCode,group ('company'|'user'),legalForm,status,hasPrivatization,hasDirectPrivatization} and edges {from,to,is_new (raw '0'/'1'),is_new_bool}, capped by max_nodes/max_edges with truncated flags; one /relationship-graph request per seed (paced) then one /graph-card-flags request for node badges when include_flags=true (flags map: companies/people -> booleans, people_nationalities). Level 3-4 can be large; HTTP 500 is a structured error, not an empty graph. Node idCode values are raw site data (can include 11-digit personal ids — do not republish them); cite source_url https://www.companyinfo.ge/ka and verify identities before attributing." + _REG)
+def companyinfo_graph(company_ids: list[int] | None = None, person_ids: list[int] | None = None,
+                      level: int = 1, max_nodes: int = 200, max_edges: int = 500,
+                      include_flags: bool = True) -> dict:
+    def _ids(v):
+        if v is None:
+            return []
+        if isinstance(v, (int, str)):
+            v = [v]
+        out = []
+        for x in v:
+            try:
+                n = int(str(x).strip())
+            except (TypeError, ValueError):
+                return None
+            if n > 0 and n not in out:
+                out.append(n)
+        return out
+    cids, pids = _ids(company_ids), _ids(person_ids)
+    if cids is None or pids is None:
+        return {"error": "company_ids/person_ids must be positive integer ids", "error_code": "bad_input"}
+    if not cids and not pids:
+        return {"error": "give at least one company_ids or person_ids seed", "error_code": "bad_input"}
+    if len(cids) > 5 or len(pids) > 5:
+        return {"error": "companyinfo_graph accepts at most 5 company_ids and 5 person_ids seeds", "error_code": "bad_input"}
+    nodes, edges, truncated = {}, {}, False
+    seeds = []
+    for kind, vals in (("company", cids), ("person", pids)):
+        for sid in vals:
+            kw = {"company_id": sid} if kind == "company" else {"person_id": sid}
+            res = companyinfo.relationship_graph(level=level, max_nodes=max_nodes, max_edges=max_edges, **kw)
+            if "error" in res:
+                return res
+            seeds.append({"kind": kind, "id": sid})
+            truncated = truncated or bool(res.get("truncated"))
+            for n in res.get("nodes") or []:
+                if isinstance(n, dict) and n.get("id") is not None:
+                    nodes[str(n["id"])] = n
+            for e in res.get("edges") or []:
+                if isinstance(e, dict):
+                    key = (str(e.get("from")), str(e.get("to")), str(e.get("is_new")))
+                    edges[key] = e
+    node_list = list(nodes.values())[:max_nodes]
+    edge_list = list(edges.values())[:max_edges]
+    truncated = truncated or len(nodes) > max_nodes or len(edges) > max_edges
+    out = {"nodes": node_list, "edges": edge_list, "nodes_count": len(node_list), "edges_count": len(edge_list),
+           "nodes_total": len(nodes), "edges_total": len(edges), "truncated": truncated, "seeds": seeds,
+           "level": level, "source_url": "https://www.companyinfo.ge/ka",
+           "note": "connections are the site's raw relation graph (level 1-4); not proof of present control or ownership"}
+    if include_flags and node_list:
+        cflag, pflag = [], []
+        for n in node_list:
+            try:
+                nid = int(str(n.get("id")).strip())
+            except (TypeError, ValueError):
+                continue
+            (cflag if str(n.get("group") or "") == "company" else pflag).append(nid)
+        flags = companyinfo.graph_card_flags(company_ids=cflag[:200] or None, person_ids=pflag[:200] or None)
+        out["flags"] = flags if "error" not in flags else {"error": flags.get("error"), "error_code": flags.get("error_code")}
+    return out
+
+
+@app.tool(description="companyinfo.ge DATASET METADATA + freshness: update_date/data_as_of, corporation_amount (~1.30M), person_amount (~346k), nationalities; include_countries=true also returns the 268 country names used for the nationality filter (one extra request). No parameters needed otherwise." + _REG)
+def companyinfo_meta(include_countries: bool = False) -> dict:
+    meta = companyinfo.metadata()
+    if "error" in meta:
+        return meta
+    out = dict(meta)
+    if include_countries:
+        countries = companyinfo.countries()
+        if "error" in countries:
+            out["countries_error"] = countries
+        else:
+            out["countries"] = countries.get("countries")
+    return out
 
 
 @app.tool(description="Geostat statistical business register (br.geostat.ge, ~1.16M entities): search/filter by name (phrase substring), identification code, NACE rev.2 activity code without the section letter ('64.19', prefix match) or a bare section letter ('K'), region code ('11' = Tbilisi — geostat_regions), legal_form_id and ownership_type (geostat_legal_forms), size (small/medium/large — unknown size cannot be filtered), active=true (inactive entities cannot be listed), head_name / partner_name (director / partner name substring — person search, match name_only). Returns total, last_page, activity, size, legal and actual address, director, registration date. Cite 'საქსტატი'." + _REG)
@@ -2200,6 +2566,11 @@ def sao_report_get(url: str) -> dict:
 @app.tool(description="""PDF lists of the State Audit Office. section: presidium_decisions (decisions of the SAO Presidium, mostly on complaints by audited entities, with decision number and date parsed from the title; administrative acts, appealable to court; about 25 from 2015 on), recommendation_monitoring (annual statistics on implementation of SAO recommendations), municipal_summaries (two-year summaries of municipal audits), annual_audit_plan (the annual audit plan and its amendments). query matches titles across all pages. Read the PDFs with pdf_get_text.""")
 def sao_documents(section: str = "presidium_decisions", page: int = 1, query: str = "") -> dict:
     return sao.documents(section, page, query)
+
+
+@app.tool(description="""State Audit Office ANNUAL ACTIVITY REPORTS (sao.ge/ka/about-us/Annual-Reports; 2016–2025 PDFs): paginated list (10/page; total_pages known) with title, year (when parseable), list URL and entity-unescaped/percent-encoded `pdf_url`; query scans up to 10 pages locally by title/year (bounded). Read a report's findings with pdf_get_text/pdf_search before quoting; the PDF is authoritative. Reference copy; cite source_url.""")
+def sao_annual_reports(page: int = 1, query: str = "") -> dict:
+    return sao.annual_reports(page=page, query=query)
 
 
 # ── Anti-corruption: asset declarations, political finance, FARA (anticorruption_api.py) ──
@@ -2759,11 +3130,14 @@ def tender_investigation(
         + target + "\n\n"
         "Source boundary: the official state system (procurement_*) and tendermonitor.ge (tendermonitor_*, Tier 2 "
         "analytics mirror with risk flags; verify in the official system) are wrapped. tenders.ge (private/corporate "
-        "tenders) is deliberately NOT scraped — its ToS forbids copying/reuse without the publisher's and "
-        "Tenders.ge administration's agreement. Do not fetch or scrape it; tell the user to open "
-        "https://tenders.ge/ manually for private tenders, or to request written permission/API at info@tenders.ge, "
-        "+995 322 47 88 77 (business_sources().not_wrapped['tenders.ge'] carries manual_url/licence_contact). "
-        "bia.ge is also not wrapped (ToS §2.1; manual/licensed access only).\n\n"
+        "tenders) is an owner-authorized TIER 2 OPT-IN wrapper — tenders_ge_search / tenders_ge_get / tenders_ge_org "
+        "(GET only, 50/page, no bulk loops, no attachment downloads; winner/bids/prices remain login-gated). Its ToS "
+        "forbids copying/reproducing/reuse without the publisher's and Tenders.ge administration's agreement — use "
+        "sparingly for public-interest research, relay the warning and cite source_url; info@tenders.ge, +995 322 47 88 77 "
+        "for licensed/API permission or wider use. bia.ge is an owner-authorized TIER 2 opt-in business source "
+        "(business_search sources=['bia'], bia_company, bia_catalog; ToS §2.1 warning, public anonymous fields only). "
+        "Use sanctions_screen / sanctions_debarment_check (cached official sanctions + MDB debarment lists) for every "
+        "bidder, winner, procurer and owner before concluding.\n\n"
         "Steps:\n"
         "1) OFFICIAL RECORD: procurement_tender_search(number=…, procuring_entity=…, supplier=…, …) then "
         "procurement_tender_get(tender=…), procurement_tender_bids, procurement_tender_results, "

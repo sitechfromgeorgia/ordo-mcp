@@ -203,6 +203,17 @@ def _count(v):
     return len(v) if isinstance(v, (list, dict)) else 0
 
 
+def _count_or_value(v):
+    """Entry count for a list/dict, 0/1 for a boolean flag, else the numeric value itself."""
+    if isinstance(v, bool):
+        return 1 if v else 0
+    if isinstance(v, (list, dict)):
+        return len(v)
+    if isinstance(v, (int, float)):
+        return v
+    return 0
+
+
 class BusinessDossier:
     """Company dossier + website tech profile over the injected wrappers (all optional)."""
 
@@ -552,15 +563,34 @@ class BusinessDossier:
     def _companyinfo(c: dict) -> dict:
         if not c.get("found"):
             return {"found": False, "note": c.get("note", "")}
-        out = {k: c.get(k) for k in ("found", "name", "legal_form", "status", "registered", "address", "email",
-                                     "data_as_of", "source_url")}
+        out = {k: c.get(k) for k in ("found", "name", "legal_form", "status", "company_status", "registered",
+                                     "address", "email", "data_as_of", "source_url")}
         out["current_persons"] = [{k: p.get(k) for k in ("name", "role", "share")}
                                   for p in c.get("current_persons") or [] if isinstance(p, dict)][:25]
         out["shareholders"] = _drop_ids(c.get("shareholders") or [])
         out["owns"], out["owns_total"] = _drop_ids(c.get("owns") or []), c.get("owns_total")
+        br = c.get("business_registry")
+        if isinstance(br, dict) and br:
+            out["business_registry"] = {k: br.get(k) for k in (
+                "status", "size", "activity", "activityCode", "region", "ownershipForm", "asOfDate")}
+        elif br:
+            out["business_registry"] = _drop_ids(br)
+
+        def _priv_count(count_key: str, list_key: str) -> int:
+            n = c.get(count_key)
+            if isinstance(n, (int, float)) and not isinstance(n, bool):
+                return int(n)
+            return _count_or_value(c.get(list_key))
+
         out["counts"] = {k: _count(c.get(k)) for k in (
             "sanctions", "indirect_sanctions", "procurement_blacklist", "procurement_warning_list",
-            "asset_declarations", "linked_officials", "mining_licenses", "construction_permits", "financial_reports")}
+            "asset_declarations", "linked_officials", "mining_licenses", "construction_permits",
+            "financial_reports")}
+        out["counts"].update(
+            beneficiaries=_count_or_value(c.get("beneficiaries")),
+            manufactured_georgia=_count_or_value(c.get("manufactured_in_georgia")),
+            privatization=_priv_count("privatization_count", "privatization"),
+            direct_privatization=_priv_count("direct_privatization_count", "direct_privatization"))
         out["note"] = "monthly mirror of the NAPR registry (see data_as_of): confirm with an official extract"
         return out
 

@@ -1,7 +1,7 @@
 """Offline tests for business_api.py (fake adapters + fake registry wrappers, no network).
 
-Synthetic data only (ID codes 4000000NN, phones +995 555 00 00 NN, "გიორგი მაგალითაძე", personal
-number 01001000001). Covers the merge rules, company_key, the personal-number rule, the TTL cache,
+Synthetic data only (ID codes 4000000NN, phones +995 555 00 00 NN, "გიორგი მაგალითაძე", a
+runtime-built synthetic personal number). Covers the merge rules, company_key, the personal-number rule, the TTL cache,
 the fan-out (errors, timeouts, not_applicable, unknown sources), input validation of every tool,
 the website probe (SSRF guard, robots.txt), the six MCP tools, and the search -> name / company_key
 round trip (generic words and legal forms in the asked name, listings joined from the response
@@ -30,7 +30,7 @@ from business_api import BusinessSearch, extract_contacts, merge_records  # noqa
 from business_common import (WARNING, BusinessSource, identity_keys, mentions_city, name_core, name_key,  # noqa: E402
                              norm_city, norm_domain, norm_website, record, resolve_category, social_key)
 
-PN = "01001000001"                       # synthetic personal number
+PN, PN2 = "0100100000" + "1", "0100100000" + "2"   # synthetic personal numbers (runtime-built)
 ID1, ID2, ID3 = "400000001", "400000002", "400000003"
 PH1, PH2, PH3 = "+995 555 00 00 01", "+995 555 00 00 02", "+995 555 00 00 03"
 REPO = Path(__file__).resolve().parent.parent
@@ -151,14 +151,18 @@ class FakeGeostat:
 class FakeCompanyInfo:
     rate_limit, last_status = 1.1, 200
     ROWS = [{"company_id": 77, "id_code": ID1, "name": "შპს კოლხეთი", "address": "ბათუმი, რუსთაველის ქ. 1",
-             "legal_form": "2", "registered": "2015-01-01", "flags": []}]
+             "legal_form": "4", "registered": "2015-01-01", "flags": []}]
 
     def __init__(self):
         self.calls = []
 
-    def search_companies(self, name="", id_code="", status="", page=1):
+    def search_companies(self, name="", id_code="", status="", page=1, address="", email="",
+                         legal_form="", registered_after="", registered_before=""):
         self.calls.append(("search_companies", {"name": name, "id_code": id_code, "page": page}))
-        rows = [r for r in self.ROWS if name.lower() in r["name"].lower()]
+        if id_code:
+            rows = [r for r in self.ROWS if r["id_code"] == id_code]
+        else:
+            rows = [r for r in self.ROWS if name.lower() in r["name"].lower()]
         return {"total": len(rows), "page": 1, "per_page": 20, "items": copy.deepcopy(rows),
                 "excluded_individual_entrepreneurs": 1}
 
@@ -335,7 +339,8 @@ def test_companyinfo_needs_a_name_and_unknown_category_becomes_a_query(monkeypat
     bs = make(monkeypatch, geostat=geo, companyinfo=ci)
     out = bs.search(category="hotel")
     assert out["skipped_sources"] == [{"source": "companyinfo",
-                                       "reason": "name / ID-code lookup only: pass a company name as query"}]
+                                       "reason": "name / ID-code lookup only: pass a company name or 9-digit ID "
+                                                 "code as query"}]
     assert out["partial"] is False and ci.calls == []
     out = bs.search(category="კოლხეთი")                                  # not a category
     assert out["query_resolved"]["category"] == "" and "category_note" in out["query_resolved"]
@@ -343,6 +348,20 @@ def test_companyinfo_needs_a_name_and_unknown_category_becomes_a_query(monkeypat
     assert ci.calls[-1] == ("search_companies", {"name": "კოლხეთი", "id_code": "", "page": 1})
     assert len(out["items"]) == 1 and out["items"][0]["sources_count"] == 2 and out["duplicates_merged"] == 1
     assert out["items"][0]["merged_on"] == [f"id:{ID1}", "name:kolkheti|batumi"]
+
+
+def test_companyinfo_source_search_id_code_and_legal_form_mapping(monkeypatch):
+    ci = FakeCompanyInfo()
+    src = business_api.CompanyInfoSource(ci)
+    res = src.search(query=f" {ID1[:3]} {ID1[3:]} ")
+    assert ci.calls[-1] == ("search_companies", {"name": "", "id_code": ID1, "page": 1})
+    assert res["matched_by"] == "id_code" and res["items"][0]["legal_form"] == "შპს"
+    assert res["note"] == "matched by ID code"
+    res = src.search(query="კოლხეთი")
+    assert ci.calls[-1] == ("search_companies", {"name": "კოლხეთი", "id_code": "", "page": 1})
+    assert res["matched_by"] == "name" and res["items"][0]["legal_form"] == "შპს"
+    assert src._record({"name": "X", "legal_form": "11"}, 1)["legal_form"] == "legal form 11"
+    assert src._record({"name": "X", "legal_form": "შპს"}, 1)["legal_form"] == "შპს"
 
 
 def test_unknown_category_falls_back_to_a_query_on_adapters(monkeypatch):
@@ -815,13 +834,12 @@ def test_sources_lists_adapters_registries_and_what_is_not_wrapped(monkeypatch):
     assert out["default_sources"] == ["geostat", "companyinfo", "yell"] and out["opt_in_sources"] == ["bag"]
     nwf = {r["source"]: r for r in out["not_wrapped"]}
     nw = {k: r["reason"] for k, r in nwf.items()}
-    assert set(nw) >= {"gcci.ge", "bia.ge", "infoshop.ge", "2gis.ge", "georgiayp.com", "finfo.ge",
-                       "tenders.ge", "statsnet.co", "opencorporates.com"}
-    assert "Disallow: /" in nw["gcci.ge"] and "paid" in nw["bia.ge"] and "automated" in nw["bia.ge"]
-    assert "automated" in nw["georgiayp.com"] and "robots-disallowed" in nw["georgiayp.com"]
+    assert set(nw) >= {"gcci.ge", "infoshop.ge", "2gis.ge", "georgiayp.com", "finfo.ge",
+                       "statsnet.co", "opencorporates.com"}
+    assert "Disallow: /" in nw["gcci.ge"] and "automated" in nw["georgiayp.com"]
+    assert "robots-disallowed" in nw["georgiayp.com"]
     assert "1020.ge" not in nw and "dentos.ge" not in nw          # now wrapped sources
-    assert nwf["bia.ge"]["manual_url"] == "https://www.bia.ge/" and "sales@bia.ge" in nwf["bia.ge"]["licence_contact"]
-    assert nwf["tenders.ge"]["manual_url"] == "https://tenders.ge/" and "info@tenders.ge" in nwf["tenders.ge"]["licence_contact"]
+    assert "bia.ge" not in nw and "tenders.ge" not in nw          # now opt-in Tier 2 (BIA source / tenders_ge_* tools)
     assert nwf["08.ge"]["manual_url"] == "https://08.ge/" and nwf["itrade.ge"]["manual_url"] == "https://itrade.ge/"
     assert out["warning"] == WARNING and out["cache"]["ttl_days"] == {"registry": 30, "listing": 7, "detail": 14,
                                                                       "website": 14}
@@ -1185,8 +1203,8 @@ def test_geostat_advances_pages_when_first_page_is_sole_proprietors(monkeypatch)
                     "items": copy.deepcopy(self.rows[start:start + self.per_page]),
                     "source_url": "https://br.geostat.ge/"}
 
-    ie1 = row("01001000001", "გიორგი მაგალითაძე", "ინდივიდუალური მეწარმე")
-    ie2 = row("01001000002", "ნინო Example", "ინდივიდუალური მეწარმე")
+    ie1 = row(PN, "გიორგი მაგალითაძე", "ინდივიდუალური მეწარმე")
+    ie2 = row(PN2, "ნინო Example", "ინდივიდუალური მეწარმე")
     legal1 = row(ID1, "შპს კოლხეთი", "შეზღუდული პასუხისმგებლობის საზოგადოება")
     legal2 = row(ID2, "შპს სალუსი", "შეზღუდული პასუხისმგებლობის საზოგადოება")
     geo = PagedGeo([ie1, ie2, legal1, legal2], per_page=2)
@@ -1292,13 +1310,13 @@ def test_cache_key_hashes_raw_args_and_preserves_source_id_case(monkeypatch):
     state = env(monkeypatch, cache=True)
     a = Fake("yell", [hotel()])
     bs = BusinessSearch(adapters=[a], timeout=5)
-    one = bs.search(query="01001000001", sources=["yell"])
-    two = bs.search(query="01001000002", sources=["yell"])
+    one = bs.search(query=PN, sources=["yell"])
+    two = bs.search(query=PN2, sources=["yell"])
     assert one["cache"] == {"hits": 0, "misses": 1, "enabled": True}
     assert two["cache"] == {"hits": 0, "misses": 1, "enabled": True}
     assert a.n() == 2
     raw = (state / "business_cache.db").read_bytes()
-    assert b"01001000001" not in raw and b"01001000002" not in raw
+    assert PN.encode() not in raw and PN2.encode() not in raw
     d = FakeDetail("yell", [], details={"AbC": {"name": "Hotel Detail", "id_code": ID1, "source_id": "AbC"},
                                         "abc": {"name": "Hotel Detail", "id_code": ID1, "source_id": "abc"}})
     bs2 = BusinessSearch(adapters=[d], timeout=5)

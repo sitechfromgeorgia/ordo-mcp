@@ -1,0 +1,39 @@
+User-agent: *
+Disallow: /Admin
+Disallow: /Login
+Disallow: /Cart
+Disallow: /Products
+Disallow: /Orders
+Disallow: /Checkout
+Disallow: /GoogleMap
+Disallow: /Contact
+
+User-agent: DotBot
+Disallow: /
+
+User-agent: MJ12bot
+Disallow: /
+
+User-agent: SemrushBot
+Disallow: /
+
+User-agent: AhrefsBot
+Disallow: /
+
+User-agent: Baiduspider
+Disallow: /
+
+User-agent: Googlebot
+Crawl-delay: 60
+
+User-agent: Yandex
+Crawl-delay: 60
+
+User-agent: bingbot
+Crawl-delay: 60
+
+User-agent: Mail.Ru
+Crawl-delay: 60
+
+User-agent: BLEXBot
+Crawl-delay: 60

@@ -1,0 +1,102 @@
+{
+  "response": {
+    "ZPROCSUPP": [
+      {
+        "SUPP_ID": 500001,
+        "SUPP_NAME": "EXAMPLE CONTRACTOR LTD.",
+        "SUPP_TYPE_CODE": "F",
+        "COUNTRY_NAME": "Georgia",
+        "SUPP_CITY": "TBILISI",
+        "SUPP_ADDR": "1 EXAMPLE STREET",
+        "DEBAR_FROM_DATE": "2020-02-06",
+        "DEBAR_TO_DATE": "2999-12-31",
+        "DEBAR_REASON": "Fraudulent Practice",
+        "ADD_SUPP_INFO": "*500",
+        "SUPP_ELIG_STAT": "DEBARRED",
+        "LAST_REFRESH_DATE": "2026-12-21T13:00:02.295Z",
+        "UPD_DATE": "2026-12-21T00:00:00.000Z",
+        "REGISTER_ID": "900000402"
+      },
+      {
+        "SUPP_ID": 500009,
+        "SUPP_NAME": "EXAMPLE CONTRACTOR LTD.",
+        "SUPP_TYPE_CODE": "F",
+        "COUNTRY_NAME": "Georgia",
+        "SUPP_CITY": "BATUMI",
+        "SUPP_ADDR": "2 SECOND AVENUE",
+        "DEBAR_FROM_DATE": "2020-02-06",
+        "DEBAR_TO_DATE": "2999-12-31",
+        "DEBAR_REASON": "Fraudulent Practice",
+        "ADD_SUPP_INFO": "*500",
+        "SUPP_ELIG_STAT": "DEBARRED",
+        "LAST_REFRESH_DATE": "2026-12-21T13:00:02.295Z",
+        "UPD_DATE": "2026-12-21T00:00:00.000Z",
+        "REGISTER_ID": "900000402"
+      },
+      {
+        "SUPP_ID": 500002,
+        "SUPP_NAME": "EXAMPLE CONTRACTOR LTD.",
+        "SUPP_TYPE_CODE": "F",
+        "COUNTRY_NAME": "Georgia",
+        "SUPP_CITY": "TBILISI",
+        "SUPP_ADDR": "OLD ADDRESS STREET",
+        "DEBAR_FROM_DATE": "2010-01-01",
+        "DEBAR_TO_DATE": "2012-12-31",
+        "DEBAR_REASON": "Procurement Guidelines 1.14(a)(iii)",
+        "ADD_SUPP_INFO": null,
+        "SUPP_ELIG_STAT": "DEBARRED",
+        "LAST_REFRESH_DATE": "2026-12-21T13:00:02.295Z",
+        "UPD_DATE": "2026-12-21T00:00:00.000Z",
+        "REGISTER_ID": "900000402"
+      },
+      {
+        "SUPP_ID": 500003,
+        "SUPP_NAME": "EXPIRED ENTITY LLC",
+        "SUPP_TYPE_CODE": "F",
+        "COUNTRY_NAME": "Georgia",
+        "SUPP_CITY": "TBILISI",
+        "SUPP_ADDR": "OLD STREET",
+        "DEBAR_FROM_DATE": "2000-01-01",
+        "DEBAR_TO_DATE": "2001-01-01",
+        "DEBAR_REASON": "Fraud",
+        "ADD_SUPP_INFO": null,
+        "SUPP_ELIG_STAT": "DEBARRED",
+        "LAST_REFRESH_DATE": "2026-12-21T13:00:02.295Z",
+        "UPD_DATE": "2026-12-21T00:00:00.000Z",
+        "REGISTER_ID": null
+      },
+      {
+        "SUPP_ID": 500004,
+        "SUPP_NAME": "MR. EXAMPLE PERSON",
+        "SUPP_TYPE_CODE": "I",
+        "COUNTRY_NAME": "Georgia",
+        "SUPP_CITY": "TBILISI",
+        "SUPP_ADDR": "FLAT 10, 99 HOME STREET",
+        "DEBAR_FROM_DATE": "2023-02-27",
+        "DEBAR_TO_DATE": "2999-12-31",
+        "DEBAR_REASON": "Cross Debarment: ADB",
+        "ADD_SUPP_INFO": "*600",
+        "SUPP_ELIG_STAT": "X-DEBARRED",
+        "LAST_REFRESH_DATE": "2026-12-21T13:00:02.295Z",
+        "UPD_DATE": "2026-12-21T00:00:00.000Z",
+        "REGISTER_ID": null
+      },
+      {
+        "SUPP_ID": 500005,
+        "SUPP_NAME": "ANOTHER EXAMPLE FIRM",
+        "SUPP_TYPE_CODE": "F",
+        "COUNTRY_NAME": "Georgia",
+        "SUPP_CITY": "KUTAISI",
+        "SUPP_ADDR": "3 THIRD STREET",
+        "DEBAR_FROM_DATE": "2024-01-01",
+        "DEBAR_TO_DATE": "2999-12-31",
+        "DEBAR_REASON": "Collusive Practice",
+        "ADD_SUPP_INFO": null,
+        "SUPP_ELIG_STAT": "DEBARRED",
+        "LAST_REFRESH_DATE": "2026-12-21T13:00:02.295Z",
+        "UPD_DATE": "2026-12-21T00:00:00.000Z",
+        "REGISTER_ID": null
+      }
+    ]
+  }
+}

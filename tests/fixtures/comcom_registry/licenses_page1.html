@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head><meta charset="utf-8"><title>ლიცენზიები</title></head>
+<body>
+<form method="post" action="./Licenses.aspx?LicTypeID=0" id="Master">
+<input type="hidden" name="__VIEWSTATE" id="__VIEWSTATE" value="SYNTHETIC_VIEWSTATE_PAGE1" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" id="__VIEWSTATEGENERATOR" value="SYNTHETIC_GENERATOR" />
+<input type="hidden" name="__VIEWSTATEENCRYPTED" id="__VIEWSTATEENCRYPTED" value="" />
+<input type="hidden" name="__EVENTVALIDATION" id="__EVENTVALIDATION" value="SYNTHETIC_EVENT_VALIDATION_PAGE1" />
+<input type="hidden" name="ctl00$MainContent$hfOpTypeID" value="" />
+<input type="hidden" name="ctl00$MainContent$hfResDate" value="" />
+<input type="hidden" name="ctl00$MainContent$hfResNum" value="" />
+
+<label>ლიცენზიის ნომერი</label>
+<input name="ctl00$MainContent$tbxLicNumSearch" type="text" id="MainContent_tbxLicNumSearch" value="" />
+<label>ლიცენზიის ტიპი</label>
+<select name="ctl00$MainContent$ddlLicCategorySearch" id="MainContent_ddlLicCategorySearch">
+  <option selected="selected" value="0">ყველა</option>
+  <option value="1">მაუწყებლობა (B)</option>
+  <option value="2">სიხშირული (F)</option>
+  <option value="3">ნუმერაცია (N)</option>
+</select>
+<label>მაუწყებლობის სახე</label>
+<select name="ctl00$MainContent$ddlLicSubCategorySearch" id="MainContent_ddlLicSubCategorySearch">
+  <option selected="selected" value="0">ყველა</option>
+  <option value="4">რადიომაუწყებლობა</option>
+  <option value="5">ტელემაუწყებლობა</option>
+</select>
+<label>მაუწყებლობის სახეობა</label>
+<select name="ctl00$MainContent$ddlLicTypeSearch" id="MainContent_ddlLicTypeSearch">
+  <option selected="selected" value="0">ყველა</option>
+  <option value="6">კერძო</option>
+  <option value="7">სათემო</option>
+  <option value="8">კულტურულ-შემოქმედებითი</option>
+</select>
+<label>მაუწყებლობის ქვესახეობა</label>
+<select name="ctl00$MainContent$ddlLicSubTypeSearch" id="MainContent_ddlLicSubTypeSearch">
+  <option selected="selected" value="0">ყველა</option>
+  <option value="1">საერთო მაუწყებლობა</option>
+  <option value="2">სპეციალიზებული მაუწყებლობა</option>
+  <option value="3">საერთო/სპეციალიზებული მაუწყებლობა</option>
+</select>
+<label>სტატუსი</label>
+<select name="ctl00$MainContent$ddlStatus" id="MainContent_ddlStatus">
+  <option value="0">ყველა</option>
+  <option selected="selected" value="1">მოქმედი</option>
+  <option value="2">გაუქმებული</option>
+  <option value="3">შეჩერებული</option>
+  <option value="4">ვადაგასული</option>
+</select>
+<label>მფლობელის დასახელება</label>
+<input name="ctl00$MainContent$tbxOrgNameSearch" type="text" id="MainContent_tbxOrgNameSearch" value="" />
+<input type="checkbox" name="ctl00$MainContent$cbxShowPages" id="MainContent_cbxShowPages" checked="checked" />
+<input type="submit" name="ctl00$MainContent$btnFilter" value="ფილტრი" id="MainContent_btnFilter" class="Search" />
+
+<div class="GridScrollLic">
+<div>
+<table class="ui-widget-content" cellspacing="0" rules="all" border="1" id="MainContent_dgvLics">
+  <tr class="ui-widget-header">
+    <th scope="col">&nbsp;</th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$LicNumSort&#39;)">ლიც. №</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$LicCategory&#39;)">ლიც. ტიპი</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$LicSubCategory&#39;)">მაუწყ. სახე</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$LicType&#39;)">მაუწყ. სახეობა</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$LicSubType&#39;)">მაუწყ. ქვესახეობა</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$OrgName&#39;)">მფლობელი</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$IssueDate&#39;)">გაცემის თარიღი</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$EndDate&#39;)">მოქმედების ვადა</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$ResNum&#39;)">გადაწყვ. №</a></th>
+    <th scope="col"><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Sort$Status&#39;)">სტატუსი</a></th>
+  </tr>
+  <tr>
+    <td><input type="image" src="images/SelectQuote.gif" alt="Select" onclick="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Select$0&#39;);return false;" /></td>
+    <td width="30">B001</td>
+    <td><div style="width: 100px;">მაუწყებლობა (B)</div></td>
+    <td width="120">ტელემაუწყებლობა</td>
+    <td width="120">კერძო</td>
+    <td width="120">საერთო მაუწყებლობა</td>
+    <td align="center" width="200"><a id="MainContent_dgvLics_OrgName_0" href="Organisation.aspx?OrgID=9001" target="_parent">შპს მაგალითი მაუწყებელი</a></td>
+    <td width="120">31.12.2026</td>
+    <td width="120">31.12.2031</td>
+    <td align="center" width="110"><a id="MainContent_dgvLics_hlResNum_0" href="https://www.comcom.ge/ge/legal-acts/solutions/2026--26-6-001.page" target="_blank">2026-12-10(გ-26-6/001)</a></td>
+    <td width="120">მოქმედი</td>
+  </tr>
+  <tr>
+    <td><input type="image" src="images/SelectQuote.gif" alt="Select" onclick="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Select$1&#39;);return false;" /></td>
+    <td width="30">B002</td>
+    <td><div style="width: 100px;">მაუწყებლობა (B)</div></td>
+    <td width="120">რადიომაუწყებლობა</td>
+    <td width="120">კერძო</td>
+    <td width="120">სპეციალიზებული მაუწყებლობა</td>
+    <td align="center" width="200"><a id="MainContent_dgvLics_OrgName_1" href="Organisation.aspx?OrgID=9002" target="_parent">შპს მაგალითი რადიო</a></td>
+    <td width="120">28.10.2026</td>
+    <td width="120">28.10.2031</td>
+    <td align="center" width="110"><a id="MainContent_dgvLics_hlResNum_1" href="https://www.comcom.ge/ge/legal-acts/solutions/2026--26-6-002.page" target="_blank">2026-12-10(გ-26-6/002)</a></td>
+    <td width="120">მოქმედი</td>
+  </tr>
+  <tr>
+    <td><input type="image" src="images/SelectQuote.gif" alt="Select" onclick="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Select$2&#39;);return false;" /></td>
+    <td width="30">B003</td>
+    <td><div style="width: 100px;">მაუწყებლობა (B)</div></td>
+    <td width="120">ტელემაუწყებლობა</td>
+    <td width="120">სათემო</td>
+    <td width="120">საერთო მაუწყებლობა</td>
+    <td align="center" width="200"><a id="MainContent_dgvLics_OrgName_2" href="Organisation.aspx?OrgID=9003" target="_parent">შპს მაგალითი ტელევიზია</a></td>
+    <td width="120">01.02.2026</td>
+    <td width="120">01.02.2036</td>
+    <td align="center" width="110"><a id="MainContent_dgvLics_hlResNum_2" href="https://www.comcom.ge/ge/legal-acts/solutions/2026--26-6-003.page" target="_blank">2026-02-01(გ-26-6/003)</a></td>
+    <td width="120">მოქმედი</td>
+  </tr>
+  <tr>
+    <td colspan="11"><table><tr>
+      <td><span>1</span></td>
+      <td><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Page$2&#39;)">2</a></td>
+      <td><a href="javascript:__doPostBack(&#39;ctl00$MainContent$dgvLics&#39;,&#39;Page$3&#39;)">3</a></td>
+    </tr></table></td>
+  </tr>
+</table>
+</div>
+</div>
+<span id="MainContent_lblCount">ჩანაწერების რაოდენობა : 9</span>
+</form>
+</body>
+</html>

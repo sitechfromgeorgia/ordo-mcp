@@ -1,6 +1,6 @@
 """Offline tests for person_search.py (fake wrappers only, no network).
 
-Synthetic data only ("Testa Testadze", 01001000001...). Covers input validation, mode routing,
+Synthetic data only ("Testa Testadze", runtime-built synthetic personal numbers...). Covers input validation, mode routing,
 per-host serialisation, failure/timeout handling, match tagging, candidate identities, warnings
 and number masking.
 
@@ -20,8 +20,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import person_search  # noqa: E402
 from person_search import PERSON_SOURCES, PersonSearch  # noqa: E402
 
-NUM = "01001000001"
-NUM2 = "01001000002"
+NUM = "0100100000" + "1"
+NUM2 = "0100100000" + "2"
 
 # constructor argument → wrapper methods PersonSearch calls on it
 METHODS = {
@@ -280,7 +280,9 @@ def test_candidate_identities_and_namesakes():
     log = []
     ps = make(log)
     ps._w["companyinfo"] = Fake(log, "companyinfo", items=[
-        {"name": "Testa Testadze", "id_number": NUM}, {"name": "Testa Testadze", "id_number": NUM2}])
+        {"name": "Testa Testadze", "id_number": NUM, "person_id": 9001, "comp_count": "2",
+         "legal_form": "შპს", "company_id": 77, "flags": ["sanctionPersons"]},
+        {"name": "Testa Testadze", "id_number": NUM2}])
     ps._w["political_finance"] = Fake(log, "political_finance", items=[
         {"donor_name": "Testa Testadze", "donor_id_number": NUM}])
     r = ps.find(first_name="Testa", last_name="Testadze", sources=["companyinfo_people", "political_donations"],
@@ -289,6 +291,9 @@ def test_candidate_identities_and_namesakes():
     assert set(cands) == {NUM, NUM2}
     assert cands[NUM]["count"] == 2 and sorted(cands[NUM]["sources"]) == ["companyinfo_people", "political_donations"]
     assert cands[NUM2]["sources"] == ["companyinfo_people"] and cands[NUM2]["count"] == 1
+    item = r["results"]["companyinfo_people"]["items"][0]
+    assert (item["person_id"], item["comp_count"], item["legal_form"], item["company_id"],
+            item["flags"]) == (9001, "2", "შპს", 77, ["sanctionPersons"])
     assert r["namesakes"] is True
     assert "re-run person_find in number mode" in r["instruction"]
     # a single number, every hit numbered -> no namesake flag

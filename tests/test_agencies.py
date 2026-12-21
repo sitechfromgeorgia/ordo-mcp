@@ -467,6 +467,86 @@ def test_sao_report_reads_its_own_audit_type_when_the_header_has_one():
     assert res["audit_type"] == "ფინანსური აუდიტი" and "audit_type_note" not in res
 
 
+# ── State Audit Office: annual activity reports (numeric entities, pager, query) ──
+
+def _sao_annual_router(seen, page_map=None):
+    page_map = page_map or {}
+
+    def fake(url, *a, **kw):
+        seen.append(url)
+        name = "sao_annual_reports_p2.html" if "page=2" in url else \
+            "sao_annual_reports_p1.html"
+        name = page_map.get(url, name)
+        return fx(name) if isinstance(name, str) else name
+    return fake
+
+
+def test_sao_annual_reports_numeric_entities_pager_and_local_query():
+    from sao_api import StateAuditAPI
+    api = StateAuditAPI(rate_limit=0)
+    seen = []
+    api._fetch = _sao_annual_router(seen)
+    res = api.annual_reports()
+    assert "error" not in res, res
+    assert res["section"] == "annual_reports" and res["page"] == 1
+    assert res["total_pages"] == 2 and res["has_more"] is True
+    assert res["url"] == "https://www.sao.ge/ka/about-us/Annual-Reports"
+    assert seen == [res["url"]]
+    assert len(res["items"]) == 2
+    first, second = res["items"]
+    assert first["year"] == 2025 and "2025" in first["title"]
+    assert first["title"] == "სახელმწიფო აუდიტის სამსახურის 2025 წლის საქმიანობის ანგარიში"
+    assert first["pdf_url"].startswith("https://www.sao.ge/Uploads/2026/6/")
+    assert " " not in first["pdf_url"] and "&" not in first["pdf_url"]
+    assert "%E1%83%A1" in first["pdf_url"] and first["pdf_url"].endswith("2025.pdf")
+    assert first["url"] == res["url"] and first["authority_level"] == 1
+    assert first["doc_type"] == "annual activity report" and first["body"] == api.BODY
+    assert first["filename"] == "სახელმწიფო 2025.pdf"
+    # the second label also carried numeric entities
+    assert second["year"] == 2024 and second["title"].startswith("სახელმწიფო 2024")
+    assert second["pdf_url"].endswith("2024.pdf")
+
+    res2 = api.annual_reports(page=2)
+    assert res2["page"] == 2 and res2["total_pages"] == 2 and res2["has_more"] is False
+    assert [it["year"] for it in res2["items"]] == [2018, 2017]
+    assert seen[-1] == "https://www.sao.ge/ka/about-us/Annual-Reports?page=2"
+
+    seen.clear()
+    queried = api.annual_reports(query="2018")
+    assert queried["total"] == 1 and queried["pages_scanned"] == 2
+    assert queried["items"][0]["year"] == 2018
+    assert len(seen) == 2
+    assert api.annual_reports(query="არარსებული")["total"] == 0
+
+    bad = api.annual_reports(page=0)
+    assert "error" in bad and "page" in bad["error"]
+    assert "error" in api.annual_reports(page="bad")
+    assert "error" in api.annual_reports(page=True)
+
+
+def test_sao_annual_reports_layout_http_and_past_end():
+    from sao_api import StateAuditAPI
+    api = StateAuditAPI(rate_limit=0)
+    api._fetch = lambda url, *a, **kw: "<html><body>maintenance</body></html>"
+    err = api.annual_reports()
+    assert "error" in err and "structure" in err["error"]
+
+    api._fetch = lambda url, *a, **kw: "ERROR: HTTP Error 500: Internal Server Error"
+    err = api.annual_reports(page=2)
+    assert "error" in err and "HTTP Error 500" in err["error"]
+
+    # past the last page: no link-list, only the pager (page 3 > last page 2)
+    pager_only = ('<div class="pagination-container"><ul class="pagination">'
+                  '<li><a href="https://www.sao.ge/x?page=1&amp;">1</a></li>'
+                  '<li><a href="https://www.sao.ge/x?page=2&amp;">2</a></li>'
+                  '</ul></div>')
+    api._fetch = lambda url, *a, **kw: pager_only
+    past = api.annual_reports(page=3)
+    assert "error" not in past and past["items"] == []
+    assert past["total_pages"] == 2 and past["has_more"] is False
+    assert "past the last page" in past["note"]
+
+
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from _harness import run

@@ -1,0 +1,20 @@
+{
+  "success": true,
+  "result": {
+    "id": "3a873ab8-20cb-4e12-9826-9abcdac3f51a",
+    "name": "dataset-of-sanctioned-firms-and-individuals",
+    "title": {"en": "Dataset of Sanctioned firms and individuals"},
+    "license_id": "cc-by",
+    "license_title": "Creative Commons Attribution 4.0 International",
+    "metadata_modified": "2026-12-21T14:12:41.027004",
+    "resources": [
+      {
+        "id": "cd0bd9ac-18c6-44bc-8592-9be468c2efd9",
+        "name": "sanctioned_firms_individuals_dataset",
+        "format": "CSV",
+        "size": 146239,
+        "last_modified": "2026-12-21T14:12:40.869684"
+      }
+    ]
+  }
+}

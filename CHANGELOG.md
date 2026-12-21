@@ -4,6 +4,17 @@ All notable changes to Ordo (`ordo-mcp`) are documented in this file.
 
 ## [Unreleased] — 2026-12-21
 
+### Added — anti-corruption/public-money sources, company graph & opt-in BIA/tenders.ge (2026-12-21)
+
+- **Tool count: 311** (was 274), **5 prompts**, **6 resources**, **1061 offline tests in 39 files** (was 918 in 32), smoke 7/7.
+- **companyinfo.ge expanded to 7 tools:** `companyinfo_company_search` filters (status/address/email/legal form/date range), `companyinfo_people_search` (single-word names, filters, comp_count/company_id; home address never returned), `companyinfo_lookup` typeahead, `companyinfo_graph` (merged company/person relationship graphs + graph-card flags, bounded), `companyinfo_meta`; `companyinfo_company` adds state-programme beneficiaries (NOT beneficial owners), privatization and financial-report links; `/ka/dbs` download shelf deliberately not wrapped (static bulk historical files, personal data).
+- **BIA (`business_bia_api.py`) added as owner-authorized Tier 2 opt-in business source:** 29 business sources now (was 28, default count unchanged); category/subcategory listings, anonymous cookie-jar search, full public detail fields (trademarks, registration, NACE, branches, tender history, contacts), `bia_company`/`bia_catalog`; ToS §2.1 warning, 2 s pacing, no city filter (login-gated upstream), paid tabs never touched.
+- **tenders.ge opt-in wrapper (`tenders_ge_api.py`, 3 tools):** `tenders_ge_search/get/org` for private/corporate tenders; GET only, 50/page, exact dates only, no bulk/attachments/winner/bids (login-gated); ToS warning on every result, explicit contact for licensed/API permission. Official e-procurement and tendermonitor remain unchanged.
+- **Anti-corruption & public-money sources (new tools):** `sanctions_screen` / `sanctions_debarment_check` / `sanctions_list_status` / `sanctions_refresh` — cached official OFAC SDN, UK FCDO/OFSI, EU consolidated, UN SC lists + World Bank/EBRD/IDB debarment lists (TTL 24 h, 11-digit numbers scrubbed, `name_only` vs `id_confirmed`, cross-debarment flags); FITR Foreign Influence Subjects Registry (`fitr_*`, 5 tools); `nbe_public_notices` (metadata/link only, PDFs never auto-fetched); ComCom registry licences/seizures (2 tools, cloaked-spam tabs blocklisted); `fiscal_*` + `mof_*` budgets (8 tools, fiscal.ge CC BY 4.0, MoF XLSX with `unit_verified`); `nasp_soe_list`/`nasp_soe_sources`, `rda_cooperatives`, `innovation_status_companies`/`company` (5 tools); `sao_annual_reports`; `kutaisi_council_sessions`/`session`; `insolvency_get` (detail + link-only attachments, optional bounded PDF text; participants names only).
+- **Asset declarations:** `error_code="blocked"` on portal WAF pages with documented IDFI yearly XLSX / FOI fallback (never bypass); 5 s pacing retained.
+- **Docs/playbooks:** `AGENTS.md`, `SKILL.md` and `README.md` updated — corruption-scheme → source matrix (procurement, debarment/sanctions, hidden owners/PEP links, party capture, subsidies/SOE/municipal budgets, asset hiding/enforcement, media/regulatory capture), privacy boundaries and documented negatives/exclusions; `tender_investigation` prompt updated for opt-in tenders.ge, BIA and sanctions screening.
+- **Tests/fixtures:** scoring, pagination, XLSX/CSV/XML parsers, cache integrity/TTL, privacy scrubbing, ToS warnings, error paths and mock-HTTP/live-guarded smoke scripts for every new module.
+
 ### Fixed — live audit of every business source (2026-12-21)
 
 - **Yell.ge:** category ids/names returned by `categories()` now resolve exactly (numeric rub id or

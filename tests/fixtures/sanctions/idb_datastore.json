@@ -1,0 +1,98 @@
+{
+  "success": true,
+  "result": {
+    "total": 6,
+    "fields": [
+      {"id": "_id"}, {"id": "Title"}, {"id": "Entity"}, {"id": "Nationality"},
+      {"id": "Country"}, {"id": "From"}, {"id": "To"}, {"id": "Prohibited Practice"},
+      {"id": "Source"}, {"id": "Tipo de sancion del BID"},
+      {"id": "IDB Sanction Source"}, {"id": "Other Name"}
+    ],
+    "records": [
+      {
+        "_id": 600001,
+        "Title": "Example Contractor Ltd. (",
+        "Entity": "Firm",
+        "Nationality": "Georgia",
+        "Country": " Georgia",
+        "From": "2023-01-01 00:00:00.000000000",
+        "To": "Ongoing",
+        "Prohibited Practice": " Fraud",
+        "Source": "WBG cross debarment",
+        "Tipo de sancion del BID": "",
+        "IDB Sanction Source": "",
+        "Other Name": "Example Contractor"
+      },
+      {
+        "_id": 600002,
+        "Title": "LTD Dagi",
+        "Entity": "Firm",
+        "Nationality": "Georgia",
+        "Country": " Georgia",
+        "From": "2020-02-24 00:00:00.000000000",
+        "To": "Ongoing",
+        "Prohibited Practice": " Fraud",
+        "Source": "WBG cross debarment",
+        "Tipo de sancion del BID": "",
+        "IDB Sanction Source": "",
+        "Other Name": ""
+      },
+      {
+        "_id": 600003,
+        "Title": "Dagi LLC",
+        "Entity": "Firm",
+        "Nationality": "Georgia",
+        "Country": " Georgia",
+        "From": "2020-02-24 00:00:00.000000000",
+        "To": "Ongoing",
+        "Prohibited Practice": " Fraud",
+        "Source": "WBG cross debarment",
+        "Tipo de sancion del BID": "",
+        "IDB Sanction Source": "",
+        "Other Name": ""
+      },
+      {
+        "_id": 600004,
+        "Title": "Expired IDB Firm",
+        "Entity": "Firm",
+        "Nationality": "Georgia",
+        "Country": " Georgia",
+        "From": "2000-01-01 00:00:00.000000000",
+        "To": "2001-01-01 00:00:00.000000000",
+        "Prohibited Practice": " Collusion",
+        "Source": "IDB",
+        "Tipo de sancion del BID": "Debarment",
+        "IDB Sanction Source": "SCOM",
+        "Other Name": ""
+      },
+      {
+        "_id": 600005,
+        "Title": "Foreign Firm With Georgia Country",
+        "Entity": "Firm",
+        "Nationality": "Turkey",
+        "Country": " Belarus, Georgia, Ukraine",
+        "From": "2024-01-01 00:00:00.000000000",
+        "To": "2031-12-31 00:00:00.000000000",
+        "Prohibited Practice": " Corruption, Collusion",
+        "Source": "EBRD cross debarment",
+        "Tipo de sancion del BID": "",
+        "IDB Sanction Source": "",
+        "Other Name": ""
+      },
+      {
+        "_id": 600006,
+        "Title": "Mr. Example Individual",
+        "Entity": "Individual",
+        "Nationality": "Georgia",
+        "Country": " Georgia",
+        "From": "2021-11-29 00:00:00.000000000",
+        "To": "Ongoing",
+        "Prohibited Practice": " Fraud",
+        "Source": "ADB cross debarment",
+        "Tipo de sancion del BID": "",
+        "IDB Sanction Source": "",
+        "Other Name": ""
+      }
+    ]
+  }
+}

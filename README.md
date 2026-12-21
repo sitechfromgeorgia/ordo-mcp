@@ -60,7 +60,7 @@ Please walk me through each step and check as we go.
 
 **ახალი მიმართულებები (არა მხოლოდ იურისტებისთვის — ანალიტიკოსებისა და მკვლევრებისთვისაც):** სახელმწიფო შესყიდვები (ტენდერები, პრეტენდენტები, ხელშეკრულებები და ფაქტობრივი გადახდები, გამარტივებული შესყიდვები, სააგენტოსთან შეთანხმების მოთხოვნები, წლიური გეგმები, CPV, სამშენებლო ფასების პორტალი, დავების საბჭოს ბიბლიოთეკა), ბუღალტრული აღრიცხვისა და აუდიტის ზედამხედველობა (saras.gov.ge: საჯარო გამოქვეყნებები, აუდიტორები, სერტიფიცირებული ბუღალტრები, AML რეესტრები, კითხვა-პასუხი, დოკუმენტები; reportal.ge: სანქციების ბრძანებები, ანგარიშვალდებული სუბიექტები, აუდიტი და ჯგუფის სტრუქტურა, სდპ-ების სია, სტატისტიკა, ზომის კატეგორიის კალკულატორი ცოცხალი კანონიდან) და მუნიციპალური პლატფორმები (თბილისის ადმინისტრაციულ საჩივრებზე გადაწყვეტილებები, ინფრასტრუქტურული სამუშაოები, პეტიციები, ღონისძიებების კალენდარი, msda.ge) — მუნიციპალიტეტის მიხედვით ძიებით.
 
-**ინსტრუმენტების სრული სია** (274 ინსტრუმენტი, 5 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
+**ინსტრუმენტების სრული სია** (311 ინსტრუმენტი, 5 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
 
 - ყოველ სასამართლო/ორგანოს შედეგს აქვს `authority_level` (7 ECHR → 6 საკონსტიტუციო → 5 უზენაესის დიდი პალატა → 4 უზენაესი → 3 სააპელაციო → 2 პირველი ინსტანცია → 1 ადმინისტრაციული ორგანოები და რეესტრები).
 - **შეცდომა არ ნიშნავს „შედეგი არ არის“.** ინსტრუმენტები ცალკე აბრუნებენ `error`-ს; AI-მ უნდა თქვას, რა ვერ შესრულდა.
@@ -90,7 +90,7 @@ How the tools behave:
 - Deadlines and state fees are computed from the live text of the law (quoted, with a warning) and never come from stored numbers.
 - Person data: a name match is not an identity match. Registry-type tools tag hits `id_confirmed` or `name_only`, and every such result carries a personal-data warning.
 
-### Tools (274)
+### Tools (311)
 
 #### Legislation — matsne.gov.ge (21)
 
@@ -118,7 +118,7 @@ How the tools behave:
 | `matsne_today_documents` | Documents published today |
 | `matsne_published` | Everything published between two dates |
 
-#### Courts (21)
+#### Courts (22)
 
 | Tool | Purpose |
 |---|---|
@@ -131,6 +131,7 @@ How the tools behave:
 | `court_notice_types` | Notice type codes |
 | `court_hearings_search` | Tbilisi City Court hearing schedule by party or judge name |
 | `insolvency_search` | Insolvency filings (ecourt.ge) by party, case number, dates, court |
+| `insolvency_get` | One insolvency filing in full: participants (names only), published attachments; optional bounded PDF text for at most 2 attachments |
 | `insolvency_courts` | Court codes for the insolvency search |
 | `supreme_search` | Supreme Court cassation decisions |
 | `supreme_get_case` | Full text of a cassation decision |
@@ -201,12 +202,14 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 | `procurement_dispute_get` | One complaint with the decision documents |
 | `bar_ethics_search` | Bar Association ethics decisions and Supreme Court Disciplinary Chamber rulings on lawyers |
 
-#### Regulators (17)
+#### Regulators (19)
 
 | Tool | Purpose |
 |---|---|
 | `comcom_search` | Communications Commission acts |
 | `comcom_get` | One ComCom act with text and PDF |
+| `comcom_registry_licences` | Communications Commission public licence registry (20 rows/page, WebForms postbacks, 11-digit numbers withheld) |
+| `comcom_registry_seizures` | Communications Commission public seizure registry (metadata only; cloaked-spam tabs blocklisted and never requested) |
 | `nbg_legal_acts_search` | National Bank of Georgia legal acts in force |
 | `nbg_sanctions_search` | NBG AML/CFT sanctions and supervisory measures |
 | `nbg_sanction_get` | One NBG sanction |
@@ -223,7 +226,7 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 | `hcoj_get` | One High Council of Justice act |
 | `csb_library_search` | Civil Service Bureau resource library (documents, not decisions) |
 
-#### State Audit Office and Personal Data Protection Service (12)
+#### State Audit Office and Personal Data Protection Service (13)
 
 | Tool | Purpose |
 |---|---|
@@ -231,6 +234,7 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 | `sao_report_filters` | Id lists for the report filters |
 | `sao_report_get` | One report: summary, recommendations, PDF |
 | `sao_documents` | Presidium decisions, recommendation monitoring, municipal summaries, annual audit plan |
+| `sao_annual_reports` | SAO annual activity reports 2016–2025 (10/page + bounded query scan 1–10 pages) |
 | `pdp_list` | Personal Data Protection Service documents by section |
 | `pdp_search` | Search the Service's site |
 | `pdp_get` | One decision summary, campaign or blog post |
@@ -240,7 +244,7 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 | `pdp_journal` | Journal of Personal Data Protection Law (issues, search) |
 | `pdp_journal_article` | One journal article |
 
-#### Anti-corruption sources (10)
+#### Anti-corruption sources (20)
 
 | Tool | Purpose |
 |---|---|
@@ -254,6 +258,16 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 | `political_finance_declarations` | Index of parties' financial declarations (annual and election) |
 | `political_finance_declaration_files` | The declaration PDFs of one index page |
 | `fara_search` | Foreign Agents Registration Act register (currently returns no records) |
+| `fitr_entities` | Foreign Influence Subjects Registry entities by legal number, name, legal form (8/page, per-row `roa` tokens) |
+| `fitr_applications` | Foreign Influence Subjects Registry applications by id, registration number or date range |
+| `fitr_entity` | One registry entity with optional explicit annex PDF text (link-only by default) |
+| `fitr_application` | One application with optional explicit annex PDF text (link-only by default) |
+| `fitr_attachment_text` | Explicit bounded PDF text extraction for one FITR annex URL (never auto-fetched) |
+| `nbe_public_notices` | NBE public notices: metadata and PDF link only; PDFs contain debtor name/address/11-digit number and are NEVER auto-fetched |
+| `sanctions_screen` | Screen cached official sanctions/debarment lists: OFAC SDN XML, UK FCDO/OFSI CSV, EU consolidated CSV, UN SC XML, World Bank/EBRD/IDB debarment lists; `name_only` vs `id_confirmed`, canonical authorities and cross-debarment flags |
+| `sanctions_debarment_check` | Screen MDB debarment lists only (World Bank, EBRD, IDB) with cross-debarment groups and list summaries |
+| `sanctions_list_status` | Cache metadata only for each sanctions/debarment list (source date, counts, TTL) — no network |
+| `sanctions_refresh` | Force conditional refresh of selected cached lists (large UK/EU/OFAC downloads — explicit opt-in) |
 
 #### Intellectual property — Sakpatenti (4)
 
@@ -330,7 +344,7 @@ Sakpatenti's robots.txt disallows automated access to its search path. Ordo perf
 
 The report files themselves (financial statements, management and audit reports) need a reportal.ge login and are not available. saras.gov.ge's robots.txt names AI agents as disallowed; Ordo makes single on-demand lookups only.
 
-#### Public procurement (38)
+#### Public procurement (41)
 
 | Tool | Purpose |
 |---|---|
@@ -372,8 +386,11 @@ The report files themselves (financial statements, management and audit reports)
 | `tendermonitor_search` | tendermonitor.ge tender search (filters, risk flags, sort; Tier 2 analytics mirror; CSRF session handled) |
 | `tendermonitor_tender` | One tendermonitor.ge tender with documents, dates, CPV and official procurement URL |
 | `tendermonitor_organization` | Bounded organization summary on tendermonitor.ge (counts, values, savings, risk stats, tender sample; huge page read bounded) |
+| `tenders_ge_search` | tenders.ge private/corporate tender search — owner-authorized Tier 2 opt-in, GET only, 50/page, exact dates only; ToS warning on every response |
+| `tenders_ge_get` | One tenders.ge tender detail (winner/bids/prices remain login-gated; attachments/archive link-only; ToS warning) |
+| `tenders_ge_org` | Selected tenders.ge company/group pages (bounded keyword filter; ToS warning) |
 
-The e-procurement system's robots.txt disallows automated access. Ordo performs single on-demand lookups only (one page per call, 1.5 s pacing, cached) and has no bulk mode. The system has no region or city filter; tender search returns 4 rows per page with an exact total.
+The e-procurement system's robots.txt disallows automated access. Ordo performs single on-demand lookups only (one page per call, 1.5 s pacing, cached) and has no bulk mode. The system has no region or city filter; tender search returns 4 rows per page with an exact total. tenders.ge is an owner-authorized Tier 2 opt-in wrapper: its ToS forbids copying/reproducing/reuse without the publisher's and Tenders.ge administration's agreement; use sparingly for public-interest research, relay the warning and cite `source_url`, and contact info@tenders.ge / +995 322 47 88 77 for licensed/API access. Winner/bids/prices are login-gated and never bypassed.
 
 #### Municipal platforms — MSDA (18)
 
@@ -398,7 +415,7 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 | `msda_item` | One msda.ge item with files |
 | `msda_service_centres` | MSDA service centres in Tbilisi |
 
-#### Construction, maps and municipal property (28)
+#### Construction, maps and municipal property (30)
 
 | Tool | Purpose |
 |---|---|
@@ -417,16 +434,20 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 | `eauction_search` / `eauction_lot` / `eauction_filters` | eauction.ge lots (Batumi, Kutaisi, Adjara, state property) |
 | `tcsa_permits_search` / `tcsa_object_register` / `tcsa_permit_types` / `tcsa_regions` / `tcsa_case_decisions` | Construction supervision agency: special-importance permits, technical objects |
 | `kutaisi_documents` / `kutaisi_document_types` | Kutaisi City Hall and Council documents |
+| `kutaisi_council_sessions` / `kutaisi_council_session` | Kutaisi City Council session agendas with host-locked PDF links |
 | `poti_documents` | Poti municipality documents |
 
-#### Company intelligence (9)
+#### Company intelligence (12)
 
 | Tool | Purpose |
 |---|---|
-| `companyinfo_company_search` | companyinfo.ge (Transparency International Georgia) company search |
-| `companyinfo_company` | Full company card: directors, partners, history, sanctions, blacklists, declarations |
-| `companyinfo_people_search` | Persons by full name or personal number |
-| `companyinfo_person` | Person card (business roles only) |
+| `companyinfo_company_search` | companyinfo.ge company search: name, ID code, status, address, email, legal form, registered date range |
+| `companyinfo_company` | Full company card: directors, partners, history, sanctions, blacklists, declarations, state-programme beneficiaries, privatization, financial-report link |
+| `companyinfo_people_search` | Persons by full name (single word ok) or personal number with filters (home address never returned) |
+| `companyinfo_person` | Person card (business roles only, extended flags) |
+| `companyinfo_lookup` | Typeahead lookup by company or person (person 11-digit id withheld) |
+| `companyinfo_graph` | Merged company/person relationship graph + graph-card flags (bounded nodes/edges) |
+| `companyinfo_meta` | Metadata freshness and country list |
 | `geostat_search` | Geostat business register search and filters |
 | `geostat_company` | Geostat entity by ID code |
 | `geostat_activity_codes` | NACE rev.2 activity codes |
@@ -439,13 +460,13 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 |---|---|
 | `person_find` | One call across registries, professional registers (auditors, accountants), court notices, hearings and political donations. Name mode (first + last name) or number mode (11-digit personal number / 9-digit ID code). Name hits are `name_only` candidates with `candidate_identities`; number hits are `id_confirmed`. Lists `missing_sources` when a registry failed. Asset declarations and Sakpatenti are opt-in only |
 
-#### Business search (8)
+#### Business search (10)
 
 Cross-source discovery, contact lookup, website digital-readiness profiling and full public-data dossiers for Georgian businesses (stdlib-only, polite pacing `>= 1.3 s/host`, honest `OrdoMCP/0.5` User-Agent, local SQLite TTL response cache at `<state dir>/business_cache.db`, no persistent CRM/company database).
 
 | Tool | Purpose |
 |---|---|
-| `business_search` | Search Georgian businesses by category and/or name (optionally in one city) in parallel across public directories and registers (28 sources); merges duplicates and reports `source_counts`, `sources_checked`, `missing_sources`, `skipped_sources`, `partial`, `conflicts`, `incomplete_sources`, `cache`, plus `source_values`/`differences` where sources disagree |
+| `business_search` | Search Georgian businesses by category and/or name (optionally in one city) in parallel across public directories and registers (29 sources); merges duplicates and reports `source_counts`, `sources_checked`, `missing_sources`, `skipped_sources`, `partial`, `conflicts`, `incomplete_sources`, `cache`, plus `source_values`/`differences` where sources disagree |
 | `business_company` | Single normalized company card by 9-digit ID code, by a `company_key` from `business_search` (incl. `src:` fallbacks for keyless rows), or by name (+ city), combining registers, detail pages and cached listings; `source_records` (per-source facts), `source_values`/`differences`, `conflicts`, `similar_candidates` |
 | `business_contacts` | Business contacts only (`phone`, `email`, `website`, `social`, `contact_person`, `director`) with per-contact provenance; optional SSRF-guarded, robots.txt-respecting single-site `probe_website` |
 | `business_sources` | Full catalogue of business sources: fields, filters, coverage, robots.txt/ToS limits, tier, default vs opt-in, and deliberately excluded sources |
@@ -453,6 +474,8 @@ Cross-source discovery, contact lookup, website digital-readiness profiling and 
 | `business_health` | Live check (one cheap uncached request per source) reporting HTTP status, record count, latency and `error_code` (`blocked`, `rate_limited`, `captcha_required`, `layout_changed`) |
 | `business_web_profile` | Objective technical & digital-readiness profile of one website (HTTPS, mobile viewport, CMS/stack, Schema.org/OpenGraph, languages, booking/payment/chat/analytics widgets, on-site contacts, factual `gaps`; SSRF-guarded, robots.txt-respecting, cached 14d) |
 | `business_dossier` | One-call public-data company dossier combining registers & contacts, governance (`companyinfo` + `geostat`), SARAS `reportal` size category/sanctions, public procurement (tenders, CMR, black/white lists), construction permits, liens and `business_web_profile`, plus objective `digital_gaps` / `activity_signals` and provenance; takes `id_code`, `company_key` or name (+ city) |
+| `bia_company` | Full public BIA company profile + extra fields (trademarks, registration data, status, working hours, products/services, NACE, branches, tender status/history) with Tier 2 ToS warning |
+| `bia_catalog` | BIA taxonomy: 28 top categories or one category's subcategories |
 
 **Name lookup — getting a `business_search` item back.** Every item carries a `company_key`; pass it to `business_company`, `business_contacts` or `business_dossier` and you get that item again (`id:…` = the ID lookup, any other key is answered from the response cache with no request). A lookup by `name` (+ `city`) works with the name exactly as listed:
 
@@ -491,19 +514,36 @@ Cross-source discovery, contact lookup, website digital-readiness profiling and 
 | `1020` (`1020.ge`) | Tier 1 (default) | HTML + JSON + JSON-LD | Name, legal name, 9-digit ID code, phones, email, website, address, categories, description, coords (sole-proprietor 11-digit codes withheld) | SSR categories 24/page + `/ajax/get-businesses.php` name/city search (non-paginated) + detail; `robots.txt` allows with `Content-Signal search=yes,ai-train=no,use=reference` |
 | `dentos` (`dentos.ge`) | Tier 1 (default) | HTML + JSON-LD | Dental-clinic vertical: name, address/city, phones, hours, doctors/services, socials, map coords | 230 clinics, 24/page + text/address search; profile lives on `*.dentos.ge` (treated as the source profile, never the clinic's own website/domain key); robots allow `/` |
 | `expertclub` (`expertclub.ge`) | Tier 1 (default) | HTML + JSON-LD | 67,312 places, 39 cities: name, address, district, coords, hours, website, categories | SSR city/category browse 30/page; search is JS-only (→ `not_applicable`); no phone/email/ID codes; robots disallows `/x/na` and `/x/no/` (website read from JSON-LD) |
+| `bia` (`bia.ge`) | Tier 2 (opt-in) | HTML | Name, legal form, 9-digit ID, registration data, NACE, contacts, address, working hours, products/services, branches, tender status/history | Owner-authorized opt-in; ToS §2.1 warns on automated access; 28 top/1,463 subcategories, 10/page, 2 s pacing, paid tabs login/paid never touched; city filter login-gated → `not_applicable`; `bia_company`/`bia_catalog` extras |
 | `lari` (`www.lari.ge`) | Tier 2 (opt-in) | HTML | Name, address, phones, email, website, categories (internal catalogue ID; no legal name/ID code/coords) | ToS forbids republication without sanction; 126 categories, 20/page `/page/N`, query search `/search/12/<q>`; no detail pages, no city filter (local filter on address), legacy/stale data |
 | `market` (`market.ge`) | Tier 2 (opt-in) | HTML | Name, specialty, address, phones, email, website, working hours (57 static categories) | robots 404; no ToS page; single static page per category, no pagination/search/details, legacy listings with no IDs/update dates |
 | `bag`, `icca`, `eugbc`, `amcham` | Tier 2 (opt-in) | HTML / WP JSON | Business association member lists (names, websites, descriptions) | One static list page filtered locally by name; no city/category filters (`not_applicable`); no phones/emails/ID codes |
 
 Source notes (verified 2026-12-21): `yell.ge` resolves exact numeric rub ids/category names before synonym matching (978 live categories; `restaurant` points to the unwrapped `resto.php` section); `madloba.info` resolves city-specific category ids/names from the city's own list or detail breadcrumbs; `infoajara.com` validates websites (no e-mails/prose), parses trailing-comma coordinates and searches all 5 endpoints on query-only; `gobatumi.com` accepts 3-char queries, Russian place/category names, returns the full description, and rejects query+category (search rows carry no categories); `tradewithgeorgia.com` and the member lists return `not_applicable` for filters they cannot apply instead of being silently emptied; `compania.ge` treats HTTP 404 past page 1 as an empty page; `eugbc.net` returns all 121 unique members (logo-link websites, name-only cards); `amcham.ge` parses single- and double-quoted member links; `bag.ge` reads `<div>` descriptions; `100doc.ge` covers all 21 live city lists; `medicard.ge` accepts living towns like მესტია/დედოფლისწყარო and the site's CLINIC/OTHER labels; `wine.gov.ge` classifies e-mail-in-website links as e-mail and derives `total_pages` for query searches; `getwine.ge` lists 684 wineries.
 
-**Deliberately not wrapped** (`business_sources().not_wrapped` has the exact wording): `gcci.ge` (robots Disallow /), `08.ge` (duplicate `*` robots groups + operator intent + named AI crawlers), `bia.ge` (public basic company pages exist, but ToS §2.1 forbids automated browsing/downloading/creating a database; deeper fields are paid — BIA remains excluded), `infoshop.ge` (paid), `2gis.ge` (licensing/paid API), `georgiayp.com` (ToS forbids automated access except search engines; e-mail paid/sign-in), `finfo.ge` (FAQ bans scraping; API paid), `tenders.ge` (ToS forbids copying/reuse), `itrade.ge` (tiny; API embeds 11-digit personal numbers), `statsnet.co` (ToS bans scraping/AI access), `opencorporates.com` (ToS/API key/403), `kompass.com/z/ge` (DataDome 403 + paid licence; not `kompas.ge`), `opensanctions.org` (CC BY-NC, stale snapshot, robots), `data.gov.ge`, `data.mepa.gov.ge`, `info-tbilisi.com` (expired TLS), `creditinfo.ge`, `dnb.com`, `google.com/maps`, `linkedin.com`. Entries for **bia.ge**, **tenders.ge**, **08.ge** and **itrade.ge** also carry `manual_url`, `licence_contact` and `access` — a researcher can open the site manually or ask for licensed/written-permission access (BIA: sales@bia.ge / info@bia.ge, +995 32 219 55 55; tenders.ge: info@tenders.ge, +995 599 60 40 30); the tool never automates them. Personal data: business contacts only; 11-digit personal numbers are never returned (spaced/dashed forms scrubbed too). 1020.ge and dentos.ge were moved out of this list into wrapped default sources in December 2026. Disable the local TTL cache with `ORDO_BUSINESS_CACHE=off`.
+**Deliberately not wrapped** (`business_sources().not_wrapped` has the exact wording): `gcci.ge` (robots Disallow /), `08.ge` (duplicate `*` robots groups + operator intent + named AI crawlers), `infoshop.ge` (paid), `2gis.ge` (licensing/paid API), `georgiayp.com` (ToS forbids automated access except search engines; e-mail paid/sign-in), `finfo.ge` (FAQ bans scraping; API paid), `itrade.ge` (tiny; API embeds 11-digit personal numbers), `statsnet.co` (ToS bans scraping/AI access), `opencorporates.com` (ToS/API key/403), `kompass.com/z/ge` (DataDome 403 + paid licence; not `kompas.ge`), `opensanctions.org` (CC BY-NC, stale snapshot, robots), `data.gov.ge`, `data.mepa.gov.ge`, `info-tbilisi.com` (expired TLS), `creditinfo.ge`, `dnb.com`, `google.com/maps`, `linkedin.com`. Entries for **08.ge** and **itrade.ge** also carry `manual_url`, `licence_contact` and `access` — a researcher can open the site manually or ask for licensed/written-permission access. **bia.ge** is now an opt-in Tier 2 business source (`bia`; `bia_company`/`bia_catalog`) and **tenders.ge** is an opt-in Tier 2 procurement wrapper (`tenders_ge_*`): both carry strong ToS warnings, 2 s / 1.3 s pacing, no bulk loops, and never touch paid/login-gated areas. BIA contact: sales@bia.ge / info@bia.ge, +995 32 219 55 55; tenders.ge: info@tenders.ge, +995 599 60 40 30. Personal data: business contacts only; 11-digit personal numbers are never returned (spaced/dashed forms scrubbed too). 1020.ge and dentos.ge were moved out of this list into wrapped default sources in December 2026. Disable the local TTL cache with `ORDO_BUSINESS_CACHE=off`.
 
-Total: **274** tools (263 before + `registry_company_detail` + 7 NBG register tools + 3 tendermonitor tools).
+#### Public budgets, SOEs and subsidies (13)
+
+| Tool | Purpose |
+|---|---|
+| `fiscal_dataset_info` | fiscal.ge dataset catalogue (CC BY 4.0) and coverage |
+| `fiscal_national_expenditure` | National annual expenditure 2004–2026 (pagination + totals before pagination) |
+| `fiscal_ministries` | Ministry / major-programme expenditure series |
+| `fiscal_municipal_expenditure` | 64 municipalities 2015–2025 expenditure by category/functional code/basis |
+| `mof_municipal_budget_list` / `mof_municipal_budget` | 71 official MoF municipal budget workbooks (2016–2026 actual/plan; subsidies, capital, liabilities; one workbook per call) |
+| `mof_functional_budget_list` / `mof_functional_budget` | Annual functional budget workbooks (2020–2025; explicit thousand GEL) |
+| `nasp_soe_list` / `nasp_soe_sources` | NASP state-shareholding enterprises (92 live: ID, state share with ambiguity flag, activity, address, board yes/no) |
+| `rda_cooperatives` | RDA 287 agricultural cooperatives (sparse XLSX; chairperson personal-data warning) |
+| `innovation_status_companies` / `innovation_status_company` | Innovation status awardees (21 live, no amounts; Cloudflare reference-use warning) |
+
+Fiscal data is CC BY 4.0 — attribute fiscal.ge; MoF XLSX rows carry `unit_verified` because Georgian sheets use mixed units; NASP/RDA/Innovation are Tier 2 opt-in with warnings. Local council acts are searchable through `matsne_search` (municipal ordinances/resolutions); Kutaisi sessions through `kutaisi_council_*`.
+
+Total: **311** tools (current batch adds companyinfo graph/lookup/meta, opt-in BIA, opt-in tenders.ge, insolvency_get, FITR/NBE/ComCom registers, sanctions/debarment screening, fiscal/MoF budgets, NASP/RDA/Innovation public money, SAO annual reports and Kutaisi council sessions).
 
 #### Prompts (5)
 
-`legal_memo` (memorandum with verified citations), `case_analysis` (IRAC), `law_change_review` (what changed between two dates and what is pending in Parliament), `business_investigation` (full multi-source business/person investigation: discover, resolve, enrich, cross-check registers, reconcile disagreements, split independent questions across subagents), `tender_investigation` (anti-corruption tender/public-money investigation: official e-procurement records, tendermonitor risk analytics, bidder ownership and persons, asset declarations and party finance, explicit red-flag report with source URLs; tenders.ge is manual/licensed-only). All share the same rules: sources with URLs, law as of the date of the facts, status check, authority ordering, quote verification, errors are not "no results", deadlines and fees never from memory, personal-data care.
+`legal_memo` (memorandum with verified citations), `case_analysis` (IRAC), `law_change_review` (what changed between two dates and what is pending in Parliament), `business_investigation` (full multi-source business/person investigation: discover, resolve, enrich, cross-check registers, reconcile disagreements, split independent questions across subagents), `tender_investigation` (anti-corruption tender/public-money investigation: official e-procurement records, tendermonitor risk analytics, opt-in tenders.ge, bidder ownership and persons, sanctions/debarment screening, asset declarations and party finance, budgets/SOEs/subsidies, explicit red-flag report with source URLs). All share the same rules: sources with URLs, law as of the date of the facts, status check, authority ordering, quote verification, errors are not "no results", deadlines and fees never from memory, personal-data care.
 
 #### Resources (6)
 
@@ -645,7 +685,7 @@ Unset means direct requests (and the 403 stays). Any SOCKS5-only egress can be b
 ### Development and tests
 
 ```sh
-# offline suite (no network): 918 tests + 7 smoke checks
+# offline suite (no network): 1061 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py
@@ -653,11 +693,17 @@ uv run python smoke_offline.py
 # live checks hit the real sites; each wrapper has one, e.g.
 python matsne_api.py
 python court_api.py
-python business_api.py                 # live smoke across all 28 business sources
+python business_api.py                 # live smoke across all 29 business sources
+python business_bia_api.py             # live check: opt-in BIA source (ToS warning)
 python business_new_dirs_api.py        # live check: 1020.ge, dentos.ge
 python business_catalogs_more_api.py   # live check: expertclub, lari, market
 python nbg_registers_api.py            # live check: NBG registers + MFS XLSX + directories
 python tendermonitor_api.py            # live check: tendermonitor.ge
+python tenders_ge_api.py               # live check: opt-in tenders.ge (ToS warning)
+python sanctions_api.py                # live check: cached sanctions/debarment screening
+python fiscal_budget_api.py            # live check: fiscal.ge + MoF budget workbooks
+python public_money_registers_api.py   # live check: NASP SOEs, RDA, innovation status
+python anticorruption_registers_api.py # live check: FITR, NBE notices, ComCom registry
 python business_dossier.py             # live company dossier + website tech profile smoke
 python regulators_api.py               # about 10 minutes
 ```

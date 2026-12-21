@@ -1,0 +1,189 @@
+<?xml version="1.0" standalone="yes"?>
+
+<sdnList xmlns="https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/XML">
+
+  <publshInformation>
+
+    <Publish_Date>12/18/2026</Publish_Date>
+
+    <Record_Count>3</Record_Count>
+
+  </publshInformation>
+
+  <sdnEntry>
+
+    <uid>900001</uid>
+
+    <lastName>EXAMPLE BANK GEORGIA JSC</lastName>
+
+    <sdnType>Entity</sdnType>
+
+    <programList>
+
+      <program>UKRAINE-EO13662</program>
+
+      <program>RUSSIA-EO14024</program>
+
+    </programList>
+
+    <idList>
+
+      <id>
+
+        <uid>1</uid>
+
+        <idType>Registration Number</idType>
+
+        <idNumber>900000101</idNumber>
+
+      </id>
+
+    </idList>
+
+    <akaList>
+
+      <aka>
+
+        <uid>2</uid>
+
+        <type>a.k.a.</type>
+
+        <category>strong</category>
+
+        <lastName>EXBANK GEORGIA</lastName>
+
+      </aka>
+
+    </akaList>
+
+    <addressList>
+
+      <address>
+
+        <uid>3</uid>
+
+        <address1>1 Example Avenue</address1>
+
+        <city>Tbilisi</city>
+
+        <country>Georgia</country>
+
+      </address>
+
+    </addressList>
+
+    <remarks>Test entity entry; synthetic fixture.</remarks>
+
+  </sdnEntry>
+
+  <sdnEntry>
+
+    <uid>900002</uid>
+
+    <lastName>TESTPERSON</lastName>
+
+    <firstName>Vakhtang</firstName>
+
+    <sdnType>Individual</sdnType>
+
+    <programList>
+
+      <program>GLOMAG</program>
+
+    </programList>
+
+    <idList>
+
+      <id>
+
+        <uid>4</uid>
+
+        <idType>National ID</idType>
+
+        <idNumber>09999999999</idNumber>
+
+      </id>
+
+    </idList>
+
+    <nationalityList>
+
+      <nationality>
+
+        <uid>5</uid>
+
+        <country>Georgia</country>
+
+        <mainEntry>true</mainEntry>
+
+      </nationality>
+
+    </nationalityList>
+
+    <dateOfBirthList>
+
+      <dateOfBirthItem>
+
+        <uid>6</uid>
+
+        <dateOfBirth>24 Dec 1974</dateOfBirth>
+
+        <mainEntry>true</mainEntry>
+
+      </dateOfBirthItem>
+
+    </dateOfBirthList>
+
+    <placeOfBirthList>
+
+      <placeOfBirthItem>
+
+        <uid>7</uid>
+
+        <placeOfBirth>Tbilisi, Georgia</placeOfBirth>
+
+      </placeOfBirthItem>
+
+    </placeOfBirthList>
+
+    <addressList>
+
+      <address>
+
+        <uid>8</uid>
+
+        <address1>Flat 1, 99 Home Street</address1>
+
+        <city>Tbilisi</city>
+
+        <stateOrProvince>Tbilisi</stateOrProvince>
+
+        <country>Georgia</country>
+
+      </address>
+
+    </addressList>
+
+    <remarks>Individual fixture; date and address tests.</remarks>
+
+  </sdnEntry>
+
+  <sdnEntry>
+
+    <uid>900003</uid>
+
+    <lastName>SYNTHETIC CARRIER</lastName>
+
+    <sdnType>Vessel</sdnType>
+
+    <programList>
+
+      <program>RUSSIA-EO14024</program>
+
+    </programList>
+
+    <remarks>Vessel fixture.</remarks>
+
+  </sdnEntry>
+
+</sdnList>

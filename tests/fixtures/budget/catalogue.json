@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "1.8.0",
+  "dataVersion": "synthetic-catalogue-v1",
+  "releaseCommit": "synthetic",
+  "generatedAt": "2026-12-18T08:13:08.420Z",
+  "publisher": "Fiscal.ge",
+  "licence": "CC BY 4.0",
+  "licenceUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Fiscal.ge, CC BY 4.0",
+  "notice": "ეს სატესტო კატალოგია.",
+  "noticeEn": "Synthetic test catalogue; numerical values live in the individual files.",
+  "datasets": [
+    {
+      "datasetId": "unrelated-topic",
+      "budgetScope": "topic",
+      "labelKa": "სხვა თემა",
+      "labelEn": "Other topic",
+      "entityTypes": ["country"],
+      "measures": ["value"],
+      "years": [2000, 2020],
+      "series": [{"seriesId": "other.total", "labelKa": "სულ", "labelEn": "Total", "level": "total", "parentSeriesId": null, "availability": "served", "years": [2000, 2020]}]
+    },
+    {
+      "datasetId": "national-expenditure",
+      "budgetScope": "state_budget_expenditure",
+      "labelKa": "ხარჯები",
+      "labelEn": "State-budget expenditure",
+      "entityTypes": ["country"],
+      "measures": ["amount_gel", "share_of_total_pct", "share_of_gdp_pct"],
+      "years": [2004, 2026],
+      "series": [
+        {"seriesId": "expenditure.total", "labelKa": "მთლიანი ხარჯი", "labelEn": "Total expenditure", "level": "total", "parentSeriesId": null, "availability": "calculated_total", "years": [2004, 2026]},
+        {"seriesId": "spending.education", "labelKa": "განათლება", "labelEn": "Education", "level": "public_field", "parentSeriesId": null, "availability": "served", "years": [2004, 2026]},
+        {"seriesId": "spending.health", "labelKa": "ჯანმრთელობა", "labelEn": "Health", "level": "public_field", "parentSeriesId": null, "availability": "served", "years": [2004, 2026]},
+        {"seriesId": "spending.defence", "labelKa": "თავდაცვა", "labelEn": "Defence", "level": "public_field", "parentSeriesId": null, "availability": "served", "years": [2004, 2026]}
+      ]
+    },
+    {
+      "datasetId": "ministries",
+      "budgetScope": "state_budget_administrative",
+      "labelKa": "სამინისტროები",
+      "labelEn": "Ministries and major programmes",
+      "entityTypes": ["country"],
+      "measures": ["amount_gel", "share_of_total_pct", "share_of_gdp_pct"],
+      "years": [2004, 2026],
+      "series": [
+        {"seriesId": "admin_spending.total", "labelKa": "მთლიანი ხარჯი", "labelEn": "Total expenditure", "level": "total", "parentSeriesId": null, "availability": "calculated_total", "years": [2004, 2026]},
+        {"seriesId": "admin_spending.education_science_youth", "labelKa": "განათლება, მეცნიერება და ახალგაზრდობა", "labelEn": "Education, science and youth", "level": "admin_category", "parentSeriesId": null, "availability": "served", "years": [2004, 2026]},
+        {"seriesId": "admin_spending.other_costs", "labelKa": "სხვა ხარჯები", "labelEn": "Other costs", "level": "admin_category", "parentSeriesId": null, "availability": "served", "years": [2004, 2026]},
+        {"seriesId": "admin_program.09_01.f5bec61a", "labelKa": "საერთო სასამართლოების სისტემის განვითარება და ხელშეწყობა", "labelEn": "Development and support of the common courts system", "level": "major_program", "parentSeriesId": "admin_spending.other_costs", "availability": "served", "years": [2004, 2026]},
+        {"seriesId": "admin_program.57_04.0a3e2d38", "labelKa": "ავტონომიური რესპუბლიკებისა და მუნიციპალიტეტებისათვის გადასაცემი ტრანსფერები", "labelEn": "Transfers to autonomous republics and municipalities", "level": "major_program", "parentSeriesId": "admin_spending.other_costs", "availability": "served", "years": [2012, 2026]}
+      ]
+    },
+    {
+      "datasetId": "municipal-expenditure",
+      "budgetScope": "municipal_budget_expenditure",
+      "labelKa": "მუნიციპალიტეტები",
+      "labelEn": "Municipal expenditure",
+      "entityTypes": ["country", "municipality", "region"],
+      "measures": ["amount_gel", "share_of_total_pct", "gel_per_resident"],
+      "years": [2015, 2025],
+      "series": [
+        {"seriesId": "municipal.total", "labelKa": "მთლიანი ბიუჯეტი", "labelEn": "Total budget", "level": "total", "parentSeriesId": null, "availability": "calculated_total", "years": [2015, 2025]},
+        {"seriesId": "municipal.education", "labelKa": "განათლება", "labelEn": "Education", "level": "function", "parentSeriesId": null, "availability": "served", "years": [2015, 2025]},
+        {"seriesId": "municipal.health", "labelKa": "ჯანმრთელობა", "labelEn": "Health", "level": "function", "parentSeriesId": null, "availability": "served", "years": [2015, 2025]},
+        {"seriesId": "municipal.defence", "labelKa": "თავდაცვა", "labelEn": "Defence", "level": "function", "parentSeriesId": null, "availability": "served", "years": [2015, 2025]}
+      ],
+      "entities": [
+        {"entityId": "country.georgia", "entityType": "country", "labelKa": "საქართველო", "entitySlug": null, "labelEn": "Georgia"},
+        {"entityId": "region.tbilisi", "entityType": "region", "labelKa": "თბილისი", "entitySlug": null, "labelEn": "Tbilisi"},
+        {"entityId": "04", "entityType": "municipality", "labelKa": "თბილისი", "entitySlug": "tbilisi", "labelEn": "Tbilisi"},
+        {"entityId": "06", "entityType": "municipality", "labelKa": "ბათუმი", "entitySlug": "batumi", "labelEn": "Batumi"},
+        {"entityId": "07", "entityType": "municipality", "labelKa": "ქობულეთი", "entitySlug": "kobuleti", "labelEn": "Kobuleti"}
+      ]
+    }
+  ],
+  "exclusions": [
+    {"entityId": "05", "reason": "მითითებული კოდის ბიუჯეტი ტერიტორიულად მიკუთვნებადი ხარჯი არ არის და გამორიცხულია.", "reasonEn": "The named code's budget is not territorially attributable expenditure and is excluded."},
+    {"entityId": "42", "reason": "მითითებული კოდის ბიუჯეტი ტერიტორიულად მიკუთვნებადი ხარჯი არ არის და გამორიცხულია.", "reasonEn": "The named code's budget is not territorially attributable expenditure and is excluded."},
+    {"entityId": "43", "reason": "მითითებული კოდის ბიუჯეტი ტერიტორიულად მიკუთვნებადი ხარჯი არ არის და გამორიცხულია.", "reasonEn": "The named code's budget is not territorially attributable expenditure and is excluded."},
+    {"entityId": "46", "reason": "მითითებული კოდის ბიუჯეტი ტერიტორიულად მიკუთვნებადი ხარჯი არ არის და გამორიცხულია.", "reasonEn": "The named code's budget is not territorially attributable expenditure and is excluded."},
+    {"entityId": "64", "reason": "მითითებული კოდის ბიუჯეტი ტერიტორიულად მიკუთვნებადი ხარჯი არ არის და გამორიცხულია.", "reasonEn": "The named code's budget is not territorially attributable expenditure and is excluded."}
+  ]
+}

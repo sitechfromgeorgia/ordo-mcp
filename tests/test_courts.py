@@ -835,12 +835,17 @@ def test_download_pdf_refuses_redirect_into_private_space():
 # court_registers_api.py
 # ══════════════════════════════════════════════════════════════════
 import json
+import re
 from datetime import date
 
 import court_registers_api as cr
 from court_registers_api import (PublicNotificationAPI, InsolvencyAPI, HearingScheduleAPI,
                                  _parse_date, _parse_insolvency_html,
+                                 _parse_insolvency_detail,
                                  _normalize_notification, _normalize_hearing)
+
+INS_DETAIL = (Path(__file__).resolve().parent / "fixtures" / "courts"
+              / "insolvency_detail.html").read_text(encoding="utf-8")
 
 PN_OK = json.dumps({"success": True, "data": {"Total": 3, "Items": [{
     "Id": 1, "InstanceId": 1, "CaseNo": "130210126000001", "Court": "სასამართლო 1",
@@ -998,6 +1003,109 @@ def test_insolvency_courts_helper():
     assert api.courts()["courts"] == [{"code": "033", "name": "თბილისის საქალაქო სასამართლო"}]
     api._request = lambda *a, **k: "<html></html>"
     assert "error" in api.courts()
+
+
+def test_parse_insolvency_detail_fields_and_attachments():
+    d = _parse_insolvency_detail(INS_DETAIL)
+    assert "error" not in d, d
+    assert d["published"] == "2026-11-24T09:55"
+    assert (d["published_date"], d["published_time"]) == ("2026-11-24", "09:55")
+    assert d["case_no"] == "330210326013680479"
+    assert d["court"] == "თბილისის საქალაქო სასამართლო"
+    assert d["judge"] == "მოსამართლე 1"
+    assert d["participants"] == ["პირი 1", "შპს ბანკი"]
+    att = d["attachments"]
+    assert len(att) == 3
+    assert att[0]["title"] == "განჩინება" and att[0]["timestamp"] == "2026-12-03T17:48"
+    assert att[0]["file_id"] == "5211"
+    assert att[0]["url"] == ("https://ecourt.ge/Insolvency/DownloadFile?"
+                             "docId=13680479&insolvenclyFileId=5211&instanceId=1")
+    assert att[1]["file_id"] == "5191" and att[1]["timestamp"] == "2026-11-24T09:55"
+    assert att[2]["timestamp"] == "2026-11-25"
+    assert "error" in _parse_insolvency_detail("<html>changed</html>")
+    assert "layout changed" in _parse_insolvency_detail(
+        INS_DETAIL.replace("publickInnerFiles", "otherFiles"))["error"]
+    assert "layout changed" in _parse_insolvency_detail(
+        INS_DETAIL.replace("conversationInnerHeader", "otherHeader"))["error"]
+
+
+def test_insolvency_get_detail_and_links_not_fetched(monkeypatch):
+    api = InsolvencyAPI()
+    calls = []
+    api._request = lambda url, *a, **k: calls.append(url) or INS_DETAIL
+    import pdf_text
+    monkeypatch.setattr(pdf_text, "extract_pdf_text",
+                        lambda *a, **k: (_ for _ in ()).throw(AssertionError("PDF fetched by default")))
+    r = api.get("13680479", 1)
+    assert calls == ["https://ecourt.ge/Insolvency/InsolvencyInner?docId=13680479&instanceId=1"]
+    assert r["case_no"] == "330210326013680479" and r["published"] == "2026-11-24T09:55"
+    assert len(r["attachments"]) == 3 and all("text" not in a for a in r["attachments"])
+    assert r["kind"] == "insolvency_filing" and r["match"] == "name_only"
+    assert r["authority_level"] == 0 and r["warning"]["agent_instruction"]
+    assert r["coverage"] and "not a ruling" in r["note"]
+    assert r["text_attachments_fetched"] == 0 and "text_attachments_skipped" not in r
+
+
+def test_insolvency_get_with_text_bounded_and_scrubbed(monkeypatch):
+    api = InsolvencyAPI()
+    api._wait_rate_limit = lambda: None
+    api._request = lambda *a, **k: INS_DETAIL
+    import pdf_text
+    calls = []
+
+    def fake_extract(url, max_pages=None, max_chars=0):
+        calls.append({"url": url, "max_pages": max_pages, "max_chars": max_chars})
+        return {"text": "Case text 01001000001 and more", "chars": 31,
+                "text_truncated": True, "pages": 2, "pages_extracted": 1}
+
+    monkeypatch.setattr(pdf_text, "extract_pdf_text", fake_extract)
+    r = api.get(13680479, 1, with_text=True, max_chars=100000)
+    assert len(calls) == 2 and calls[0]["max_pages"] == 20
+    assert all(c["max_chars"] == 50000 for c in calls)
+    assert calls[0]["url"] == ("https://ecourt.ge/Insolvency/DownloadFile?"
+                               "docId=13680479&insolvenclyFileId=5211&instanceId=1")
+    assert r["text_attachments_fetched"] == 2 and r["text_attachments_skipped"] == 1
+    assert all("text" in a for a in r["attachments"][:2])
+    assert "text" not in r["attachments"][2]
+    assert "01001000001" not in json.dumps(r, ensure_ascii=False)
+    assert "[withheld]" in r["attachments"][0]["text"]
+    assert r["attachments"][0]["text_truncated"] is True
+
+
+def test_insolvency_get_errors_are_structured():
+    api = InsolvencyAPI()
+    api._request = lambda *a, **k: "ERROR: HTTP Error 404: Not Found"
+    r = api.get("1", "1")
+    assert (r["error_code"], r["http_status"], r["retryable"]) == ("not_found", 404, False)
+    api._request = lambda *a, **k: "ERROR: HTTP Error 500: Server Error"
+    r = api.get("1", "1")
+    assert (r["error_code"], r["http_status"], r["retryable"]) == ("http_error", 500, True)
+    api._request = lambda *a, **k: "ERROR: timed out"
+    r = api.get("1", "1")
+    assert r["error_code"] == "network_error" and r["retryable"] is True
+    api._request = lambda *a, **k: "<html><body>changed</body></html>"
+    r = api.get("1", "1")
+    assert r["error_code"] == "layout_changed" and "layout changed" in r["error"]
+
+
+def test_insolvency_get_rejects_bad_ids_without_network():
+    api = InsolvencyAPI()
+    api._request = lambda *a, **k: (_ for _ in ()).throw(AssertionError("network used"))
+    for args, kwargs in ((("abc", "1"), {}), (("1", "x"), {}), (("", "1"), {}),
+                         (("1", ""), {}), (("1", "1"), {"max_chars": "many"})):
+        r = api.get(*args, **kwargs)
+        assert r["error_code"] == "invalid_input" and "error" in r
+
+
+def test_insolvency_get_scrubs_personal_numbers():
+    html = INS_DETAIL.replace("მოსამართლე 1", "01001000001").replace("პირი 1", "01001000002")
+    api = InsolvencyAPI()
+    api._request = lambda *a, **k: html
+    r = api.get("13680479", 1)
+    blob = json.dumps(r, ensure_ascii=False)
+    assert not re.search(r"(?<!\d)\d{11}(?!\d)", blob)
+    assert r["judge"] == "[withheld]" and r["participants"][0] == "[withheld]"
+    assert "01001000001" not in blob and "01001000002" not in blob
 
 
 def test_normalize_hearing():

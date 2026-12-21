@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="ka">
+<head><meta charset="utf-8"><title>ლიცენზიები</title></head>
+<body>
+<form method="post" action="./Licenses.aspx?LicTypeID=0" id="Master">
+<input type="hidden" name="__VIEWSTATE" value="SYNTHETIC_VIEWSTATE_FILTERED" />
+<input type="hidden" name="__VIEWSTATEGENERATOR" value="SYNTHETIC_GENERATOR" />
+<input type="hidden" name="__EVENTVALIDATION" value="SYNTHETIC_EVENT_VALIDATION_FILTERED" />
+<select name="ctl00$MainContent$ddlStatus" id="MainContent_ddlStatus">
+  <option value="0">ყველა</option>
+  <option value="1">მოქმედი</option>
+  <option selected="selected" value="2">გაუქმებული</option>
+</select>
+<input type="checkbox" name="ctl00$MainContent$cbxShowPages" checked="checked" />
+<div class="GridScrollLic">
+<div>
+<table class="ui-widget-content" cellspacing="0" rules="all" border="1" id="MainContent_dgvLics">
+  <tr class="ui-widget-header">
+    <th scope="col">&nbsp;</th>
+    <th scope="col">ლიც. №</th>
+    <th scope="col">ლიც. ტიპი</th>
+    <th scope="col">მაუწყ. სახე</th>
+    <th scope="col">მაუწყ. სახეობა</th>
+    <th scope="col">მაუწყ. ქვესახეობა</th>
+    <th scope="col">მფლობელი</th>
+    <th scope="col">საგადასახადო კოდი</th>
+    <th scope="col">საგანი</th>
+    <th scope="col">გაცემის თარიღი</th>
+    <th scope="col">მოქმედების ვადა</th>
+    <th scope="col">გადაწყვ. №</th>
+    <th scope="col">სტატუსი</th>
+  </tr>
+  <tr>
+    <td><input type="image" src="images/SelectQuote.gif" alt="Select" /></td>
+    <td>B090</td>
+    <td>მაუწყებლობა (B)</td>
+    <td>რადიომაუწყებლობა</td>
+    <td>კერძო</td>
+    <td>სპეციალიზებული მაუწყებლობა</td>
+    <td><a href="Organisation.aspx?OrgID=9090">შპს მაგალითი გაუქმებული</a></td>
+    <td>400000001</td>
+    <td>სამაუწყებლო საქმიანობა</td>
+    <td>01.01.2020</td>
+    <td>01.01.2025</td>
+    <td><a href="https://www.comcom.ge/ge/legal-acts/solutions/2026--26-6-090.page">2026-01-15(გ-26-6/090)</a></td>
+    <td>გაუქმებული</td>
+  </tr>
+  <tr>
+    <td><input type="image" src="images/SelectQuote.gif" alt="Select" /></td>
+    <td>B091</td>
+    <td>მაუწყებლობა (B)</td>
+    <td>ტელემაუწყებლობა</td>
+    <td>სათემო</td>
+    <td>საერთო მაუწყებლობა</td>
+    <td><a href="Organisation.aspx?OrgID=9091">შპს მაგალითი გაუქმებული ორი</a></td>
+    <td>900000001</td>
+    <td>სატელევიზიო საქმიანობა</td>
+    <td>15.03.2019</td>
+    <td>15.03.2024</td>
+    <td><a href="https://www.comcom.ge/ge/legal-acts/solutions/2026--26-6-091.page">2026-02-20(გ-26-6/091)</a></td>
+    <td>გაუქმებული</td>
+  </tr>
+</table>
+</div>
+</div>
+<span id="MainContent_lblCount">ჩანაწერების რაოდენობა : 2</span>
+</form>
+</body>
+</html>
