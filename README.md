@@ -60,7 +60,7 @@ Please walk me through each step and check as we go.
 
 **ახალი მიმართულებები (არა მხოლოდ იურისტებისთვის — ანალიტიკოსებისა და მკვლევრებისთვისაც):** სახელმწიფო შესყიდვები (ტენდერები, პრეტენდენტები, ხელშეკრულებები და ფაქტობრივი გადახდები, გამარტივებული შესყიდვები, სააგენტოსთან შეთანხმების მოთხოვნები, წლიური გეგმები, CPV, სამშენებლო ფასების პორტალი, დავების საბჭოს ბიბლიოთეკა), ბუღალტრული აღრიცხვისა და აუდიტის ზედამხედველობა (saras.gov.ge: საჯარო გამოქვეყნებები, აუდიტორები, სერტიფიცირებული ბუღალტრები, AML რეესტრები, კითხვა-პასუხი, დოკუმენტები; reportal.ge: სანქციების ბრძანებები, ანგარიშვალდებული სუბიექტები, აუდიტი და ჯგუფის სტრუქტურა, სდპ-ების სია, სტატისტიკა, ზომის კატეგორიის კალკულატორი ცოცხალი კანონიდან) და მუნიციპალური პლატფორმები (თბილისის ადმინისტრაციულ საჩივრებზე გადაწყვეტილებები, ინფრასტრუქტურული სამუშაოები, პეტიციები, ღონისძიებების კალენდარი, msda.ge) — მუნიციპალიტეტის მიხედვით ძიებით.
 
-**ინსტრუმენტების სრული სია** (263 ინსტრუმენტი, 3 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
+**ინსტრუმენტების სრული სია** (274 ინსტრუმენტი, 5 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
 
 - ყოველ სასამართლო/ორგანოს შედეგს აქვს `authority_level` (7 ECHR → 6 საკონსტიტუციო → 5 უზენაესის დიდი პალატა → 4 უზენაესი → 3 სააპელაციო → 2 პირველი ინსტანცია → 1 ადმინისტრაციული ორგანოები და რეესტრები).
 - **შეცდომა არ ნიშნავს „შედეგი არ არის“.** ინსტრუმენტები ცალკე აბრუნებენ `error`-ს; AI-მ უნდა თქვას, რა ვერ შესრულდა.
@@ -90,7 +90,7 @@ How the tools behave:
 - Deadlines and state fees are computed from the live text of the law (quoted, with a warning) and never come from stored numbers.
 - Person data: a name match is not an identity match. Registry-type tools tag hits `id_confirmed` or `name_only`, and every such result carries a personal-data warning.
 
-### Tools (263)
+### Tools (274)
 
 #### Legislation — matsne.gov.ge (21)
 
@@ -201,7 +201,7 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 | `procurement_dispute_get` | One complaint with the decision documents |
 | `bar_ethics_search` | Bar Association ethics decisions and Supreme Court Disciplinary Chamber rulings on lawyers |
 
-#### Regulators (10)
+#### Regulators (17)
 
 | Tool | Purpose |
 |---|---|
@@ -210,6 +210,13 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 | `nbg_legal_acts_search` | National Bank of Georgia legal acts in force |
 | `nbg_sanctions_search` | NBG AML/CFT sanctions and supervisory measures |
 | `nbg_sanction_get` | One NBG sanction |
+| `nbg_commercial_banks` | NBG registered list of licensed commercial banks |
+| `nbg_microbanks` | NBG licensed microbanks |
+| `nbg_payment_providers` | NBG payment service providers + register file links |
+| `nbg_securities_participants` | NBG securities-market participants |
+| `nbg_nonbank_register_files` | NBG non-bank register file links (MFO xlsx, legacy xls: loan-issuing, currency exchange, credit unions) |
+| `nbg_register_xlsx_rows` | Parse the NBG MFO register XLSX (stdlib; ≤5 MB; other NBG `.xlsx` URLs accepted) |
+| `nbg_directories_applications` | NBG supervision directories & applications register (paginated, optional ID filter) |
 | `gnerc_search` | Energy and water regulator (GNERC) acts |
 | `gnerc_get` | One GNERC act |
 | `hcoj_search` | High Council of Justice acts (public register last updated 2023-06) |
@@ -259,11 +266,12 @@ The Supreme Court (supremecourt.ge) allows 10 requests per minute and bans bots;
 
 Sakpatenti's robots.txt disallows automated access to its search path. Ordo performs single on-demand lookups only (one page per call, 3 s pacing, cached) and has no bulk mode.
 
-#### Public registries (29)
+#### Public registries (30)
 
 | Tool | Purpose |
 |---|---|
-| `registry_company_search` | Company registry: entity by ID code, name, legal form, e-mail |
+| `registry_company_search` | Company registry: entity by ID code, name, legal form, e-mail (returns `registry_id`) |
+| `registry_company_detail` | Anonymous enreg entity detail: public company card, applications and `GetBlob` document links by `registry_id` or ID code; applicant PII excluded, 11-digit numbers scrubbed |
 | `registry_company_participations` | Entities where someone is founder / partner (by code, organisation or exact person name) |
 | `registry_company_applications` | Company-registry filings in a period (liquidation, insolvency, share pledge, ...) |
 | `registry_company_applicants` | Filings made by a company or person |
@@ -322,7 +330,7 @@ Sakpatenti's robots.txt disallows automated access to its search path. Ordo perf
 
 The report files themselves (financial statements, management and audit reports) need a reportal.ge login and are not available. saras.gov.ge's robots.txt names AI agents as disallowed; Ordo makes single on-demand lookups only.
 
-#### Public procurement (35)
+#### Public procurement (38)
 
 | Tool | Purpose |
 |---|---|
@@ -361,6 +369,9 @@ The report files themselves (financial statements, management and audit reports)
 | `construction_prices_catalogue` | Construction reference-price tables |
 | `construction_prices_search` | Search the reference-price rows |
 | `construction_prices_table` | One reference-price table |
+| `tendermonitor_search` | tendermonitor.ge tender search (filters, risk flags, sort; Tier 2 analytics mirror; CSRF session handled) |
+| `tendermonitor_tender` | One tendermonitor.ge tender with documents, dates, CPV and official procurement URL |
+| `tendermonitor_organization` | Bounded organization summary on tendermonitor.ge (counts, values, savings, risk stats, tender sample; huge page read bounded) |
 
 The e-procurement system's robots.txt disallows automated access. Ordo performs single on-demand lookups only (one page per call, 1.5 s pacing, cached) and has no bulk mode. The system has no region or city filter; tender search returns 4 rows per page with an exact total.
 
@@ -434,8 +445,8 @@ Cross-source discovery, contact lookup, website digital-readiness profiling and 
 
 | Tool | Purpose |
 |---|---|
-| `business_search` | Search Georgian businesses by category and/or name (optionally in one city) in parallel across public directories and registers; merges duplicates across sources and reports `source_counts`, `missing_sources`, `skipped_sources`, `partial`, `cache` |
-| `business_company` | Single normalized company card by 9-digit ID code, by a `company_key` from `business_search`, or by name (+ city), combining registers, directory detail pages and listings already in the response cache; `similar_candidates` for same-named records that were not merged |
+| `business_search` | Search Georgian businesses by category and/or name (optionally in one city) in parallel across public directories and registers (28 sources); merges duplicates and reports `source_counts`, `sources_checked`, `missing_sources`, `skipped_sources`, `partial`, `conflicts`, `incomplete_sources`, `cache`, plus `source_values`/`differences` where sources disagree |
+| `business_company` | Single normalized company card by 9-digit ID code, by a `company_key` from `business_search` (incl. `src:` fallbacks for keyless rows), or by name (+ city), combining registers, detail pages and cached listings; `source_records` (per-source facts), `source_values`/`differences`, `conflicts`, `similar_candidates` |
 | `business_contacts` | Business contacts only (`phone`, `email`, `website`, `social`, `contact_person`, `director`) with per-contact provenance; optional SSRF-guarded, robots.txt-respecting single-site `probe_website` |
 | `business_sources` | Full catalogue of business sources: fields, filters, coverage, robots.txt/ToS limits, tier, default vs opt-in, and deliberately excluded sources |
 | `business_dedupe_plan` | Pure identity-key rules and union-find deduplication plan for caller-supplied company records (up to 500 per call, no network, no writes); unknown record fields are reported in `ignored_fields` (with `did_you_mean`), singular spellings such as `phone` are accepted (`field_aliases_applied`) |
@@ -449,8 +460,10 @@ Cross-source discovery, contact lookup, website digital-readiness profiling and 
 - **Listings already in the response cache join without a request** (`sources_checked[].via: "response_cache"`): several directories (`yell`, `city24`, `phonebook`, `kompas`, `madloba` …) have category listings only and cannot be searched by name, so the rows a previous `business_search` returned are what links the name to them — and to the ID code they publish.
 - **The ID code is kept.** When a detail page reveals the ID code the listing lacked, the registers are asked once by that code, so a name lookup returns the same registry layer (legal name / form, NACE, size, director) as an ID lookup. `id_code: ""` means that no source listing this business publishes it — not that it is unregistered.
 - **Nothing is guessed.** Several matching businesses → `found: false, ambiguous: true` + `candidates` (each with its `company_key`). One match plus same-named records the merge rules kept apart (another ID code, another website, no shared contact) → the match and `similar_candidates`. A company listed under several names answers under the one asked for (`other_names` lists the rest).
-- **Merge rules worth knowing:** two domains a single typo apart are not "different websites" (a misspelt website in a register does not split a company); a page on a hotel-chain site (`marriott.com`, `hilton.com` …) is kept as the `website` but is never an identity key; spellings of one name do not make a shared phone a "generic" number. Websites are returned with a lowercased scheme and host and no trailing slash; `domain:` keys are unchanged.
-- **Errors are data.** Every `business_*` tool returns `{"error", "error_code"}` (`bad_input`, `not_found`, `internal_error` …) instead of raising.
+- **Merge rules worth knowing:** two domains a single typo apart are not "different websites" (a misspelt website in a register does not split a company); a page on a hotel-chain site (`marriott.com`, `hilton.com` …) is kept as the `website` but is never an identity key; spellings of one name do not make a shared phone a "generic" number. Websites are returned with a lowercased scheme and host and no trailing slash; `domain:` keys are unchanged. Detail pages revealing different non-empty 9-digit ID codes are never merged (`similar_candidates`/`conflicts`).
+- **Sources may disagree — and you can see it.** Merged items carry `source_values` = `{field: [{source, source_url, value}]}` only for scalar fields whose sources disagree and `differences` lists those fields; `business_company` adds `source_records` (per-source rows: name, legal name, ID code, city, address, phones, emails, website, socials, categories, director). Report each value with its source and say which one you chose (registers win for legal facts, the business's own site/listings for contacts).
+- **Investigation playbook & subagents.** For a company/person query run `business_search` → `business_company` → `business_contacts` + `business_dossier`, then cross-check `registry_company_search` + `registry_company_detail`, `companyinfo`, `geostat`, `reportal`, procurement, liens, NBG registers and `person_find` (name mode → candidate identities → number mode). If the host allows subagents, split independent questions/source families and merge cited findings. The MCP prompt `business_investigation` encodes this workflow; the full playbook is in `AGENTS.md` and `SKILL.md`.
+- **Errors are data.** Every `business_*` tool returns `{"error", "error_code"}` (`bad_input`, `not_found`, `internal_error` …) instead of raising. 11-digit personal numbers are never returned — including spaced/dashed forms.
 
 **Sources and limits:**
 
@@ -460,30 +473,37 @@ Cross-source discovery, contact lookup, website digital-readiness profiling and 
 | `companyinfo` (`api.companyinfo.ge`) | Tier 1 (default) | JSON API | ID code, legal name/form, address, email, director | Name / ID-code lookup only; monthly NAPR mirror; sole proprietors excluded |
 | `yell` (`www.yell.ge`) | Tier 1 (default) | HTML + JSON-LD | Name, city, address, phones, email, website, socials; detail adds ID code & legal name | `robots.txt` disallows `/search.php` and `sort=`/`filter=`/`ubani=` — category listings only |
 | `biznesebi` (`biznesebi.ge`) | Tier 1 (default) | HTML + JSON-LD | Name, category, city, address, phone, coords; detail adds email, website, socials | `robots.txt` disallows `/api/` and `/paneli/` (never requested); no ID code |
-| `city24` (`city24.ge`) | Tier 1 (default) | HTML | Name, city, address, description; detail adds phones, email, website, socials | 22 cities; site search is JS-only (category listings only); no ID code |
+| `city24` (`city24.ge`) | Tier 1 (default) | HTML | Name, city, address, description; detail adds phones, email, website, socials | 19 cities + `georgia`; 25 categories; site search is JS-only (category listings only); past-end page is an empty page, not a false zero; no ID code |
 | `gobatumi` (`gobatumi.com`) | Tier 1 (default) | JSON API + HTML | Name, phone, email, website, socials, address, coords | Region-bound: Adjara only (24 tourism / HoReCa categories); no ID code |
 | `tradewithgeorgia` (`tradewithgeorgia.com`) | Tier 1 (default) | HTML | Exporters: name, sector, region; detail adds contacts & published `contact_person` | Exporters' sectors only (~1,290 companies); no city filter, no ID code |
 | `madloba` (`madloba.info`) | Tier 2 (default) | HTML + JSON-LD | Name, city, address, phones; detail adds website, socials, coords | `robots.txt` disallows `/search/*` and `?page=` — page 1 (16 items) & direct detail URLs only |
 | `compania` (`compania.ge`) | Tier 2 (opt-in) | HTML + JSON-LD | ID code, legal form, director, phone, email, website, coords | ToS restricts commercial scraping (opt-in); no city filter; no lookup by ID code alone; 11-digit IE pages never requested |
 | `infoajara` (`infoajara.com`) | Tier 1 (default) | JSON API | Name, phone, mobile, email, website, manager, address, coords | Adjara only (13 municipalities, ~2,439 entries: hotels, restaurants, agencies, entertainments, transports); no ID code |
-| `phonebook` (`phonebook.ge`) | Tier 1 (default) | HTML + JSON-LD | 9-digit ID code, legal name, phone, email, website, socials, address | `robots.txt` disallows `/search`; NACE category × 83 municipalities; Tbilisi split into districts (national list used) |
-| `kompas` (`kompas.ge`) | Tier 1 (default) | HTML + JSON-LD | Name, category, city, address, phone, email, website, socials, coords | `robots.txt` disallows `/search` and `/api/`; page 1 per city × category |
+| `phonebook` (`phonebook.ge`) | Tier 1 (default) | HTML + JSON-LD | 9-digit ID code, legal name, phone, email, website, socials, address | `robots.txt` disallows `/search`; NACE category × 83 municipalities; 11 Tbilisi district slugs map to Tbilisi (national list + local filter); detail separates city (locality) from region; listing carries website |
+| `kompas` (`kompas.ge`) | Tier 1 (default) | HTML + JSON-LD | Name, category, city, address, phone, email, website, socials, coords | `robots.txt` disallows `/search` and `/api/`; 18 city pages (incl. Rustavi, Zugdidi, Mtskheta, Sighnaghi, Mestia, Samtredia, Poti, Kazbegi), page 1 per city × category |
 | `ibn` (`ibn.ge`) | Tier 2 (default) | HTML | Curated list across 45 categories (name, website, description) | `robots.txt` disallows `/search/` and `/wp-json/`; no city filter, no phones or ID codes |
 | `doc100` (`100doc.ge`) | Tier 1 (default) | HTML + JSON-LD | ~1,222 medical & dental clinics (address, detail adds phone/email) | Medical & dental only; nationwide list is page 1 only; city lists paginate |
 | `medicard` (`medicard.ge`) | Tier 1 (default) | JSON API + HTML | Clinics, dental, beauty & fitness (phone, coords, detail adds email/site) | Uses `/api/book/` explicitly allowed by `robots.txt`; medical/dental/beauty/fitness only |
 | `korter` (`korter.ge`) | Tier 1 (default) | HTML | Real estate & construction developers (detail adds website & sales phone) | Developers only (city-based: Tbilisi, Batumi, Kutaisi, etc.) |
 | `wine_gov` (`wine.gov.ge`) | Tier 1 (default) | HTML | Official National Wine Agency wineries (9-digit ID code, legal form, address) | Wineries only; natural persons excluded (`excluded_natural_persons`); no `robots.txt` (404) |
-| `getwine` (`getwine.ge`) | Tier 1 (default) | HTML | 681 Georgian wineries (region, detail adds website) | Wineries only; `robots.txt` explicitly sets `search=yes, ai-input=yes`; regions rather than towns |
+| `getwine` (`getwine.ge`) | Tier 1 (default) | HTML | 684 Georgian wineries (region, detail adds website) | Wineries only; `robots.txt` explicitly sets `search=yes, ai-input=yes`; regions rather than towns |
 | `fixup` (`fixup.ge`) | Tier 1 (default) | HTML | Auto services (first 24 cards of `/services` or one site category) | Auto services only; `/city/*` and `/service/*` are JS-only shells (no city filter or detail page) |
-| `bag`, `icca`, `eugbc`, `amcham` | Tier 2 (opt-in) | HTML / WP JSON | Business association member lists (names, websites, descriptions) | One static list page filtered locally by name; no phones/emails/ID codes |
+| `1020` (`1020.ge`) | Tier 1 (default) | HTML + JSON + JSON-LD | Name, legal name, 9-digit ID code, phones, email, website, address, categories, description, coords (sole-proprietor 11-digit codes withheld) | SSR categories 24/page + `/ajax/get-businesses.php` name/city search (non-paginated) + detail; `robots.txt` allows with `Content-Signal search=yes,ai-train=no,use=reference` |
+| `dentos` (`dentos.ge`) | Tier 1 (default) | HTML + JSON-LD | Dental-clinic vertical: name, address/city, phones, hours, doctors/services, socials, map coords | 230 clinics, 24/page + text/address search; profile lives on `*.dentos.ge` (treated as the source profile, never the clinic's own website/domain key); robots allow `/` |
+| `expertclub` (`expertclub.ge`) | Tier 1 (default) | HTML + JSON-LD | 67,312 places, 39 cities: name, address, district, coords, hours, website, categories | SSR city/category browse 30/page; search is JS-only (→ `not_applicable`); no phone/email/ID codes; robots disallows `/x/na` and `/x/no/` (website read from JSON-LD) |
+| `lari` (`www.lari.ge`) | Tier 2 (opt-in) | HTML | Name, address, phones, email, website, categories (internal catalogue ID; no legal name/ID code/coords) | ToS forbids republication without sanction; 126 categories, 20/page `/page/N`, query search `/search/12/<q>`; no detail pages, no city filter (local filter on address), legacy/stale data |
+| `market` (`market.ge`) | Tier 2 (opt-in) | HTML | Name, specialty, address, phones, email, website, working hours (57 static categories) | robots 404; no ToS page; single static page per category, no pagination/search/details, legacy listings with no IDs/update dates |
+| `bag`, `icca`, `eugbc`, `amcham` | Tier 2 (opt-in) | HTML / WP JSON | Business association member lists (names, websites, descriptions) | One static list page filtered locally by name; no city/category filters (`not_applicable`); no phones/emails/ID codes |
 
-**Deliberately not wrapped:** `gcci.ge` (`robots.txt: Disallow: /`), `08.ge`, `1020.ge` and `dentos.ge` (trailing `User-agent: * / Disallow: /`), `bia.ge` and `infoshop.ge` (paid subscriptions), `2gis.ge` (anti-bot challenge / paid API), `georgiayp.com` (HTTP 403). Personal data: business contacts only; 11-digit personal numbers are never returned. Disable the local TTL cache with `ORDO_BUSINESS_CACHE=off`.
+Source notes (verified 2026-12-21): `yell.ge` resolves exact numeric rub ids/category names before synonym matching (978 live categories; `restaurant` points to the unwrapped `resto.php` section); `madloba.info` resolves city-specific category ids/names from the city's own list or detail breadcrumbs; `infoajara.com` validates websites (no e-mails/prose), parses trailing-comma coordinates and searches all 5 endpoints on query-only; `gobatumi.com` accepts 3-char queries, Russian place/category names, returns the full description, and rejects query+category (search rows carry no categories); `tradewithgeorgia.com` and the member lists return `not_applicable` for filters they cannot apply instead of being silently emptied; `compania.ge` treats HTTP 404 past page 1 as an empty page; `eugbc.net` returns all 121 unique members (logo-link websites, name-only cards); `amcham.ge` parses single- and double-quoted member links; `bag.ge` reads `<div>` descriptions; `100doc.ge` covers all 21 live city lists; `medicard.ge` accepts living towns like მესტია/დედოფლისწყარო and the site's CLINIC/OTHER labels; `wine.gov.ge` classifies e-mail-in-website links as e-mail and derives `total_pages` for query searches; `getwine.ge` lists 684 wineries.
 
-Total: 21 + 21 + 4 + 10 + 8 + 13 + 10 + 12 + 10 + 4 + 29 + 22 + 35 + 18 + 28 + 9 + 1 + 8 = 263.
+**Deliberately not wrapped** (`business_sources().not_wrapped` has the exact wording): `gcci.ge` (robots Disallow /), `08.ge` (duplicate `*` robots groups + operator intent + named AI crawlers), `bia.ge` (public basic company pages exist, but ToS §2.1 forbids automated browsing/downloading/creating a database; deeper fields are paid — BIA remains excluded), `infoshop.ge` (paid), `2gis.ge` (licensing/paid API), `georgiayp.com` (ToS forbids automated access except search engines; e-mail paid/sign-in), `finfo.ge` (FAQ bans scraping; API paid), `tenders.ge` (ToS forbids copying/reuse), `itrade.ge` (tiny; API embeds 11-digit personal numbers), `statsnet.co` (ToS bans scraping/AI access), `opencorporates.com` (ToS/API key/403), `kompass.com/z/ge` (DataDome 403 + paid licence; not `kompas.ge`), `opensanctions.org` (CC BY-NC, stale snapshot, robots), `data.gov.ge`, `data.mepa.gov.ge`, `info-tbilisi.com` (expired TLS), `creditinfo.ge`, `dnb.com`, `google.com/maps`, `linkedin.com`. Entries for **bia.ge**, **tenders.ge**, **08.ge** and **itrade.ge** also carry `manual_url`, `licence_contact` and `access` — a researcher can open the site manually or ask for licensed/written-permission access (BIA: sales@bia.ge / info@bia.ge, +995 32 219 55 55; tenders.ge: info@tenders.ge, +995 599 60 40 30); the tool never automates them. Personal data: business contacts only; 11-digit personal numbers are never returned (spaced/dashed forms scrubbed too). 1020.ge and dentos.ge were moved out of this list into wrapped default sources in December 2026. Disable the local TTL cache with `ORDO_BUSINESS_CACHE=off`.
 
-#### Prompts (3)
+Total: **274** tools (263 before + `registry_company_detail` + 7 NBG register tools + 3 tendermonitor tools).
 
-`legal_memo` (memorandum with verified citations), `case_analysis` (IRAC), `law_change_review` (what changed between two dates and what is pending in Parliament). All share the same rules: sources with URLs, law as of the date of the facts, status check, authority ordering, quote verification, errors are not "no results", deadlines and fees never from memory, personal-data care.
+#### Prompts (5)
+
+`legal_memo` (memorandum with verified citations), `case_analysis` (IRAC), `law_change_review` (what changed between two dates and what is pending in Parliament), `business_investigation` (full multi-source business/person investigation: discover, resolve, enrich, cross-check registers, reconcile disagreements, split independent questions across subagents), `tender_investigation` (anti-corruption tender/public-money investigation: official e-procurement records, tendermonitor risk analytics, bidder ownership and persons, asset declarations and party finance, explicit red-flag report with source URLs; tenders.ge is manual/licensed-only). All share the same rules: sources with URLs, law as of the date of the facts, status check, authority ordering, quote verification, errors are not "no results", deadlines and fees never from memory, personal-data care.
 
 #### Resources (6)
 
@@ -625,7 +645,7 @@ Unset means direct requests (and the 403 stays). Any SOCKS5-only egress can be b
 ### Development and tests
 
 ```sh
-# offline suite (no network): 805 tests + 7 smoke checks
+# offline suite (no network): 918 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py
@@ -633,7 +653,11 @@ uv run python smoke_offline.py
 # live checks hit the real sites; each wrapper has one, e.g.
 python matsne_api.py
 python court_api.py
-python business_api.py                 # live smoke across all 23 business sources
+python business_api.py                 # live smoke across all 28 business sources
+python business_new_dirs_api.py        # live check: 1020.ge, dentos.ge
+python business_catalogs_more_api.py   # live check: expertclub, lari, market
+python nbg_registers_api.py            # live check: NBG registers + MFS XLSX + directories
+python tendermonitor_api.py            # live check: tendermonitor.ge
 python business_dossier.py             # live company dossier + website tech profile smoke
 python regulators_api.py               # about 10 minutes
 ```

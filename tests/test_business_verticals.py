@@ -8,7 +8,9 @@ data was cut down to the element the adapter reads (the Next.js flight chunks, `
 phone, e-mail, ID code and personal number is synthetic (phones +9955550000NN, e-mails infoN@example.ge, ID
 codes 4000000NN, personal numbers 000000000NN) and so is every person (reviewers, doctors, staff, natural
 persons of the wine register, mechanics: "გიორგი მაგალითაძე" / "ნინო მაგალითაძე" / "Nino Example" /
-"Giorgi Example"). `*_empty.*`, `fixup/shell.html` and `korter/building_page.html` are hand-made minimal pages.
+"Giorgi Example"). `*_empty.*`, `fixup/shell.html`, `korter/building_page.html` and the minimal additions
+(`doc100/city_rustavi.html`, `medicard/api_mestia.json`, `medicard/api_other_tbilisi.json`,
+`wine_gov/search_email.html`, `wine_gov/search_marani_page2.html`) are hand-made synthetic pages.
 No network I/O: every test stubs `_get` (or `urlopen` for the HTTP-error tests). Run from the repo root:
 
     uv run python tests/test_business_verticals.py
@@ -32,6 +34,10 @@ FIX = Path(__file__).resolve().parent / "fixtures" / "business"
 MINE = ("doc100", "medicard", "korter", "wine_gov", "getwine", "fixup")
 PERSONAL_NO = re.compile(r"(?<![\d+.])\d{11}(?!\d)")
 BATUMI_KA = "%E1%83%91%E1%83%90%E1%83%97%E1%83%A3%E1%83%9B%E1%83%98"                               # ბათუმი
+MESTIA_KA = "%E1%83%9B%E1%83%94%E1%83%A1%E1%83%A2%E1%83%98%E1%83%90"                               # მესტია
+DEDOPLI_KA = ("%E1%83%93%E1%83%94%E1%83%93%E1%83%9D%E1%83%A4%E1%83%9A%E1%83%98%E1%83%A1"
+              "%E1%83%AC%E1%83%A7%E1%83%90%E1%83%A0%E1%83%9D")                                  # დედოფლისწყარო
+TSKALTUBO_KA = "%E1%83%AC%E1%83%A7%E1%83%90%E1%83%9A%E1%83%A2%E1%83%A3%E1%83%91%E1%83%9D"          # წყალტუბო
 # what each host's robots.txt closes (checked 2026-12-16) + what the adapters must never touch
 FORBIDDEN = {"100doc.ge": r"/api/|/tourist/|/doctors?/|\?",
              "medicard.ge": r"/admin|/api/(?!book/)|/uploads|/app(/|$)|/business/|/book/me|/book/appointments|"
@@ -73,13 +79,17 @@ def doc100():
     return api, stub(api, [("/ka/batumi/clinic/page/9/", not_found(api)), ("/clinic/no-such-clinic/", not_found(api)),
                            ("/ka/batumi/clinic/", "doc100/city_batumi.html"),
                            ("/ka/kobuleti/clinic/nesi-dent/", "doc100/detail_nesi_dent.html"),
-                           ("/ka/gori/clinic/", "doc100/city_empty.html"), ("/ka/clinic/", "doc100/listing.html"),
-                           ("/clinic/", not_found(api))])
+                           ("/ka/gori/clinic/", "doc100/city_empty.html"),
+                           ("/ka/zugdidi/clinic/", "doc100/city_empty.html"),
+                           ("/ka/rustavi/clinic/", "doc100/city_rustavi.html"),
+                           ("/ka/clinic/", "doc100/listing.html"), ("/clinic/", not_found(api))])
 
 
 def medicard():
     api = MedicardSource()
     return api, stub(api, [("city=%E1%83%92%E1%83%9D%E1%83%A0%E1%83%98", 'RAW:{"businesses":[],"mode":"list"}'),
+                           ("city=" + MESTIA_KA, "medicard/api_mestia.json"),
+                           ("category=OTHER", "medicard/api_other_tbilisi.json"),
                            ("/api/book/businesses", "medicard/api_dental_batumi.json"),
                            ("/book/dental-effect-219e46", "medicard/detail_dental_effect.html"),
                            ("/book/", not_found(api))])
@@ -97,8 +107,12 @@ def wine_gov():
     api = WineGovSource()
     return api, stub(api, [("lotNumber=1100", "wine_gov/search_badagoni.html"),
                            ("lotNumber=1157", "wine_gov/search_person.html"),
+                           ("lotNumber=1400", "wine_gov/search_email.html"),
+                           ("companyName=emailtest", "wine_gov/search_email.html"),
                            ("companyName=%E1%83%91%E1%83%90%E1%83%93%E1%83%90%E1%83%92%E1%83%9D%E1%83%9C%E1%83%98",
                             "wine_gov/search_badagoni.html"),
+                           ("companyName=%E1%83%9B%E1%83%90%E1%83%A0%E1%83%90%E1%83%9C%E1%83%98",
+                            "wine_gov/search_marani_page2.html"),
                            ("/geo/Companies/SearchCompany", "wine_gov/search_none.html"),
                            ("/geo/WineCompaniesAndWineries", "wine_gov/list_page2.html")])
 
@@ -217,10 +231,31 @@ def test_doc100_city_mapping_and_paging():
     n = len(calls)
     r = api.search(page=2)                                                           # nationwide list: page 1 only
     assert r["error_code"] == "bad_input" and "pass a city" in r["error"]
-    for kw in ({"city": "zugdidi"}, {"city": "atlantis"}, {"query": "nesident"}):
+    for kw in ({"city": "atlantis"}, {"query": "nesident"}):
         r = api.search(category="dental", **kw)
         assert r["not_applicable"] is True and "error" not in r, kw
     assert len(calls) == n
+
+
+def test_doc100_all_live_cities_and_rustavi():
+    live = {"akhaltsikhe", "batumi", "borjomi", "chokhatauri", "gori", "gurjaani", "kareli", "khashuri", "kobuleti",
+            "kutaisi", "lagodekhi", "lanchkhuti", "marneuli", "poti", "rustavi", "samtredia", "senaki", "tbilisi",
+            "telavi", "zestaponi", "zugdidi"}
+    assert set(Doc100Source.SITE_CITIES) == live and len(Doc100Source.SITE_CITIES) == 21
+    for slug, label in (("chokhatauri", "ჩოხატაური"), ("kareli", "ქარელი"), ("lanchkhuti", "ლანჩხუთი")):
+        rec = Doc100Source()._row({"slug": "example", "city": slug, "name": {"ka": "Example"}})
+        assert rec["city"] == label and not re.search(r"[A-Za-z]", rec["city"]), slug
+    api, calls = doc100()
+    r = api.search(category="clinic", city="rustavi")
+    assert calls == ["https://100doc.ge/ka/rustavi/clinic/"]
+    assert r["applied"]["city"] == "rustavi" and r["total"] == 49 and r["has_more"] is True
+    assert len(r["items"]) == 2 and all(i["city"] == "რუსთავი" and i["city_slug"] == "rustavi" for i in r["items"])
+    check_records(r["items"], "doc100")
+    dental = api.search(category="dental", city="რუსთავი")
+    assert calls[-1] == "https://100doc.ge/ka/rustavi/clinic/"
+    assert [i["name"] for i in dental["items"]] == ["Example Dental Rustavi"]
+    zug = api.search(category="clinic", city="zugdidi")
+    assert calls[-1] == "https://100doc.ge/ka/zugdidi/clinic/" and "not_applicable" not in zug
 
 
 def test_doc100_company():
@@ -286,9 +321,55 @@ def test_medicard_category_and_city_mapping():
                      ("წყალტუბო", "წყალტუბო")):
         assert api.search(city=city)["applied"]["city"] == ka, city
     n = len(calls)
-    for kw in ({"city": "mestia"}, {"city": "atlantis"}, {"category": "pharmacy"}, {"category": "winery"}):
+    for kw in ({"city": "atlantis"}, {"category": "pharmacy"}, {"category": "winery"}):
         assert api.search(**kw)["not_applicable"] is True, kw
     assert len(calls) == n
+
+
+def test_medicard_live_category_labels():
+    api, calls = medicard()
+    live = {
+        "DENTAL": ("სტომატოლოგია", "Dental"),
+        "BEAUTY": ("სილამაზის სალონი", "Beauty salon"),
+        "HAIR": ("თმა და ბარბერი", "Hair and barber"),
+        "NAILS": ("ფრჩხილები", "Nails"),
+        "AESTHETIC": ("ესთეტიკა და კოსმეტოლოგია", "Aesthetics and cosmetology"),
+        "SPA": ("სპა და მასაჟი", "Spa and massage"),
+        "CLINIC": ("კლინიკა და ექიმები", "Clinics and doctors"),
+        "FITNESS": ("ფიტნესი და იოგა", "Fitness and yoga"),
+        "OPTICS": ("ოპტიკა", "Optics"),
+        "LAB": ("ლაბორატორია", "Laboratory"),
+        "MIND": ("ფსიქოლოგი", "Psychology"),
+        "PHYSIO": ("ფიზიოთერაპია", "Physiotherapy"),
+        "TATTOO": ("ტატუ და პირსინგი", "Tattoo and piercing"),
+        "OTHER": ("სხვა", "Other"),
+    }
+    canonical = {"DENTAL": "dental", "BEAUTY": "beauty", "CLINIC": "clinic", "FITNESS": "fitness"}
+    for site, labels in live.items():
+        for label in labels:
+            r = api.search(category=label)
+            assert calls[-1] == f"https://medicard.ge/api/book/businesses?category={site}&limit=40", label
+            assert r["applied"]["category"] == canonical.get(site, site) and "not_applicable" not in r, label
+    r = api.search(category="clinics")
+    assert calls[-1].endswith("?category=CLINIC&limit=40") and r["applied"]["category"] == "clinic"
+
+
+def test_medicard_more_towns_and_other_bucket():
+    api, calls = medicard()
+    r = api.search(city="mestia")
+    assert calls[-1] == f"https://medicard.ge/api/book/businesses?city={MESTIA_KA}&limit=40"
+    assert r["applied"]["city"] == "მესტია" and r["total"] == 1
+    assert [i["name"] for i in r["items"]] == ["Example Optics"] and r["items"][0]["city_slug"] == "mestia"
+    for city, ka, q in (("Местиа", "მესტია", MESTIA_KA), ("dedoplistskaro", "დედოფლისწყარო", DEDOPLI_KA),
+                        ("Цхалтубо", "წყალტუბო", TSKALTUBO_KA)):
+        r = api.search(city=city)
+        assert calls[-1].endswith(f"?city={q}&limit=40") and r["applied"]["city"] == ka, city
+    r = api.search(category="სხვა")
+    assert calls[-1] == "https://medicard.ge/api/book/businesses?category=OTHER&limit=40"
+    assert r["applied"]["category"] == "OTHER" and r["total"] == 1
+    assert [i["name"] for i in r["items"]] == ["Example Lounge"] and r["items"][0]["categories"] == ["სხვა"]
+    api.search(category="Other")
+    assert calls[-1] == "https://medicard.ge/api/book/businesses?category=OTHER&limit=40"
 
 
 def test_medicard_query_paging_and_empty():
@@ -456,6 +537,22 @@ def test_wine_gov_layout_changed():
     assert api.search(category="winery")["error_code"] == "layout_changed"
     assert api.search(query="x")["error_code"] == "layout_changed"
     assert api.company("1100")["error_code"] == "layout_changed"
+
+
+def test_wine_gov_email_link_and_search_pager():
+    api, calls = wine_gov()
+    r = api.search(category="winery", query="emailtest")
+    assert calls[-1].startswith("https://wine.gov.ge/geo/Companies/SearchCompany?")
+    by_id = {i["source_id"]: i for i in r["items"]}
+    assert by_id["1400"]["emails"] == ["info1@example.ge", "info2@example.ge"]
+    assert by_id["1400"]["website"] == ""
+    assert by_id["1401"]["website"] == "http://www.example-winery.ge" and by_id["1401"]["emails"] == []
+    hit = api.company("1400")
+    assert hit["found"] is True and hit["emails"] == ["info1@example.ge", "info2@example.ge"]
+    assert hit["website"] == ""
+    r = api.search(category="winery", query="მარანი", page=2)
+    assert r["page"] == 2 and r["has_more"] is True and r["total_pages"] == 5
+    assert [i["source_id"] for i in r["items"]] == ["1500"] and r["items"][0]["id_code"] == "400000053"
 
 
 # ── getwine.ge ──────────────────────────────────────────────────
@@ -677,7 +774,7 @@ def test_fixtures_are_synthetic():
     """Every phone, e-mail, ID code and personal number in the fixture folders is a synthetic one."""
     email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
     files = [p for d in MINE for p in sorted((FIX / d).glob("*")) if p.is_file()]
-    assert len(files) == 21 and all((FIX / d).is_dir() for d in MINE)
+    assert len(files) == 26 and all((FIX / d).is_dir() for d in MINE)
     for p in files:
         text = p.read_text(encoding="utf-8")
         assert p.stat().st_size < 150_000, p.name

@@ -49,6 +49,7 @@ from agencies_api import (TaxDisputeCouncilAPI, RevenueServiceDisputeAPI, TaxGui
                           BarEthicsAPI)
 from regulators_api import (ComComAPI, NbgLegalActsAPI, NbgSanctionsAPI, NbgSupervisoryMeasuresAPI,
                             GnercAPI, HcojAPI, CivilServiceBureauAPI)
+from nbg_registers_api import NbgRegistersAPI
 from deadlines import DeadlineCalculator
 from state_fee import FeeCalculator
 from registries_api import (CompanyRegistryAPI, PropertyRegistryAPI, LienRegistryAPI,
@@ -59,6 +60,7 @@ from registries_api import (CompanyRegistryAPI, PropertyRegistryAPI, LienRegistr
 from saras_api import SarasGuidanceAPI, SarasRegistersAPI
 from reportal_api import ReportalAPI
 from procurement_api import ProcurementAgencySiteAPI, DrcSiteAPI, ConstructionPricesAPI, EProcurementAPI
+from tendermonitor_api import TenderMonitorAPI
 from municipal_api import (TbilisiComplaintDecisionsAPI, MsdaSiteAPI, MunicipalCalendarAPI,
                            MunicipalInfrastructureAPI, MunicipalPetitionsAPI)
 from msmaps_api import MsMapsAPI, MsApplicationsAPI
@@ -92,6 +94,7 @@ comcom = ComComAPI()
 nbg_acts = NbgLegalActsAPI()
 nbg_sanctions = NbgSanctionsAPI()
 nbg_measures = NbgSupervisoryMeasuresAPI()
+nbg_registers = NbgRegistersAPI()
 gnerc = GnercAPI()
 hcoj = HcojAPI()
 csb = CivilServiceBureauAPI()
@@ -131,6 +134,7 @@ proc_site = ProcurementAgencySiteAPI()
 drc_site = DrcSiteAPI()
 cpp = ConstructionPricesAPI()
 eproc = EProcurementAPI()
+tendermonitor = TenderMonitorAPI()
 arbitrators = ArbitratorRosterAPI()
 rs_lists = RevenueServiceListsAPI()
 court_notices = PublicNotificationAPI()
@@ -885,7 +889,7 @@ _REG = (" Reference data only: relay the personal-data `warning`; an official ex
         "never attribute a name_only hit to a person without confirming the personal number).")
 
 
-@app.tool(description="Company registry (NAPR entrepreneurs & non-commercial legal entities): find a legal entity or individual entrepreneur by identification code, name (substring, >= 4 characters), legal_form (individual_entrepreneur, general_partnership, cooperative, llc, jsc, limited_partnership, non_commercial, public_law_entity, foreign_company_branch, foreign_non_commercial_branch, free_industrial_zone_branch) and/or registered e-mail (must contain @). Filters are ANDed. Returns id code, name, legal form, status (active / liquidated / code cancelled), total, last_page; exact-name matches come first on each page. Large results: the site serves only the first 14 pages (210 rows) — deeper pages return an error asking you to narrow the search. Directors, partners and the extract are CAPTCHA-protected and NOT available — use companyinfo_company or order an extract." + _REG)
+@app.tool(description="Company registry (NAPR entrepreneurs & non-commercial legal entities): find a legal entity or individual entrepreneur by identification code, name (substring, >= 4 characters), legal_form (individual_entrepreneur, general_partnership, cooperative, llc, jsc, limited_partnership, non_commercial, public_law_entity, foreign_company_branch, foreign_non_commercial_branch, free_industrial_zone_branch) and/or registered e-mail (must contain @). Filters are ANDed. Returns id code, name, legal form, status (active / liquidated / code cancelled), total, last_page, and `registry_id` (pass it to registry_company_detail for the public entity card, application history and document links); exact-name matches come first on each page. Large results: the site serves only the first 14 pages (210 rows) — deeper pages return an error asking you to narrow the search. No director/partner table or paid extract is published anonymously on this site — use companyinfo_company for role history or order an official extract; registry_company_detail has the anonymous detail page (applications + document links; applicant personal data excluded)." + _REG)
 def registry_company_search(id_code: str = "", name: str = "", page: int = 1, legal_form: str = "",
                             email: str = "") -> dict:
     return company_registry.search_companies(id_code=id_code, name=name, page=page,
@@ -912,6 +916,19 @@ def registry_company_applicants(id_code: str = "", first_name: str = "", last_na
                                 page: int = 1) -> dict:
     return company_registry.search_applicants(id_code=id_code, first_name=first_name,
                                               last_name=last_name, page=page)
+
+
+@app.tool(description="Company registry (NAPR / enreg.reestri.gov.ge) ENTITY DETAIL page: the public company card plus its applications and document links — by registry_id (the `registry_id` field of a registry_company_search item; fastest) or by id_code (9-digit legal-entity code or 11-digit personal number; resolved through search first). Returns the published company card (name, legal form, registration number and date, status, single-person-enterprise info, charter/law-compliance flags, optional other fields), `applications` [{app_id, reg_number, service, status, date, link}] and `documents` [{url, label, category, date}] (enreg/GetBlob links — no download helper; read a scanned document with pdf_get_text only if it is a PDF). Applicant personal data and show_app contents are deliberately NOT returned; every output string is scrubbed of 11-digit personal numbers. An empty result or found=false is not proof that nothing is registered. If the site re-enables its CAPTCHA, captcha_required=true is reported and never worked around. Large results: applications_limit/documents_limit 1..500. Reference data only — relay the personal-data warning; an official extract prevails.")
+def registry_company_detail(registry_id: str = "", id_code: str = "", applications_limit: int = 50,
+                            documents_limit: int = 100) -> dict:
+    if str(registry_id or "").strip():
+        return company_registry.company_detail(registry_id, applications_limit=applications_limit,
+                                               documents_limit=documents_limit)
+    if str(id_code or "").strip():
+        return company_registry.company_detail_by_id_code(id_code, applications_limit=applications_limit,
+                                                          documents_limit=documents_limit)
+    return {"error": "give registry_id (from registry_company_search) or id_code (9-digit company code)",
+            "error_code": "bad_input"}
 
 
 @app.tool(description="Real-estate registry parcel card by cadastral code (e.g. 01.18.04.009.016; a unit code with more segments is resolved to its parcel): area, parcel type, address, ownership type, registered owners and every registry document (extracts, cadastral plans) with a direct PDF link — read the newest extract with pdf_get_text for rights and encumbrances. The extract can predate later seizures or transfers: check registry_liens and registry_property_applications for filings after its date. found=false explains why (only 5-segment parcel codes have a card)." + _REG)
@@ -1543,6 +1560,36 @@ def construction_prices_table(table_id: str, page: int = 1, query: str = "") -> 
     return cpp.table(table_id, page, query)
 
 
+_TENDERMONITOR = (" Source: tendermonitor.ge — an independent analytics mirror of Georgia's official state procurement "
+                  "system (data can lag or contain import flaws; cite source_url). Tier 2: verify important facts in "
+                  "the official procurement_* tools; single on-demand pages only, never bulk/loop over all pages. "
+                  "Reference data only; keep the warning.")
+
+
+@app.tool(description="Search Georgia's public tenders on tendermonitor.ge (10 per page, exact total): registration_number (e.g. NAT260027212), keyword (words in the addition info/title), tender_type (NAT, SPA, MEP, DAP, CON, CNT, TEP, GEO, DEP, GRA, B2B or *_SIMPLIFIED), tender_status (announced, accepting_bids, bids_closed, evaluation, winner_identified, failed, not_held, terminated, contract_preparation, contract_signed), organization_id / supplier_id (site select2 ids, e.g. from tendermonitor_organization), risk_flags (list of codes e.g. lowCompetition, highDecreasePrice, donatorCompany, newlyEstablishedCompany or Georgian labels), date_from/date_to YYYY-MM-DD (announcement date), min_value/max_value (estimated value GEL), sort (tender.registrationNumber | tender.tenderStatus | organization.name | supplier.name | tender.estimatedValue | tender.flagsCount | main_cpv.code | tender.tenderAnnouncementDate), direction asc|desc. A CSRF session token is bootstrapped automatically (paced >=1.5 s, one retry on 502). Items: registration_number, status, procurer, supplier, announcement_date, estimated_value, cpv, risk_flags." + _TENDERMONITOR)
+def tendermonitor_search(registration_number: str = "", tender_type: str = "", tender_status: str = "",
+                         keyword: str = "", organization_id: str = "", supplier_id: str = "",
+                         risk_flags: list[str] | None = None, date_from: str = "", date_to: str = "",
+                         min_value: float | None = None, max_value: float | None = None,
+                         page: int = 1, sort: str = "tender.registrationNumber",
+                         direction: str = "desc") -> dict:
+    return tendermonitor.search_tenders(
+        registration_number=registration_number, tender_type=tender_type, tender_status=tender_status,
+        keyword=keyword, organization_id=organization_id, supplier_id=supplier_id, risk_flags=risk_flags,
+        date_from=date_from, date_to=date_to, min_value=min_value, max_value=max_value, page=page,
+        sort=sort, direction=direction)
+
+
+@app.tool(description="One tender on tendermonitor.ge by its site id (from tendermonitor_search item id, e.g. 685713): registration number, status, procedure, procurer, estimated value, subject description, document links, risk flags, announcement and offer dates, duration, CPV codes, official procurement-system URL. Unknown ids answer HTTP 500 on the site -> not_found." + _TENDERMONITOR)
+def tendermonitor_tender(tender_id: str) -> dict:
+    return tendermonitor.tender(tender_id)
+
+
+@app.tool(description="Organization profile on tendermonitor.ge by its site id (from a tender's procurer/supplier id, e.g. 149621): name, 9-digit ID code (11-digit person numbers withheld), category, address, phone/fax/email (contacts omitted for natural persons), tender success/failed/ongoing counts and percentages, total estimated and contract values, savings %, average participants/duration, simplified/consolidated counts and values, and a bounded tender sample. The live page is ~7 MB; only a bounded summary is read." + _TENDERMONITOR)
+def tendermonitor_organization(organization_id: str) -> dict:
+    return tendermonitor.organization(organization_id)
+
+
 _EPROC = (" Source: the e-procurement system's guest view (tenders.procurement.gov.ge) — single on-demand lookups "
           "only, paced; call sequentially, never loop over all pages. Reference copy; data can include natural "
           "persons (keep the warning).")
@@ -1999,6 +2046,42 @@ def nbg_sanction_get(decision_id: str, with_text: bool = False) -> dict:
     return nbg_sanctions.get_decision(decision_id)
 
 
+@app.tool(description="National Bank of Georgia (NBG) public register: LICENSED COMMERCIAL BANKS — the official list from nbg.gov.ge/licensed-commercial-banks (title, licence number, release date, link; ~18 live). Reference data only (authority_level 1): cite the NBG source_url; an empty/error result is not proof that no licence exists. Read-only, one request.")
+def nbg_commercial_banks() -> dict:
+    return nbg_registers.licensed_banks()
+
+
+@app.tool(description="National Bank of Georgia (NBG) public register: LICENSED MICROBANKS — the official list from nbg.gov.ge/licensed-microbanks (title, licence number, release date, link). Reference data only (authority_level 1): cite the NBG source_url.")
+def nbg_microbanks() -> dict:
+    return nbg_registers.licensed_microbanks()
+
+
+@app.tool(description="National Bank of Georgia (NBG) public register: PAYMENT SERVICE PROVIDERS — the official list from nbg.gov.ge/payment-system/providers (registration number, title, legal form, identification code, date, director) plus links to NBG's provider files (registered / canceled / liquidated / agents, xlsx/pdf). Reference data only; cite the NBG source_url. Large lists are bounded by the site.")
+def nbg_payment_providers() -> dict:
+    return nbg_registers.payment_providers()
+
+
+@app.tool(description="National Bank of Georgia (NBG) public register: SECURITIES-MARKET PARTICIPANTS — the official list from nbg.gov.ge/supervision/securities-market-supervision. Reference data only (authority_level 1); cite the NBG source_url.")
+def nbg_securities_participants() -> dict:
+    return nbg_registers.securities_participants()
+
+
+@app.tool(description="National Bank of Georgia (NBG) non-bank register FILES: links to the official microfinance (MFO), loan-issuing entities, currency-exchange and credit-union register files published on NBG's non-bank institutions page (title, filename, format, category, url; xlsx vs legacy xls). probe=true adds size_bytes / last_modified without downloading the file. Only .xlsx files are parseable with nbg_register_xlsx_rows; legacy .xls (OLE) cannot be parsed with the standard library — return the link. Reference data only; cite the NBG source_url.")
+def nbg_nonbank_register_files(language: str = "en", probe: bool = False) -> dict:
+    return nbg_registers.nonbank_register_files(language=language, probe=probe)
+
+
+@app.tool(description="Parse the NBG non-bank register XLSX (microfinance organisations register by default; max 5 MB; only nbg.gov.ge hosts) into headers + rows (shared strings, inline strings, merged two-row headers, Excel date serials). url = a specific NBG .xlsx URL from nbg_nonbank_register_files; empty url picks the MFO register from the English page (language='ka' page links only legacy .xls — use language='en' or pass url). max_rows bounds the returned rows; total_rows/truncated report the rest. Legacy .xls is refused with a structured error explaining it cannot be parsed.")
+def nbg_register_xlsx_rows(url: str = "", language: str = "en",
+                           max_rows: int | None = None) -> dict:
+    return nbg_registers.parse_mfo_xlsx(url=url, language=language, max_rows=max_rows)
+
+
+@app.tool(description="National Bank of Georgia (NBG) supervision directories and applications register (nbg.gov.ge/en/supervision/directories-and-applications): paginated list (total ~570; page_size up to 20) of public supervision entries with id, title, file/publicationDate references; optional id_number filters by identification number. Reference data only; cite source_url.")
+def nbg_directories_applications(page: int = 1, page_size: int = 10, id_number: str = "") -> dict:
+    return nbg_registers.directories_and_applications(page=page, page_size=page_size, id_number=id_number)
+
+
 @app.tool(description="GNERC (energy & water regulator, gnerc.org) acts, newest first: tariff and licence decisions, resolutions (rules), orders, and redacted consumer-dispute decisions (~8,100 PDFs since 2003). query: keyword in title + text; title: words in the title; number e.g. '67/44'; sector: electricity | gas | water | irrigation | other; doc_type: law | resolution | decision | order | directive; year/month/day exact. date_from/date_to are accepted only if they describe ONE day, ONE calendar month or ONE calendar year (the site has no range filter). List rows carry no date unless a day is pinned — the year comes from the file path. total is exact. Acts are PDFs (pdf_get_text).")
 def gnerc_search(query: str = "", page: int = 1, page_size: int = 20, date_from: str = "",
                  date_to: str = "", title: str = "", year: str = "", month: str = "", day: str = "",
@@ -2306,10 +2389,16 @@ _BUSINESS_CACHE = (
     "`identity_keys`, `sources` [{source, source_url, source_id}], "
     "`sources_count` and `merged_on` (the keys the records were joined on: a name+city merge is weaker than an "
     "ID-code, phone or domain merge; `shares_contact_with` = another company with the same contact but a "
-    "different ID code). Also `total_returned`, `total_unique`, `source_counts` (raw rows per source), "
-    "`sources_checked` (what each source really filtered on: applied / not_applied), `duplicates_merged`, "
-    "`has_more` (a source has another page), `excluded_natural_persons`, `generic_keys` (shared phones such as "
-    "a mall's number, not used for merging).\n\n"
+    "different ID code). When sources DISAGREE on a scalar field (name, legal_name, address, city, website, "
+    "nace, size, director, ...) the item keeps the chosen value and adds `source_values` {field: [{source, "
+    "source_url, value}]} (distinct non-empty values, capped) and `differences` (field names); both are "
+    "omitted when sources agree. A keyless listing gets a fallback `company_key` (`src:<source>:<source_id>` "
+    "or `name:<key>|`, answered from the response cache). Also `conflicts` (same phone / domain / social on "
+    "records with DIFFERENT ID codes - never merged), `total_returned`, `total_unique`, `source_counts` (raw "
+    "rows per source), `sources_checked` (what each source really filtered on: applied / not_applied; "
+    "`pages_fetched`, `incomplete` when Geostat pages held only excluded sole proprietors and more pages "
+    "exist), `duplicates_merged`, `has_more` (a source has another page), `excluded_natural_persons`, "
+    "`generic_keys` (shared phones such as a mall's number, not used for merging).\n\n"
     "A LISTING OFTEN LACKS CONTACTS: directory list pages may give only the name and address - call "
     "business_company or business_contacts for the company you need.\n\n"
     + _BUSINESS_RELAY + _BUSINESS_CACHE +
@@ -2328,9 +2417,10 @@ def business_search(category: str = "", city: str = "", query: str = "", sources
     "every directory that can be read by ID code are asked. An 11-digit number is a natural person's personal "
     "number and is refused.\n"
     "- company_key = the `company_key` of a business_search item or of a candidate - the RELIABLE way back to "
-    "that item: 'id:…' is the ID lookup; 'phone:…' / 'domain:…' / 'social:…' / 'name:…' are answered from the "
-    "response cache with NO request (`match: company_key`; `error_code: not_found` once the cache entry is gone "
-    "- then use name + city).\n"
+    "that item: 'id:…' is the ID lookup; 'phone:…' / 'domain:…' / 'social:…' / 'name:…' / "
+    "'src:<source>:<source_id>' / the no-city fallback 'name:<key>|' are answered from the response cache with "
+    "NO request (`match: company_key`; `error_code: not_found` once the cache entry is gone - then use name + "
+    "city; several cached groups matching a fallback key return `ambiguous: true` + candidates).\n"
     "- name (+ city, recommended): the name may be given as listed ('სასტუმრო ერა პალასი', 'შპს ერა პალასი', "
     "'Era Palace Hotel') - the sources are asked for its distinctive words (`query.searched_as`), because a "
     "register never matches a generic word or a legal form; listings already in the response cache (e.g. from "
@@ -2341,7 +2431,12 @@ def business_search(category: str = "", city: str = "", query: str = "", sources
     "website}] - ask the user or call again with a candidate's company_key or id_code.\n\n"
     "OUTPUT: `found`, `match`, the record (name, legal_name, id_code, legal_form, nace, size, city, address, "
     "phones, emails, website, socials, director, contact_person, categories), `company_key`, `identity_keys`, "
-    "`sources` [{source, source_url, source_id}], `sources_checked` (with `found` per source). "
+    "`sources` [{source, source_url, source_id}], `sources_checked` (with `found` per source). When sources "
+    "disagree on a scalar field the answer adds `source_values` {field: [{source, source_url, value}]} and "
+    "`differences` (omitted when they agree); `source_records` = one slim per-source row per member (source, "
+    "source_url, source_id + non-empty name / legal_name / id_code / city / address / phones / emails / website "
+    "/ socials / categories / director, bounded). `conflicts` reports same-contact different-ID-code records "
+    "(including detail pages that reveal different ID codes for same-name listings - never combined). "
     "`similar_candidates` = other records with the same name that were NOT merged into the answer (another ID "
     "code or website, or no shared contact) - possibly the same business: check them, do not assume. A company "
     "listed under several names answers under the one asked for; `other_names` lists the rest. `id_code` "
@@ -2363,8 +2458,9 @@ def business_company(id_code: str = "", name: str = "", city: str = "", refresh:
     "value)}]. A contact_person (with role / phone / email) appears only where a source publishes that person as "
     "the BUSINESS contact; `director` is the register-published director of a legal entity.\n\n"
     "IDENTIFY THE COMPANY by one of: id_code (9 digits); company_key from business_search ('id:…' = ID lookup; "
-    "'phone:…' / 'domain:…' / 'name:…' / 'social:…' = answered from the response cache while it lives - "
-    "otherwise an error asking for name + city or website; an uncached 'domain:…' key is read as the website "
+    "'phone:…' / 'domain:…' / 'name:…' / 'social:…' / 'src:<source>:<source_id>' / no-city 'name:<key>|' = "
+    "answered from the response cache while it lives - otherwise an error asking for name + city or website; "
+    "an uncached 'domain:…' key is read as the website "
     "alone); name (+ city) - as in business_company, an ambiguous name returns `candidates` and no contacts; or "
     "website alone (no register lookup).\n\n"
     "probe_website (default true) reads the company's OWN website - the home page plus at most one contact page "
@@ -2388,7 +2484,10 @@ def business_contacts(id_code: str = "", company_key: str = "", name: str = "", 
     "terms facts as checked, pacing), tier (1 = default quality, 2 = use with caution), whether it runs by "
     "default or is opt-in, and whether it can be read by ID code (`id_lookup`) or has detail pages. Also "
     "`default_sources`, `opt_in_sources`, `not_wrapped` (sources deliberately NOT used, with the reason: robots "
-    "ban, paid service, anti-bot challenge, HTTP 403 - none of these is worked around) and the cache settings. "
+    "ban, paid service, anti-bot challenge, HTTP 403 - none of these is worked around; entries such as bia.ge, "
+    "tenders.ge, 08.ge and itrade.ge also carry `manual_url`, `licence_contact` and `access` so a researcher can "
+    "open the site manually or request licensed/written-permission access - never turn these into automatic "
+    "scraping), and the cache settings. "
     "Call it before choosing `sources`, and to tell the user where the data comes from; the result carries the "
     "`warning` to relay. Use business_health to see which sources answer right now."))
 def business_sources() -> dict:
@@ -2399,14 +2498,17 @@ def business_sources() -> dict:
     "How the business tools decide that two records are the SAME company - and a way to dedupe your own list "
     "with the same rules. PURE: no network request, nothing stored.\n\n"
     "Without arguments: the identity-key kinds (id:<9-digit code>, phone:<9 digits>, domain:<host>, "
-    "social:fb|ig:<handle>, name:<key>|<city>) with their strength, the merge rules and a small example.\n\n"
+    "social:fb|ig:<handle>, name:<key>|<city>) with their strength, the merge rules, the non-merging "
+    "company_key fallbacks (src:<source>:<source_id> / src:<source>:url:<hash> and no-city name:<key>|) "
+    "and a small example.\n\n"
     "With records = up to 500 objects in the record shape (name, id_code, phones, emails, website, socials, "
     "city, address, legal_name …, e.g. rows of your own database or CRM; phones and websites are normalized, "
     "source / source_id are kept). FIELD NAMES MATTER: a field that is not a record field is NOT used for "
     "matching and is reported in `ignored_fields` [{field, records, did_you_mean}] - read it before trusting "
     "`groups: []`; the singular spellings phone / email / social / category, web and tax_id are accepted and "
     "listed in `field_aliases_applied`. Returns `groups` [{company_key, members (indexes into "
-    "your list), merged_on, merged (the combined record)}], `singletons` [{index, company_key}], `conflicts` "
+    "your list), merged_on, merged (the combined record, with `source_values` / `differences` when sources "
+    "disagree)}], `singletons` [{index, company_key}], `conflicts` "
     "(the same phone / domain / social on records with DIFFERENT ID codes - never merged; they get "
     "`shares_contact_with`) and `generic_keys` (a phone or domain on 4+ differently named records: a call "
     "centre or mall number, not an identity). Store `company_key` next to your rows to recognise the company "
@@ -2464,8 +2566,9 @@ def business_web_profile(website: str, refresh: bool = False) -> dict:
     "sources (as business_company), then enriched IN PARALLEL from the registers. Facts only, each with its "
     "source - no rating and no conclusion.\n\n"
     "IDENTIFY THE COMPANY: id_code = the 9-digit identification code (best: every section works), or "
-    "company_key = the key of a business_search item / candidate ('id:…' = the ID code; other keys are answered "
-    "from the response cache, `error_code: not_found` once it is gone), or name (+ city). An ambiguous name "
+    "company_key = the key of a business_search item / candidate ('id:…' = the ID code; 'phone:…' / 'domain:…' "
+    "/ 'social:…' / 'name:…' / 'src:<source>:<source_id>' are answered from the response cache, `error_code: "
+    "not_found` once it is gone), or name (+ city). An ambiguous name "
     "returns `found: false, ambiguous: true` and `candidates` - NOTHING is guessed; ask the user or call again "
     "with a candidate's company_key or id_code. Without an ID code (a listing that publishes none) only "
     "`company`, the name-matched permits and `website_profile` are filled; `similar_candidates` then lists "
@@ -2588,6 +2691,124 @@ def case_analysis(facts: str, facts_date: str = "", side: str = "") -> str:
         "debt-recovery question check the registries (registry_company_search, "
         "registry_property_parcel, registry_liens, registry_movable_pledges).\n\n"
         + _RULES
+    )
+
+
+@app.prompt(description="Full multi-source business or person investigation (OSINT-style): search every source, resolve the entity, build a dossier, cross-check registers, and report conflicting values with their sources.")
+def business_investigation(
+        name: str = "", id_code: str = "", city: str = "", category: str = "",
+        person: str = "", question: str = "") -> str:
+    target = (
+        f"Business: {name or '(name not given)'}\nID code: {id_code or '(not given)'}\n"
+        f"City: {city or '(any)'}\nCategory: {category or '(not given)'}\n"
+        f"Person (director/owner/contact): {person or '(not given)'}\nQuestion: {question or '(gather everything and flag conflicts)'}"
+    )
+    return (
+        "Investigate this business or person across EVERY Ordo source and report a source-attributed, "
+        "conflict-aware picture.\n\n" + target + "\n\n"
+        "Steps:\n"
+        "0) business_sources first (which sources exist, which are opt-in, which are excluded and why) and "
+        "business_health if you expect a long job.\n"
+        "1) DISCOVER: business_search(category=…, city=…, query=…) in Georgian/English/Russian free text; "
+        "the category/city inputs resolve in query_resolved. Include opt-in sources only when the question "
+        "warrants (sources=[…]). Paginate only as far as needed. Read sources_checked, skipped_sources, "
+        "missing_sources + partial, conflicts, excluded_natural_persons, generic_keys.\n"
+        "2) RESOLVE: if you have a 9-digit id_code use it directly (business_company / business_dossier); "
+        "otherwise business_company(name=…, city=…). If ambiguous, read candidates and ask the user or use "
+        "a candidate's company_key/id_code — never guess. Inspect similar_candidates.\n"
+        "3) ENRICH: for the resolved company call business_company(company_key=…) — read source_records, "
+        "source_values/differences (every field on which sources disagree, with source_url), identity_keys, "
+        "merged_on, conflicts; business_contacts(company_key=…) for contacts with per-value provenance and "
+        "the website probe (robots/SSRF respected); business_dossier(id_code=… / company_key=…) for "
+        "governance (companyinfo, geostat), SARAS/reportal accounting + sanctions, procurement (tenders, "
+        "CMR, black/white lists), permits, liens and website profile. Report missing_sections/skipped_sections/partial.\n"
+        "4) CROSS-CHECK REGISTERS: registry_company_search + registry_company_detail (official entity card, "
+        "applications, document links; applicant personal data excluded), companyinfo_company, geostat_company, "
+        "reportal_entity / reportal_sanction_orders, e-procurement supplier lookups, registry_liens, and the "
+        "NBG register tools (nbg_commercial_banks, nbg_microbanks, nbg_payment_providers, "
+        "nbg_securities_participants, nbg_nonbank_register_files / nbg_register_xlsx_rows) for financial "
+        "institutions. For a person: person_find name mode first; read candidate_identities; re-run in number "
+        "mode for the right person — only id_confirmed hits may be attributed. Use asset declarations / "
+        "Sakpatenti only when the question needs them (opt-in).\n"
+        "5) RECONCILE: prefer registers for legal name/form/ID/director/status/NACE/size and the business's "
+        "own site/listings for contacts. When sources disagree, list each value with its source_url and say "
+        "which you chose and why; never silently merge different 9-digit ID codes (conflicts / "
+        "shares_contact_with). A directory listing is not an official extract; an empty result or an error "
+        "is not proof of absence. Relay every warning and citation.\n"
+        "6) SUBAGENTS: if the host supports them, split independent questions/source families across agents "
+        "with the same identity + personal-data rules and merge cited findings (Ordo already fans out one "
+        "request per host inside business_search/business_dossier). If you only need one company card, the "
+        "legal workflows are legal_memo / case_analysis / law_change_review.\n\n" + _RULES
+    )
+
+
+@app.prompt(description="Anti-corruption tender / public-money investigation: official e-procurement records, tendermonitor risk analytics, bidder ownership and person links, asset declarations, party finance and a cited red-flag report. (tenders.ge private/corporate tenders are NOT scraped: ToS forbids it; use its manual link/licence contact and official sources.)")
+def tender_investigation(
+        tender_number: str = "", company: str = "", id_code: str = "", procurer: str = "",
+        topic: str = "", person: str = "", question: str = "") -> str:
+    target = (
+        f"Tender / registration number: {tender_number or '(not given)'}\n"
+        f"Company / bidder / winner: {company or '(not given)'}  ID code: {id_code or '(not given)'}\n"
+        f"Procurer: {procurer or '(not given)'}\nTopic / keyword: {topic or '(not given)'}\n"
+        f"Person (official/director/owner): {person or '(not given)'}\n"
+        f"Question: {question or '(map the tender, the money and the people; flag anomalies with evidence)'}"
+    )
+    return (
+        "Investigate public money / procurement for corruption red flags across EVERY legitimate Ordo source and "
+        "report only sourced facts (never assert corruption as proven — report red flags that need explanation).\n\n"
+        + target + "\n\n"
+        "Source boundary: the official state system (procurement_*) and tendermonitor.ge (tendermonitor_*, Tier 2 "
+        "analytics mirror with risk flags; verify in the official system) are wrapped. tenders.ge (private/corporate "
+        "tenders) is deliberately NOT scraped — its ToS forbids copying/reuse without the publisher's and "
+        "Tenders.ge administration's agreement. Do not fetch or scrape it; tell the user to open "
+        "https://tenders.ge/ manually for private tenders, or to request written permission/API at info@tenders.ge, "
+        "+995 322 47 88 77 (business_sources().not_wrapped['tenders.ge'] carries manual_url/licence_contact). "
+        "bia.ge is also not wrapped (ToS §2.1; manual/licensed access only).\n\n"
+        "Steps:\n"
+        "1) OFFICIAL RECORD: procurement_tender_search(number=…, procuring_entity=…, supplier=…, …) then "
+        "procurement_tender_get(tender=…), procurement_tender_bids, procurement_tender_results, "
+        "procurement_tender_contract, procurement_tender_documents, procurement_tender_bidder_documents, "
+        "procurement_tender_qa, procurement_bid_history. Modifications and other stages: procurement_cmr_search/get "
+        "(contract modifications), procurement_con_search/get (contracts), procurement_smp_search/get "
+        "(small-value purchases), procurement_plan_search/get (plans), procurement_org_find + "
+        "procurement_org_profile (procurer/supplier), procurement_cpv_search; procurement_guidance for the rules.\n"
+        "2) RISK ANALYTICS: tendermonitor_search(registration_number=…, risk_flags=…, sort='tender.flagsCount'), "
+        "tendermonitor_tender(id), tendermonitor_organization(id) (bounded summary). Read risk flags (single bidder, "
+        "high price decrease, newly established donor-linked company, etc.) but treat them as leads, not verdicts; "
+        "one page at a time, no bulk loops; official records win on conflict.\n"
+        "3) BIDDER / WINNER / PROCURER DUE DILIGENCE: registry_company_search + registry_company_detail "
+        "(legal entity card, applications, document links), companyinfo_company + companyinfo_person / "
+        "companyinfo_people_search (ownership & role graph, linked datasets: procurement blacklist/warning list, "
+        "sanctions, asset declarations, financial reports), geostat_company (NACE, size, status, representatives), "
+        "reportal_entity + reportal_sanction_orders, registry_liens + registry_movable_pledges, "
+        "registry_procurement_search / registry_procurement_list(list_type='black' or 'white') / registry_procurement_get, "
+        "rs_status_lists, insolvency_search, court_search_decisions / supreme_* when litigation matters, "
+        "ip_trademark_search if brands matter. business_contacts(company_key=…) for shared phones/addresses/websites.\n"
+        "4) PEOPLE & INFLUENCE: person_find name mode first → read candidate_identities → re-run in number mode for "
+        "the right person (only id_confirmed may be attributed; never merge name_only hits). companyinfo_person for "
+        "role history; asset_declaration_lookup/search/get for public officials; political_finance_donations, "
+        "political_finance_advertising, political_finance_salaries, political_finance_declarations for party/campaign "
+        "ties; parliament_* for the legislative context. Respect the personal-data rules and the RP warning: "
+        "11-digit numbers are never returned; relay declarations/Sakpatenti warnings.\n"
+        "5) TEST THESE RED FLAGS EXPLICITLY (evidence for each, or 'not observed in the sources checked'): "
+        "single bidder / very few bidders relative to estimated value; identical or near-identical bids; award close "
+        "to estimate with large claimed savings; contract amendments (CMR) growing value/scope; simplified / "
+        "small-value / emergency / direct procedures; same supplier repeatedly winning at the same procurer; "
+        "supplier registered shortly before the award or too small for the contract value; shared directors, owners, "
+        "phones, addresses, e-mails or websites across bidders / procurer / officials (companyinfo graph, "
+        "business_contacts, person_find); blacklisted / warning-list / whitelisted entries; sanctions (NBG reports "
+        "tools where relevant); bidder documents missing or QA changes after the deadline; mismatch between "
+        "tender result, contract and payments; consortium members / subcontractors (CON) and e-auctions.\n"
+        "6) RECONCILE & REPORT: a table of findings with amount/date/actor and source_url for every row; distinguish "
+        "official record vs tendermonitor analytics vs directory/profile; report conflicting values with both "
+        "sources; list missing_sources/partial/empty results as 'not verified' (an empty result is not proof of "
+        "absence); say which red flags are present, absent, or unknown; no allegation without evidence — write "
+        "'red flag: … (needs explanation)'. Relay all warnings. For a company background card also call "
+        "business_investigation rules; for a pure legal question use legal_memo / case_analysis.\n"
+        "7) SUBAGENTS: if the host supports them, split independent questions across agents — (a) official tender "
+        "documents/contracts/CMR, (b) tendermonitor risk analytics, (c) bidder registry + ownership + contacts, "
+        "(d) persons/officials + asset declarations + party finance, (e) courts/insolvency/sanctions — then merge "
+        "only cited facts and reconcile conflicts.\n\n" + _RULES
     )
 
 

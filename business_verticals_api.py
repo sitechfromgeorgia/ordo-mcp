@@ -18,7 +18,7 @@ WITHOUT a request, so ``business_search(category="hotel")`` skips all of them at
                     page). ``company()`` adds the developer's website and sales phone.
   * WineGovSource   wine.gov.ge — the National Wine Agency's list of wine companies and cellars:
                     legal form, 9-digit ID code, address, website. Natural persons are left out.
-  * GetWineSource   getwine.ge — an independent catalogue of 681 wineries (one page), by region.
+  * GetWineSource   getwine.ge — an independent catalogue of 684 wineries (one page), by region.
                     ``company()`` adds the winery's website.
   * FixupSource     fixup.ge — car-service listings; only the prerendered pages are readable.
 
@@ -55,7 +55,7 @@ wine.gov.ge     /robots.txt answers HTTP 404 (no rules). ``GET /geo/WineCompanie
                 number, legal form, "საიდენტიფიკაციო კოდი", address, sometimes a website.
 getwine.ge      robots.txt (User-Agent: *): "Content-Signal: search=yes, ai-input=yes, ai-train=yes"; Allow /;
                 Disallow /ka/search, /en/search, /ru/search, /fr/search, /api/, /admin, /*_rsc=. ``GET
-                /ka/wineries`` = all 681 wineries on one page (1.6 MB), ``?region=<slug>`` filters server-side,
+                /ka/wineries`` = all 684 wineries on one page (1.6 MB), ``?region=<slug>`` filters server-side,
                 winery page ``/ka/wineries/<slug>`` (unknown -> 404) has a JSON-LD Organization. The adapter
                 never sends more than one query parameter.
 fixup.ge        robots.txt (User-agent: *): Allow /, /services, /category/*, /service/*, /city/* …; Disallow
@@ -124,8 +124,28 @@ def _name_hit(query: str, *texts) -> bool:
     return all(_fold(w) in hay for w in _low(query).split())
 
 
+_SITE_CITY_NAMES = {"chokhatauri": "ჩოხატაური", "kareli": "ქარელი", "lanchkhuti": "ლანჩხუთი"}
+
+
 def _city_name(slug: str) -> str:
-    return CITIES[slug]["names"][0] if slug in CITIES else slug.replace("-", " ").title()
+    if slug in CITIES:
+        return CITIES[slug]["names"][0]
+    return _SITE_CITY_NAMES.get(slug, slug.replace("-", " ").title())
+
+
+_EMAIL_VALUE = re.compile(r"^[^@\s/]+@[^@\s/]+\.[^@\s/]+$", re.I)
+
+
+def _email_of(value: str) -> str:
+    """An e-mail address in a contact link or its visible text (scheme / mailto: stripped), else ""."""
+    v = (value or "").strip()
+    low = v.lower()
+    if low.startswith("mailto:"):
+        v = v[7:]
+    elif low.startswith(("http://", "https://")):
+        v = v.split("://", 1)[1]
+    v = v.rstrip("/")
+    return v if _EMAIL_VALUE.match(v) else ""
 
 
 class _Vertical(_Catalog):
@@ -171,9 +191,10 @@ class Doc100Source(_Vertical):
     BASE = "https://100doc.ge"
     PAGE_SIZE = 24
     CATS = ("clinic", "dental")
-    # city slugs seen in the site's own data on the check date (site slug = Ordo slug where both exist)
-    SITE_CITIES = ("tbilisi", "batumi", "kutaisi", "kobuleti", "gori", "telavi", "zestaponi", "samtredia", "borjomi",
-                   "gurjaani", "lagodekhi")
+    # all 21 city slugs in the site's own sitemap on the check date (site slug = Ordo slug where both exist)
+    SITE_CITIES = ("akhaltsikhe", "batumi", "borjomi", "chokhatauri", "gori", "gurjaani", "kareli", "khashuri",
+                   "kobuleti", "kutaisi", "lagodekhi", "lanchkhuti", "marneuli", "poti", "rustavi", "samtredia",
+                   "senaki", "tbilisi", "telavi", "zestaponi", "zugdidi")
     _DENTAL = re.compile(r"stomatolog|dent|ortodont|implantolog|სტომატ|დენტ|იმპლანტ|ორთოდონტ|стомат|дент|зуб", re.I)
     _SID = re.compile(r"^[a-z][a-z-]*/[a-z0-9][a-z0-9-]*$")
 
@@ -300,8 +321,10 @@ class MedicardSource(_Vertical):
     API_CAP = 200
     CATS = ("clinic", "dental", "beauty", "fitness")
     CANON = {"clinic": "CLINIC", "dental": "DENTAL", "beauty": "BEAUTY", "fitness": "FITNESS"}
-    # the site's other categories (kit.js CATEGORIES), reachable by their own names
-    SITE_CATS = {"HAIR": ["თმა და ბარბერი", "hair and barber", "hair", "barber"], "NAILS": ["ფრჩხილები", "nails"],
+    # the site's categories and their live kit.js labels (ka + en), reachable by their own names
+    SITE_CATS = {"CLINIC": ["კლინიკა და ექიმები", "clinics and doctors", "clinics"],
+                 "OTHER": ["სხვა", "other"],
+                 "HAIR": ["თმა და ბარბერი", "hair and barber", "hair", "barber"], "NAILS": ["ფრჩხილები", "nails"],
                  "AESTHETIC": ["ესთეტიკა და კოსმეტოლოგია", "aesthetics and cosmetology", "aesthetic", "cosmetology"],
                  "SPA": ["სპა და მასაჟი", "spa and massage", "massage"], "OPTICS": ["ოპტიკა", "optics"],
                  "LAB": ["ლაბორატორია", "laboratory", "lab"], "MIND": ["ფსიქოლოგი", "psychology", "psychologist"],
@@ -314,7 +337,11 @@ class MedicardSource(_Vertical):
              ("მარნეული", "marneuli"), ("გარდაბანი", "gardabani"), ("მცხეთა", "mtskheta"),
              ("სამტრედია", "samtredia"), ("ხაშური", "khashuri"), ("სენაკი", "senaki"), ("ზესტაფონი", "zestafoni"),
              ("წყალტუბო", "tskaltubo"), ("ბორჯომი", "borjomi"), ("სიღნაღი", "sighnaghi"), ("ბოლნისი", "bolnisi"),
-             ("კასპი", "kaspi"), ("გურჯაანი", "gurjaani"))
+             ("კასპი", "kaspi"), ("გურჯაანი", "gurjaani"), ("დედოფლისწყარო", "dedoplistskaro"),
+             ("მესტია", "mestia"))
+    # Russian forms of site towns that are not in CITIES (norm_city() already knows the rest)
+    _TOWN_RU = {"гардабани": "გარდაბანი", "цхалтубо": "წყალტუბო", "болниси": "ბოლნისი",
+                "каспи": "კასპი", "гурджаани": "გურჯაანი"}
     _SID = re.compile(r"^[^\s/?#&]+-[0-9a-f]{6}$")
 
     def _category(self, category):
@@ -325,7 +352,8 @@ class MedicardSource(_Vertical):
         if kind == "canon":
             return self.CANON[key], key, None
         if kind == "site":
-            return key, "", None
+            canon = next((slug for slug, site in self.CANON.items() if site == key), "")
+            return key, canon, None
         return "", "", self._na(f"medicard.ge lists health and beauty places only - category {category!r} is "
                                 "outside it")
 
@@ -333,10 +361,14 @@ class MedicardSource(_Vertical):
         t = _low(city)
         if not t:
             return "", None
+        if t in self._TOWN_RU:
+            return self._TOWN_RU[t], None
         slug = {"zestaponi": "zestafoni"}.get(norm_city(t), norm_city(t)) or t
         for ka, en in self.TOWNS:
             if slug == en or t == ka:
                 return ka, None
+        if slug in CITIES:
+            return CITIES[slug]["names"][0], None
         return "", self._na(f"medicard.ge has no town {city!r} (towns: {', '.join(en for _, en in self.TOWNS)})")
 
     def _row(self, b: dict, full: bool = False) -> dict:
@@ -588,14 +620,22 @@ class WineGovSource(_Vertical):
                 excluded += 1                                           # a natural person: never returned
                 continue
             contacts = re.search(r'<ul class="contactList">(.*?)</ul>', desc.group(1), re.S)
-            hrefs = [_html.unescape(h).strip() for h in re.findall(r'href="([^"]+)"', contacts.group(1) if contacts else "")]
+            body = contacts.group(1) if contacts else ""
+            phones, emails, sites = [], [], []
+            for raw_href, inner in re.findall(r'<a[^>]*\bhref="([^"]*)"[^>]*>(.*?)</a>', body, re.S):
+                href = _html.unescape(raw_href).strip()
+                email = _email_of(href) or _email_of(_text(inner))
+                if email:
+                    emails.append(email)
+                elif href.lower().startswith("tel:"):
+                    phones.append(href[4:])
+                elif href.lower().startswith(("http://", "https://")):
+                    sites.append(href)
             items.append(self._rec(f"{self.BASE}/geo/WineCompaniesAndWineries#inline_{lot.group(1)}", name,
                                    legal_name=f"{form} {name}".strip(), legal_form=form, id_code=code,
                                    categories=["winery", "ღვინის კომპანია / მარანი"], address=address,
-                                   website=next((h for h in hrefs if h.lower().startswith("http")), ""),
-                                   emails=[h for h in hrefs if h.lower().startswith("mailto:")],
-                                   phones=[h[4:] for h in hrefs if h.lower().startswith("tel:")],
-                                   source_id=lot.group(1)))
+                                   website=next((h for h in sites if h.lower().startswith("http")), ""),
+                                   emails=emails, phones=phones, source_id=lot.group(1)))
         return items, excluded
 
     def search(self, category: str = "", city: str = "", query: str = "", page: int = 1) -> dict:
@@ -623,11 +663,17 @@ class WineGovSource(_Vertical):
                              "layout_changed", url=url)
         applied = {"category": "winery", "query": q}
         more = 'rel="next"' in text
-        last = re.search(r'page=(\d+)&(?:amp;)?pageSize=\d+">»»', text)
+        pager = text[text.find('<ul class="pager">'):] if '<ul class="pager">' in text else text
+        last = re.search(r'page=(\d+)&(?:amp;)?pageSize=\d+">»»', pager)
+        if last:
+            total_pages = int(last.group(1))
+        else:                                                        # search pager: numeric links, no »» marker
+            pages = [int(x) for x in re.findall(r'page=(\d+)&(?:amp;)?pageSize=\d+', pager)]
+            total_pages = max(pages) if pages else None
         out = self._result(rows, total=len(rows) if n == 1 and not more else None, page=n, has_more=more, url=url,
                            applied=applied, not_applied=not_applied, note=note)
-        if last:
-            out["total_pages"] = int(last.group(1))
+        if total_pages is not None:
+            out["total_pages"] = total_pages
         out.update(raw_rows=len(rows) + excluded, excluded_natural_persons=excluded)
         return out
 
@@ -659,7 +705,7 @@ class GetWineSource(_Vertical):
     HOST = "getwine.ge"
     LABEL = "getwine.ge — independent catalogue of Georgian wineries"
     ACCESS = "html+jsonld"
-    COVERAGE = "Georgian wineries, 681 (Kakheti ~350, Kartli, Imereti, Racha-Lechkhumi and other regions)"
+    COVERAGE = "Georgian wineries, 684 (Kakheti ~350, Kartli, Imereti, Racha-Lechkhumi and other regions)"
     GIVES = ("name", "categories", "region", "description", "website", "socials")
     FILTERS = ("category", "query")
     LIMITS = (f"robots.txt checked {CHECKED} (User-Agent: *): Content-Signal: search=yes, ai-input=yes, ai-train=yes; "

@@ -27,8 +27,8 @@ import sys
 import time
 import urllib.parse
 
-from business_common import (CATEGORIES, CITIES, BusinessSource, jsonld_blocks, norm_city, norm_website,
-                             record, resolve_category)
+from business_common import (CATEGORIES, CITIES, BusinessSource, jsonld_blocks, norm_city, norm_email,
+                             norm_website, record, resolve_category)
 
 CHECKED = "2026-12-16"
 _PERSONAL_NO = re.compile(r"(?<![\d+])\d{11}(?!\d)")
@@ -46,7 +46,7 @@ def _attr(v) -> str:
 
 def _num(v):
     try:
-        f = float(str(v).strip())
+        f = float(str(v).strip(" \t\r\n,;"))
         return round(f, 6) if f else None
     except (TypeError, ValueError):
         return None
@@ -60,6 +60,26 @@ def _as_list(v) -> list:
 
 def _own_site(links) -> str:
     return next((str(x) for x in links if norm_website(x)), "")
+
+
+_SITE_RE = re.compile(r"^(?:https?://)?[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?(?::\d{1,5})?(?:/[^\s]*)?$")
+
+
+def _site_url(value) -> str:
+    """One clean company website URL from a source field, else "". Rejects e-mails, prose,
+    multi-URL strings (comma / whitespace) and social / aggregator links (norm_website -> "")."""
+    s = str(value or "").strip()
+    if not s or len(s) > 300 or "@" in s or any(ch in s for ch in " \t\r\n,;\"'<>()"):
+        return ""
+    if not _SITE_RE.match(s):
+        return ""
+    try:
+        host = urllib.parse.urlsplit(s if "://" in s else "https://" + s).hostname or ""
+    except ValueError:
+        return ""
+    if "." not in host or host.startswith(".") or host.endswith(".") or ".." in host:
+        return ""
+    return norm_website(s)
 
 
 class _ExtraDir(BusinessSource):
@@ -138,11 +158,13 @@ class InfoAjaraSource(_ExtraDir):
     }
     # live /api/v1/information-base/lookups/municipalities (2026-12-16)
     MUNICIPALITIES = {
-        1: ("ბათუმი", "batumi"), 2: ("გონიო", "gonio"), 3: ("კვარიათი", "kvariati"),
-        4: ("სარფი", "sarpi"), 5: ("ქობულეთი", "kobuleti"), 7: ("ხელვაჩაური", "khelvachauri"),
-        8: ("ქედა", "keda"), 9: ("შუახევი", "shuakhevi"), 10: ("ხულო", "khulo"),
-        11: ("ჩაქვი", "chakvi"), 15: ("გოდერძი", "goderdzi"), 16: ("გომარდული", "gomarduli"),
-        17: ("ჩირუხი", "chirukhi"),
+        1: ("ბათუმი", "batumi", "Батуми"), 2: ("გონიო", "gonio", "Гонио"),
+        3: ("კვარიათი", "kvariati", "Квариати"), 4: ("სარფი", "sarpi", "Сарпи"),
+        5: ("ქობულეთი", "kobuleti", "Кобулети"), 7: ("ხელვაჩაური", "khelvachauri", "Хелвачаури"),
+        8: ("ქედა", "keda", "Кеда"), 9: ("შუახევი", "shuakhevi", "Шуахеви"),
+        10: ("ხულო", "khulo", "Хуло"), 11: ("ჩაქვი", "chakvi", "Чакви"),
+        15: ("გოდერძი", "goderdzi", "Годердзи"), 16: ("გომარდული", "gomarduli", "Гомардули"),
+        17: ("ჩირუხი", "chirukhi", "Чирухи"),
     }
 
     def _muni(self, city: str):
@@ -150,9 +172,10 @@ class InfoAjaraSource(_ExtraDir):
         slug = norm_city(t)
         if slug and CITIES[slug]["region"] != "adjara":
             return None, "", f"infoajara.com covers Adjara only; '{city}' is in '{CITIES[slug]['region']}'"
-        names = set(CITIES[slug]["names"]) if slug else set()
-        for mid, (ka, en) in self.MUNICIPALITIES.items():
-            if ka in names or t in (ka, en):
+        names = {n.lower() for n in CITIES[slug]["names"]} if slug else set()
+        for mid, names_tuple in self.MUNICIPALITIES.items():
+            ka = names_tuple[0]
+            if ka in names or t in {n.lower() for n in names_tuple}:
                 return mid, ka, None
         return None, "", f"infoajara.com has no Adjara municipality '{city}'"
 
@@ -162,20 +185,20 @@ class InfoAjaraSource(_ExtraDir):
             return self._err("page must be an integer >= 1", "bad_input")
         cat_raw = " ".join(str(category or "").strip().lower().split())
         q = " ".join(str(query or "").split())
-        ep = ""
         if cat_raw:
             slug = resolve_category(cat_raw)
             ep = self.CATEGORY_MAP.get(slug) or (cat_raw if cat_raw in self.ENDPOINT_LABELS else "")
             if not ep:
                 return self._na(f"infoajara.com covers hotels, restaurants, travel agencies, entertainments and "
                                 f"transports only (not '{category}')")
+            endpoints = [ep]
         elif q:
-            ep = "hotels"
+            endpoints = list(self.ENDPOINT_LABELS)      # a name-only search asks every endpoint
         else:
             return self._err("infoajara.com needs a category or a query", "bad_input")
 
         params = [("perPage", self.PAGE_SIZE), ("page", p)]
-        applied = {"category": ep}
+        applied = {"category": endpoints[0] if len(endpoints) == 1 else "all"}
         if str(city or "").strip():
             mid, mname, reason = self._muni(city)
             if reason:
@@ -185,52 +208,63 @@ class InfoAjaraSource(_ExtraDir):
         if q:
             params.append(("search", q[:200]))
             applied["query"] = q
-        url = f"{self.BASE}/api/v1/information-base/{ep}?" + urllib.parse.urlencode(params)
-        raw, err = self._get(url, headers={"Accept": "application/json"})
-        if err:
-            return err
-        try:
-            payload = json.loads(raw)
-        except ValueError:
-            return self._layout("API did not return JSON", url)
-        if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
-            return self._layout("JSON has no 'data' array", url)
 
-        items = []
-        for row in payload["data"]:
-            if not isinstance(row, dict):
-                continue
-            name = _text(row.get("name_ka") or row.get("name_en") or row.get("name_ru"))
-            if not name:
-                continue
-            muni = row.get("municipality") if isinstance(row.get("municipality"), dict) else {}
-            street = row.get("street") if isinstance(row.get("street"), dict) else {}
-            village = row.get("village") if isinstance(row.get("village"), dict) else {}
-            cat_obj = row.get("category") if isinstance(row.get("category"), dict) else {}
-            city_name = _text(muni.get("name_ka") or muni.get("name_en"))
-            addr_parts = [_text(village.get("name_ka")), _text(street.get("name_ka")),
-                          str(row.get("address_number") or "").strip()]
-            address = ", ".join(x for x in addr_parts if x)
-            phones = [str(row.get(k)) for k in ("phone", "mobile") if row.get(k)]
-            site_val = str(row.get("website") or row.get("website_link") or "").strip()
-            cats = [c for c in (_text(cat_obj.get("name_ka")), self.ENDPOINT_LABELS.get(ep, "")) if c]
-            cats = list(dict.fromkeys(cats))
-            desc = _text(row.get("text_ka") or row.get("text_en") or row.get("additional_info"))
-            rid = row.get("id")
-            items.append(self._rec(
-                f"{self.BASE}/information-base/{ep}#id-{rid}" if rid else f"{self.BASE}/information-base/{ep}",
-                name, categories=cats, city=city_name, region="adjara", address=address,
-                phones=phones, emails=[str(row.get("email"))] if row.get("email") else [],
-                website=site_val if norm_website(site_val) else "",
-                socials=[site_val] if site_val and not norm_website(site_val) else [],
-                director=_text(row.get("manager")), description=desc,
-                lat=_num(row.get("lat")), lon=_num(row.get("long")),
-                source_id=f"{ep}/{rid}" if rid is not None else "",
-            ))
-        total = payload.get("total")
-        last_page = payload.get("last_page") or 1
-        return self._result(items, total=total, page=p, has_more=p < last_page, url=url, applied=applied,
-                            note="Official Adjara Tourism Products Development Agency information base (infoajara.com).")
+        urls, items, totals, has_more = [], [], [], False
+        for ep in endpoints:
+            url = f"{self.BASE}/api/v1/information-base/{ep}?" + urllib.parse.urlencode(params)
+            urls.append(url)
+            raw, err = self._get(url, headers={"Accept": "application/json"})
+            if err:
+                return err
+            try:
+                payload = json.loads(raw)
+            except ValueError:
+                return self._layout("API did not return JSON", url)
+            if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
+                return self._layout("JSON has no 'data' array", url)
+            totals.append(payload.get("total") if isinstance(payload.get("total"), int) else None)
+            last_page = payload.get("last_page") or 1
+            has_more = has_more or p < last_page
+            for row in payload["data"]:
+                if not isinstance(row, dict):
+                    continue
+                name = _text(row.get("name_ka") or row.get("name_en") or row.get("name_ru"))
+                if not name:
+                    continue
+                muni = row.get("municipality") if isinstance(row.get("municipality"), dict) else {}
+                street = row.get("street") if isinstance(row.get("street"), dict) else {}
+                village = row.get("village") if isinstance(row.get("village"), dict) else {}
+                cat_obj = row.get("category") if isinstance(row.get("category"), dict) else {}
+                city_name = _text(muni.get("name_ka") or muni.get("name_en"))
+                addr_parts = [_text(village.get("name_ka")), _text(street.get("name_ka")),
+                              str(row.get("address_number") or "").strip()]
+                address = ", ".join(x for x in addr_parts if x)
+                phones = [str(row.get(k)) for k in ("phone", "mobile") if row.get(k)]
+                raw_sites = [str(row.get(k) or "").strip() for k in ("website", "website_link") if row.get(k)]
+                site_val = next((_site_url(x) for x in raw_sites if _site_url(x)), "")
+                emails = [str(row.get("email"))] if row.get("email") else []
+                for x in raw_sites:                    # an e-mail published in the website field
+                    e = norm_email(x)
+                    if e and e not in emails:
+                        emails.append(e)
+                cats = [c for c in (_text(cat_obj.get("name_ka")), self.ENDPOINT_LABELS.get(ep, "")) if c]
+                cats = list(dict.fromkeys(cats))
+                desc = _text(row.get("text_ka") or row.get("text_en") or row.get("additional_info"))
+                rid = row.get("id")
+                items.append(self._rec(
+                    f"{self.BASE}/information-base/{ep}#id-{rid}" if rid else f"{self.BASE}/information-base/{ep}",
+                    name, categories=cats, city=city_name, region="adjara", address=address,
+                    phones=phones, emails=emails, website=site_val, socials=raw_sites,
+                    director=_text(row.get("manager")), description=desc,
+                    lat=_num(row.get("lat")), lon=_num(row.get("long")),
+                    source_id=f"{ep}/{rid}" if rid is not None else "",
+                ))
+        total = sum(totals) if totals and all(isinstance(t, int) for t in totals) else None
+        out = self._result(items, total=total, page=p, has_more=has_more, url=urls[0], applied=applied,
+                           note="Official Adjara Tourism Products Development Agency information base (infoajara.com).")
+        if len(urls) > 1:
+            out["source_urls"] = urls
+        return out
 
 
 # ══════════════════════════════════════════════════════════════
@@ -297,6 +331,10 @@ class PhonebookSource(_ExtraDir):
         "mestia": "mestiis-munitsipaliteti",
     }
 
+    TBILISI_DISTRICTS = ("chughuretis-raioni", "didubis-raioni", "dzveli-tbilisis-raioni", "gldanis-raioni",
+                         "isnis-raioni", "krtsanisis-raioni", "mtatsmindis-raioni", "nadzaladevis-raioni",
+                         "saburtalos-raioni", "samgoris-raioni", "vakis-raioni")
+
     def search(self, category: str = "", city: str = "", query: str = "", page: int = 1) -> dict:
         p = self._page_no(page)
         if p is None:
@@ -330,7 +368,9 @@ class PhonebookSource(_ExtraDir):
             return err
 
         items = []
-        for art in re.findall(r'<article\s+class="co[^"]*"[^>]*>(.*?)</article>', html, re.S):
+        for open_tag, art in re.findall(r'(<article\b[^>]*>)(.*?)</article>', html, re.S):
+            if not re.search(r'class="co[^"]*"', open_tag):
+                continue
             m = re.search(r'href="(?:https://phonebook\.ge)?/company/([^"?#]+)"[^>]*>(.*?)</a>', art, re.S)
             if not m:
                 continue
@@ -340,22 +380,39 @@ class PhonebookSource(_ExtraDir):
             idm = re.search(r"-(\d{9})$", comp_slug)
             id_code = idm.group(1) if idm else ""
             cat_m = re.search(r'href="(?:https://phonebook\.ge)?/category/[^"]+"[^>]*>(.*?)</a>', art, re.S)
-            city_m = re.search(r'href="(?:https://phonebook\.ge)?/city/[^"]+"[^>]*>(.*?)</a>', art, re.S)
+            city_m = re.search(r'href="(?:https://phonebook\.ge)?/city/([^"/]+)"[^>]*>(.*?)</a>', art, re.S)
+            city_name = _text(city_m.group(2)) if city_m else ""
+            if city_m and city_m.group(1) in self.TBILISI_DISTRICTS:
+                city_name = CITIES["tbilisi"]["names"][0]
             addr_m = re.search(r'<div class="addr"[^>]*>(.*?)</div>', art, re.S)
             phones = [_attr(x) for x in re.findall(r'href="tel:([^"]+)"', art)]
+            site = ""
+            site_m = re.search(r'<a[^>]*class="btn sm"[^>]*href="(https?://[^"]+)"', art, re.I)
+            if site_m:
+                site = norm_website(_attr(site_m.group(1)))
+            if not site:
+                dc = re.search(r'data-company="([^"]*)"', art)
+                if dc:
+                    try:
+                        card = json.loads(_attr(dc.group(1)))
+                    except ValueError:
+                        card = None
+                    if isinstance(card, dict):
+                        site = norm_website(str(card.get("website") or ""))
             items.append(self._rec(
                 f"{self.BASE}/company/{comp_slug}", name, id_code=id_code,
                 categories=[_text(cat_m.group(1))] if cat_m else [],
-                city=_text(city_m.group(1)) if city_m else "",
+                city=city_name,
                 address=_text(addr_m.group(1)) if addr_m else "",
-                phones=phones, source_id=comp_slug,
+                phones=phones, website=site, source_id=comp_slug,
             ))
         tm = re.search(r"(\d[\d\s,]*)\s*კომპანია", html)
         total = int(re.sub(r"\D", "", tm.group(1))) if tm else (len(items) if items else None)
         if not items and total is None and "კომპანია ვერ" not in html and "ვერ მოიძებნა" not in html:
             return self._layout("no company cards or counter found", url)
         has_more = (f"?page={p + 1}" in html) or (isinstance(total, int) and p * self.PAGE_SIZE < total)
-        note = "Listing cards carry 9-digit ID code, phone and address; call company(source_id) for email and website."
+        note = ("Listing cards carry 9-digit ID code, phone, address and website; "
+                "call company(source_id) for e-mail and socials.")
         return self._result(items, total=total or 0, page=p, has_more=has_more, url=url, applied=applied,
                             not_applied=not_applied, note=note)
 
@@ -377,7 +434,12 @@ class PhonebookSource(_ExtraDir):
         geo = lb.get("geo") if isinstance(lb.get("geo"), dict) else {}
         same = [str(x) for x in _as_list(lb.get("sameAs")) if isinstance(x, str)]
         site = _own_site(same)
-        city = _text(addr.get("addressRegion")) or _text(addr.get("addressLocality"))
+        loc = _text(addr.get("addressLocality"))
+        reg = _text(addr.get("addressRegion"))
+        if reg == CITIES["tbilisi"]["names"][0] or (loc and loc.endswith("რაიონი")):
+            city = CITIES["tbilisi"]["names"][0]
+        else:
+            city = loc or reg
         rec = self._rec(
             url, _text(lb.get("name")), legal_name=_text(lb.get("legalName")),
             id_code=str(lb.get("taxID") or ""), city=city, address=_text(addr.get("streetAddress")),
@@ -402,7 +464,9 @@ class KompasSource(_ExtraDir):
     TIER = 1
     DEFAULT = True
     ACCESS = "html+jsonld"
-    COVERAGE = "nationwide Georgian business directory across major cities (Tbilisi, Batumi, Kutaisi, Kobuleti, Telavi, Gudauri, Borjomi, Bakuriani, Gori, Akhaltsikhe)"
+    COVERAGE = ("nationwide Georgian business directory across 18 cities (Tbilisi, Batumi, Kutaisi, Kobuleti, "
+                "Telavi, Gudauri, Borjomi, Bakuriani, Gori, Akhaltsikhe, Rustavi, Zugdidi, Mtskheta, Sighnaghi, "
+                "Mestia, Samtredia, Poti, Kazbegi)")
     GIVES = ("name", "categories", "city", "address", "phones", "emails", "website", "socials",
              "description", "lat", "lon")
     FILTERS = ("category", "city")
@@ -425,7 +489,9 @@ class KompasSource(_ExtraDir):
     CITY_MAP = {
         "tbilisi": "tbilisi", "batumi": "batumi", "kutaisi": "kutaisi", "kobuleti": "kobuleti",
         "telavi": "telavi", "gudauri": "gudauri", "borjomi": "borjomi", "bakuriani": "bakuriani",
-        "gori": "gori", "akhaltsikhe": "akhaltsikhe",
+        "gori": "gori", "akhaltsikhe": "akhaltsikhe", "rustavi": "rustavi", "zugdidi": "zugdidi",
+        "mtskheta": "mtskheta", "sighnaghi": "sighnaghi", "mestia": "mestia",
+        "samtredia": "samtredia", "poti": "poti", "stepantsminda": "kazbegi",
     }
 
     def search(self, category: str = "", city: str = "", query: str = "", page: int = 1) -> dict:
@@ -569,6 +635,8 @@ class IbnSource(_ExtraDir):
         cat_slug = self.CATEGORY_MAP.get(slug) or (cat_raw if cat_raw in self.CATEGORY_MAP.values() else "")
         if not cat_slug:
             return self._na(f"ibn.ge has no category mapped for '{category}'")
+        if str(city or "").strip():
+            return self._na("ibn.ge company cards publish no city or address; a city filter is not supported")
 
         url = f"{self.BASE}/companies/{cat_slug}/"
         html, err = self._get(url)
@@ -603,9 +671,8 @@ class IbnSource(_ExtraDir):
                 socials=[site] if site and not norm_website(site) else [],
                 description=desc,
             ))
-        not_applied = ["city"] if str(city or "").strip() else []
         return self._result(items, total=len(items), page=1, has_more=False, url=url,
-                            applied={"category": cat_slug, "query": q}, not_applied=not_applied,
+                            applied={"category": cat_slug, "query": q},
                             note="Curated category list (names, websites, descriptions); no city filter upstream.")
 
 

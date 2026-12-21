@@ -1,0 +1,18 @@
+{
+ "businesses": [
+  {
+   "id": "bk-example01",
+   "slug": "example-optics-abc123",
+   "name": "Example Optics",
+   "category": "OPTICS",
+   "categoryLabel": "ოპტიკა",
+   "tags": ["optician"],
+   "address": "მაგალითის ქუჩა 1",
+   "city": "მესტია",
+   "lat": 43.05,
+   "lng": 42.7,
+   "phone": "+995555000061"
+  }
+ ],
+ "mode": "list"
+}

@@ -98,8 +98,21 @@ NEEDS_CODE = "needs the company's 9-digit ID code (none was given or found)"
 
 def _fetch_public(url: str, max_bytes: int = 0):
     """One guarded GET -> (text, final_url, status, None) or (None, url, status, error): the
-    business layer's own fetcher (SSRF guard, honest UA, 15 s, 1 MB); nothing is duplicated here."""
+    business layer's own fetcher (SSRF guard, honest UA, 15 s, 1 MB); nothing is duplicated here.
+    The result also carries `.headers` (or a 5th dict element in a test fake)."""
     return BusinessSearch._fetch_public(BusinessSearch, url, max_bytes)
+
+
+def _fetch_headers(result) -> dict:
+    headers = getattr(result, "headers", None)
+    if isinstance(headers, dict):
+        return headers
+    try:
+        if len(result) >= 5 and isinstance(result[4], dict):
+            return result[4]
+    except TypeError:
+        pass
+    return {}
 
 
 def _metas(page: str) -> list:
@@ -251,7 +264,8 @@ class BusinessDossier:
                    "gaps": ["robots_disallowed"],
                    "note": "the site's robots.txt does not allow reading it: nothing was fetched"}
         fail = {"url": site, "reachable": False}
-        text, _, status, err = _fetch_public(f"{p.scheme}://{p.netloc}/robots.txt", 200_000)
+        fetched = _fetch_public(f"{p.scheme}://{p.netloc}/robots.txt", 200_000)
+        text, _, status, err = fetched[:4]
         if status in (401, 403):
             return blocked
         if err and not (status and 400 <= status < 500 and status != 429):      # another 4xx = no robots.txt
@@ -261,7 +275,9 @@ class BusinessDossier:
         if not rp.can_fetch(bc.UA, site):
             return blocked
         time.sleep(self.PAUSE)
-        page, final, status, err = _fetch_public(site)
+        home = _fetch_public(site)
+        headers = _fetch_headers(home)
+        page, final, status, err = home[:4]
         if err:
             return {**err, **fail, "step": "home page"}
         if bc.looks_like_challenge(page):
@@ -279,16 +295,18 @@ class BusinessDossier:
             contact = {"url": link, "skipped": "robots_disallowed"}
         elif link:
             time.sleep(self.PAUSE)
-            got, final2, status2, err2 = _fetch_public(link)
+            contact_res = _fetch_public(link)
+            got, final2, status2, err2 = contact_res[:4]
             if err2:
                 contact = {"url": link, **err2}
             else:
                 page2 = got
+                headers = {**headers, **_fetch_headers(contact_res)}
                 pages.append({"url": final2, "http_status": status2})
         out = {"url": site, "final_url": final, "domain": norm_domain(final) or norm_domain(site), "reachable": True,
                "http_status": status, "redirected": final.rstrip("/") != site.rstrip("/"),
                "robots_disallowed": False, "pages_fetched": pages,
-               **analyze_website_html(page, final, None, page2, final2)}
+               **analyze_website_html(page, final, headers, page2, final2)}
         if contact:
             out["contact_page"] = contact
         return out

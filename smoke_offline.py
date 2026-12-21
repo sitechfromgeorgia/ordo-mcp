@@ -78,7 +78,7 @@ def check_mcp_tool_registry():
         print(f"skip MCP tool registry: {exc}")
         return
     tools = asyncio.run(mcp_server.app.list_tools())
-    assert len(tools) == 263, f"expected 263 tools, found {len(tools)}"
+    assert len(tools) == 274, f"expected 274 tools, found {len(tools)}"
 
 
 def main():

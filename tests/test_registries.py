@@ -9,6 +9,7 @@ to large companies — no personal data). Run from the repo root:
 """
 
 import json
+import re
 import sys
 import urllib.parse
 from datetime import date, timedelta
@@ -22,6 +23,11 @@ from registries_api import (CompanyInfoAPI, CompanyRegistryAPI, GeostatRegisterA
                             ProcurementListsAPI, PropertyRegistryAPI)
 
 BOG = "204378869"
+FIX_REG = Path(__file__).resolve().parent / "fixtures" / "registries"
+
+
+def fx_reg(name: str) -> str:
+    return (FIX_REG / name).read_text(encoding="utf-8")
 
 
 # ── synthetic page builders ─────────────────────────────────────
@@ -113,6 +119,26 @@ def _enreg(monkeypatch, pages):
     return api, sent
 
 
+def _enreg_detail(monkeypatch, detail=None, *, home="<html>session</html>", search_page=None):
+    """Stub CompanyRegistryAPI._fetch: new_index GET, optional search POST, detail GET."""
+    api = CompanyRegistryAPI(rate_limit=0)
+    calls = []
+
+    def fake_fetch(url, data=None, headers=None, retries=2):
+        calls.append(("POST" if data is not None else "GET", url, dict(data or {})))
+        if data is None and "new_index" in url:
+            return home
+        if data is not None:
+            return (search_page if search_page is not None
+                    else enreg_page([], 0) + "ჩანაწერები არ მოიძებნა")
+        if "show_legal_person" in url:
+            return detail if detail is not None else fx_reg("enreg_detail.html")
+        return "<html>unexpected</html>"
+
+    monkeypatch.setattr(api, "_fetch", fake_fetch)
+    return api, calls
+
+
 def test_applications_send_exclusive_end_and_report_inclusive_period(monkeypatch):
     api, sent = _enreg(monkeypatch, {1: enreg_page([app_row(1, "B26000001")], 1)})
     res = api.search_applications("2026-11-18", "2026-11-18")
@@ -198,6 +224,143 @@ def test_search_applicants_fields_and_match(monkeypatch):
     res = api.search_applicants(first_name="გიორგი", last_name="ტესტაძე")
     assert sent[-1]["s_people_firstname"] == "გიორგი" and res["items"][0]["match"] == "name_only"
     assert "error" in api.search_applicants(first_name="გიორგი")
+
+
+def test_scrub_personal_numbers_spaced_dashed_and_codes():
+    raw = "PN: 000 000 000 00 / 000-000000-00; code 200000001; long 123456789012; app B26000001"
+    out = ra._scrub_personal_numbers(raw)
+    assert "000 000 000 00" not in out and "000-000000-00" not in out and out.count("[redacted]") == 2
+    assert "200000001" in out and "123456789012" in out and "B26000001" in out
+    nested = ra._scrub_personal_numbers({"a": ["x 00000000000 y"], "b": 5, "url": "https://x/?bid=abc12"})
+    assert nested["a"][0] == "x [redacted] y" and nested["b"] == 5 and nested["url"] == "https://x/?bid=abc12"
+
+
+def test_company_detail_fields_apps_docs_bounded_and_no_personal_numbers(monkeypatch):
+    api, calls = _enreg_detail(monkeypatch)
+    res = api.company_detail(900001, applications_limit=2, documents_limit=5)
+    assert calls[0][0] == "GET" and "new_index" in calls[0][1]
+    assert calls[-1][0] == "GET" and "c=app&m=show_legal_person&legal_code_id=900001" in calls[-1][1]
+    assert res["found"] is True and res["registry_id"] == 900001
+    assert res["id_code"] == "200000001" and res["name"] == "შპს ტესტ ჰოლდინგი"
+    assert res["legal_form"] == "შეზღუდული პასუხისმგებლობის საზოგადოება"
+    assert res["registration_number"] == "01/1-001" and res["registration_date"] == "15 მარტი 2020"
+    assert res["status"] == "აქტიური"
+    assert res["law_compliance"].startswith("მოყვანილია")
+    assert res["other_fields"] == {"დამატებითი ინფორმაცია": "ტესტ მნიშვნელობა"}
+    assert "personal_number" not in res
+    assert len(res["applications"]) == 2 and res["applications_total"] == 4
+    assert res["applications_truncated"] is True
+    app = res["applications"][0]
+    assert app["app_id"] == 5000001 and app["reg_number"] == "B26000001"
+    assert app["service"] == "სუბიექტის რეგისტრირებულ მონაცემებში ცვლილების რეგისტრაცია"
+    assert app["status"].startswith("სარეგისტრაციო") and app["date"] == "02 დეკემბერი 2026"
+    assert app["link"] == ("https://enreg.reestri.gov.ge/_dea/main.php?c=app&m=show_app&app_id=5000001"
+                           "&parent=personPage&personID=")
+    assert len(res["documents"]) == 5 and res["documents_total"] == 6
+    assert res["documents_truncated"] is True
+    assert [d["url"] for d in res["documents"]] == [
+        "https://bs.napr.gov.ge/GetBlob?pid=400&bid=TESTCHARTER",
+        "https://bs.napr.gov.ge/GetBlob?pid=400&bid=TESTSCAN1",
+        "https://bs.napr.gov.ge/GetBlob?pid=400&bid=TESTSCAN2",
+        "https://bs.napr.gov.ge/GetBlob?pid=400&bid=TESTSEC1D1",
+        "https://bs.napr.gov.ge/GetBlob?pid=400&bid=TESTSEC1D2",
+    ]
+    assert res["documents"][0]["label"] == "კონსოლიდირებული წესდება/სადამფუძნებლო შეთანხმება"
+    assert res["documents"][1]["category"] == "სკანირებული დოკუმენტები"
+    assert res["documents"][1]["label"] == "scan_test_1.djvu" and res["documents"][1]["date"] == ""
+    assert res["documents"][3]["category"] == "ტესტ კაპიტალის დოკუმენტები"
+    assert res["documents"][3]["date"] == "05.10.2022"
+    assert res["documents"][4]["label"] == "დოკუმენტი [redacted].pdf"
+    dump = json.dumps(res, ensure_ascii=False)
+    assert "000 000 000 00" not in dump and "000-000000-00" not in dump
+    assert not re.search(r"\d{11}", dump)
+    assert "<" not in json.dumps({k: v for k, v in res.items() if k != "warning"}, ensure_ascii=False)
+    # the card already parsed once must not hit new_index again
+    before = len(calls)
+    res2 = api.company_detail(900001, applications_limit=500, documents_limit=500)
+    assert len(calls) == before + 1 and calls[-1][0] == "GET"
+    assert res2["applications_total"] == 4 and len(res2["applications"]) == 4
+    assert res2["applications_truncated"] is False and res2["documents_truncated"] is False
+    assert len(res2["documents"]) == 6
+    assert res2["documents"][5]["category"] == "ტესტ შემადგენლობის დოკუმენტი"
+    assert res2["documents"][5]["label"] == "doc_test_3.pdf" and res2["documents"][5]["date"] == "07.07.2024"
+
+
+def test_company_detail_unknown_id_and_layout_changes(monkeypatch):
+    api, calls = _enreg_detail(monkeypatch, detail=fx_reg("enreg_detail_empty.html"))
+    res = api.company_detail(999999999)
+    assert res["found"] is False and res["registry_id"] == 999999999
+    assert "search_companies" in res["note"] and "error" not in res and "status" not in res
+    assert len(calls) == 2
+    api, _ = _enreg_detail(monkeypatch, detail="<html><body>maintenance</body></html>")
+    res = api.company_detail(900001)
+    assert "error" in res and "not recognised" in res["error"] and "layout" in res["error"]
+    broken_apps = fx_reg("enreg_detail.html").replace("განცხადებები", "XXX")
+    api, _ = _enreg_detail(monkeypatch, detail=broken_apps)
+    assert "layout" in api.company_detail(900001)["error"]
+    broken_docs = fx_reg("enreg_detail.html").replace("სკანირებული დოკუმენტები", "XXX")
+    api, _ = _enreg_detail(monkeypatch, detail=broken_docs)
+    assert "document links that were not parsed" in api.company_detail(900001)["error"]
+
+
+def test_company_detail_captcha_gate_is_structured_error(monkeypatch):
+    api, calls = _enreg_detail(monkeypatch, detail=fx_reg("enreg_detail_captcha.html"))
+    res = api.company_detail(900001)
+    assert res.get("captcha_required") is True and "CAPTCHA" in res["error"]
+    assert res["source_url"].endswith("legal_code_id=900001")
+    assert len(calls) == 2
+
+
+def test_company_detail_session_http_and_rate_limit_errors(monkeypatch):
+    api, calls = _enreg_detail(monkeypatch, home="ERROR: HTTP Error 503: Service Unavailable")
+    res = api.company_detail(900001)
+    assert "error" in res and "session bootstrap" in res["error"]
+    assert api._session is False and len(calls) == 1
+    api, _ = _enreg_detail(monkeypatch, detail="ERROR: HTTP Error 404: Not Found")
+    res = api.company_detail(900001)
+    assert "404" in res["error"] and "not found" in res["error"]
+    api, _ = _enreg_detail(monkeypatch, detail="ERROR: HTTP Error 429: Too Many Requests")
+    res = api.company_detail(900001)
+    assert "429" in res["error"] and "rate-limited" in res["error"]
+    api, _ = _enreg_detail(monkeypatch, detail="ERROR: HTTP Error 500: Server Error")
+    assert "request failed" in api.company_detail(900001)["error"]
+
+
+def test_company_detail_validation_refuses_before_any_request(monkeypatch):
+    api, calls = _enreg_detail(monkeypatch)
+    for bad in (None, 0, -1, "abc", True, "", "1.5"):
+        res = api.company_detail(bad)
+        assert "error" in res and "registry_id" in res["error"]
+    assert "applications_limit" in api.company_detail(900001, applications_limit=0)["error"]
+    assert "documents_limit" in api.company_detail(900001, documents_limit=501)["error"]
+    assert "applications_limit" in api.company_detail(900001, applications_limit=True)["error"]
+    assert calls == []
+
+
+def test_company_detail_by_id_code_resolves_validates_and_misses(monkeypatch):
+    search_page = enreg_page([company_row(900001, "200000001", "შპს ტესტ ჰოლდინგი")], 1)
+    api, calls = _enreg_detail(monkeypatch, search_page=search_page)
+    res = api.company_detail_by_id_code("200000001", applications_limit=1, documents_limit=1)
+    assert [c[0] for c in calls] == ["GET", "POST", "GET"]
+    assert calls[1][2]["m"] == "find_legal_persons"
+    assert calls[1][2]["s_legal_person_idnumber"] == "200000001"
+    assert res["found"] is True and res["id_code"] == "200000001" and res["registry_id"] == 900001
+    assert len(res["applications"]) == 1 and len(res["documents"]) == 1
+    assert "error" in api.company_detail_by_id_code("123")
+    api2, calls2 = _enreg_detail(monkeypatch, search_page=enreg_page([], 0) + "ჩანაწერები არ მოიძებნა")
+    res2 = api2.company_detail_by_id_code("200000002")
+    assert res2["found"] is False and "no entity" in res2["note"]
+    assert len(calls2) == 2 and calls2[-1][0] == "POST"
+    api3, _ = _enreg_detail(monkeypatch, search_page=enreg_page([company_row(0, "200000003", "x")], 1))
+    assert "registry_id" in api3.company_detail_by_id_code("200000003")["error"]
+
+
+def test_company_detail_by_id_code_scrubs_11_digit_query(monkeypatch):
+    api, _ = _enreg_detail(monkeypatch, search_page=enreg_page([], 0) + "ჩანაწერები არ მოიძებნა")
+    res = api.company_detail_by_id_code("99999999999")
+    dump = json.dumps(res, ensure_ascii=False)
+    assert "99999999999" not in dump and not re.search(r"\d{11}", dump)
+    assert res["query"]["id_code"] == "[redacted]"
 
 
 # ── naprweb (real-estate application book) ──────────────────────

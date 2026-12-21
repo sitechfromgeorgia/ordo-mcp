@@ -14,7 +14,7 @@ description: >
 ## Overview
 
 Every module is a stdlib-only wrapper (except `pdf_text.py`, which needs `pypdfium2`) over sites that have no
-official API. `mcp_server.py` exposes them as **263 tools, 3 prompts and 6 resources**. Run it with
+official API. `mcp_server.py` exposes them as **274 tools, 5 prompts and 6 resources**. Run it with
 `uv run mcp_server.py`. Everything below was reverse-engineered; endpoints can change, so every wrapper
 returns `{"error": ...}` (never a silent empty result) when a page does not parse. **An `error` is never "no
 results".** Offline tests: `uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests`.
@@ -591,6 +591,7 @@ Same conventions (`authority_level 1`). `search()` → `{total, page, page_size,
 | `NbgLegalActsAPI` | nbg.gov.ge `/gw/api/pg` (JSON, `Accept-Language: ka`) | ~330 acts in force; PDF/DOCX |
 | `NbgSanctionsAPI` | same gateway | AML/CFT sanctions (~580 since 2020); details only by slug (numeric id → 204) |
 | `NbgSupervisoryMeasuresAPI` | same gateway | individual measures published since 2025; list is HTML inside six CMS pages; `with_text` extracts the PDF |
+| `NbgRegistersAPI` (`nbg_registers_api.py`) | nbg.gov.ge `__NEXT_DATA__` pages for `/licensed-commercial-banks`, `/licensed-microbanks`, `/payment-system/providers`, `/supervision/securities-market-supervision`; gateway `/gw/api/pg/...` for directories/applications; non-bank page links + XLSX download | licensed banks (18), microbanks (2), payment providers (41 + file links), securities participants (11); non-bank register links (2 xlsx + 2 legacy xls; legacy OLE is link-only, MFO `.xlsx` parsed with stdlib zip+XML, ≤5 MB); directories & applications (total ~573, 10/page; `Accept-Language: ka`; optional id_number); 1 h per-instance cache; authority_level 1 reference data |
 | `GnercAPI` | gnerc.org | ~8,100 PDFs since 2003; list needs `formsubmit=1`; no dates in rows (year from the path; dates accepted only for ONE day/month/year); missing PDF = HTTP 500 |
 | `HcojAPI` | hcoj.gov.ge | ~4,500 PDFs; **register frozen at 2023-06-02**; no separate disciplinary corpus |
 | `CivilServiceBureauAPI` | csb.gov.ge (JSON) | ~490 documents 2019–2025 (library, NOT decisions); legal acts duplicate matsne |
@@ -598,8 +599,9 @@ Same conventions (`authority_level 1`). `search()` → `{total, page, page_size,
 NOT implemented: CEC cesko.ge and labour.gov.ge / moh.gov.ge (Cloudflare managed challenge `Cf-Mitigated: challenge`), sis.gov.ge (unreachable), nasp.gov.ge
 (no decisions), NBG Financial Ombudsman (none published).
 
-MCP tools: `comcom_search`, `comcom_get`, `nbg_legal_acts_search`, `nbg_sanctions_search`, `nbg_sanction_get`, `gnerc_search`, `gnerc_get`, `hcoj_search`,
-`hcoj_get`, `csb_library_search`.
+MCP tools: `comcom_search`, `comcom_get`, `nbg_legal_acts_search`, `nbg_sanctions_search`, `nbg_sanction_get`, `nbg_commercial_banks`,
+`nbg_microbanks`, `nbg_payment_providers`, `nbg_securities_participants`, `nbg_nonbank_register_files`, `nbg_register_xlsx_rows`,
+`nbg_directories_applications`, `gnerc_search`, `gnerc_get`, `hcoj_search`, `hcoj_get`, `csb_library_search`.
 
 ---
 
@@ -702,7 +704,8 @@ number; `_cadastral`: dotted code). **Person-capable hits carry `match: id_confi
 | `CompanyRegistryAPI.search_companies` | POST enreg `/_dea/main.php` `m=find_legal_persons` (GET `?m=new_index` first for the session) | id_code / name (>= 4 chars) / legal form / e-mail (needs "@"); pages >= 15 wrap to page 1 (wrapper errors) |
 | `.find_participations` | `m=find_participations2` | `s_participants_orgname` / `_idnumber`, or person `_firstname` / `_lastname` / `_citizenship` (exact whole names) |
 | `.search_applications` | `m=search_app` (`s_app_from_date` / `s_app_to_date` `DD.MM.YYYY`, `s_app_tr_type`) | `APP_TYPES` mirrors the live form (incl. 66 state-forced deregistration, 40/41 dissolution, 48 conformity); `s_app_regnumber` is case-sensitive |
-| `.search_applicants` | `m=search_people` (`s_people_idnumber`, `_firstname`, `_lastname`) | filings BY applicant; `s_people_orgname` is dead; subject company only on the CAPTCHA page |
+| `.search_applicants` | `m=search_people` (`s_people_idnumber`, `_firstname`, `_lastname`) | filings BY applicant; `s_people_orgname` is dead; subject company is available from `.company_detail` (the old CAPTCHA note is stale) |
+| `.company_detail` / `.company_detail_by_id_code` | `m=new_index` session → `c=app&m=show_legal_person&legal_code_id=<registry_id>` | anonymous public entity card (name, legal form, registration number/date, status, single-person-enterprise info, charter/law-compliance), `applications` (bounded, app_id/reg_number/service/status/date/link — links are NOT fetched) and `documents` (`bs.napr.gov.ge/GetBlob` links, no download helper); the enreg CAPTCHA was removed upstream (site JS sends `enteredCaptcha=1`); `show_app` applicant PII is deliberately excluded; all output strings are scrubbed of 11-digit personal numbers; a re-enabled CAPTCHA returns `captcha_required` |
 | `PropertyRegistryAPI.parcel` | POST maps.gov.ge `/map/portal/search` → GET `/lr/bo/mg/getinfo.alpha?lbl=` | owners + documents (`bs.napr.gov.ge/GetBlob` PDF extracts); only 5-segment parcel codes have a card; `maps.napr.gov.ge` fails TLS |
 | `.applications` | POST naprweb `/api/search` JSON (dates `DD-MM-YYYY`) | `regno` 6 digits = sequence in every year; ID windows <= 92 days (default 90), name/address default 3 days (max 7); 60 s gateway cut — organisation names in `person` time out; unknown cadastral → `found=false` |
 | `LienRegistryAPI.search` / `.applications` | naprlmr `/api/searchlien`, `/api/searchapp` | `flType` 1 seizure / 3 prohibition / 7 registration prohibition / 2 tax lien; `flObject` = cadastral PREFIX; `flName` = AND of word substrings (any order); `flPerson` = ordered phrase or ID code; `flSubjectType` required |
@@ -718,11 +721,11 @@ number; `_cadastral`: dotted code). **Person-capable hits carry `match: id_confi
 | `CompanyInfoAPI.search_companies` / `.company` / `.search_people` / `.person` | api.companyinfo.ge `corporations/search`, `getcorporation/{idCode}` → `corporations/{id}` + `company-info/{id}` + `corporation-person-info/{id}`, `people/search?name=\|idNumber=`, `people/{id}` | TI Georgia monthly NAPR mirror; ~1 req/s; individual entrepreneurs excluded and `/uploads/` links scrubbed (robots); unknown ids: empty body / null shell / HTTP 500; full personal numbers returned; `status` is an exact-text filter |
 | `GeostatRegisterAPI.search` / `.company` / `.activity_codes` / `.regions` / `.legal_forms` | br-api.geostat.ge `/api/documents`, `/representatives`, `/full-name-web`, `/address-web`, `/activities`, `/locations/regions` | `X-RateLimit-Limit` 300 per 60 s on entity endpoints, 600 on lookups — 0.4 s spacing; filters `identificationNumber`, `organizationName`, `activityCode` (no section letter), `legalAddressRegion`, `legalForm`, `size`, `isActive`, head / partner name; `size=4` and `isActive=false` are no-ops; `/representatives` has no paging; cite საქსტატი |
 
-**Deliberately NOT wrapped (CAPTCHA / login / Cloudflare / robots):** enreg `show_legal_person` / `show_app` / extracts; naprweb and naprlmr `/api/app/{id}`; the NBE debtors registry and execution search (reCAPTCHA v3);
+**Deliberately NOT wrapped (CAPTCHA / login / Cloudflare / robots):** enreg `show_app` (applicant PII; `show_legal_person` is now wrapped anonymously as `.company_detail`, the old CAPTCHA note is stale) and paid extracts; naprweb and naprlmr `/api/app/{id}`; the NBE debtors registry and execution search (reCAPTCHA v3);
 rs.ge `TaxPayersRegistry` (reCAPTCHA); reportal.ge (login); my.gov.ge personal services and eservices.rs.ge (login); FARA `GetFaraByID` etc. (401); cesko.ge, labour.gov.ge, moh.gov.ge (Cloudflare challenge);
 companyinfo individual-entrepreneur pages and `/uploads/`.
 
-MCP tools: 23 `registry_*` (company_search, company_participations, company_applications, company_applicants, property_parcel, property_applications, liens, lien_applications, movable_pledges,
+MCP tools: 24 `registry_*` (company_search, company_detail, company_participations, company_applications, company_applicants, property_parcel, property_applications, liens, lien_applications, movable_pledges,
 movable_pledge_feed, movable_pledge_get, lawyer_search, notary_search, procurement_list, procurement_search, procurement_get, law_bureau_search, mediator_search, mediator_get,
 enforcement_professionals, auditor_search, audit_firm, arbitrator_search), `rs_status_lists`, `companyinfo_company_search`, `companyinfo_company`, `companyinfo_people_search`, `companyinfo_person`,
 `geostat_search`, `geostat_company`, `geostat_activity_codes`, `geostat_regions`, `geostat_legal_forms`.
@@ -834,6 +837,12 @@ MCP tools: `procurement_news`, `procurement_market_research_notices`, `procureme
 `procurement_market_research_get`, `procurement_org_find`, `procurement_org_profile`, `procurement_cpv_search`, `procurement_classifiers`, `procurement_latest_events`; `registry_procurement_search` now uses the
 server-side `q=` first (`search_mode`).
 
+Tendermonitor (`tendermonitor_api.py`, Tier 2 analytics mirror of the official e-procurement system — robots allow all, no ToS page found; verify important facts in the official tools): session/CSRF bootstrap from `/` (`PHPSESSID` +
+`tender_search[_token]`), SSR search `/ge/search/tenders` (10 rows/page, exact total, filters registration number, keyword, tender type/status, procurer/supplier ids, risk flags, announcement dates, value range, sort),
+tender detail `/ge/tender/{id}`, bounded organization summary `/ge/organization/{id}` (live page ~7 MB; only summary + 10 sample rows read; natural-person profiles withhold id code/contacts). Intermittent 502 bursts →
+one 2 s retry then structured error. Bulk archives/export (`main_all.zip`, `_format=xlsx`) are NOT wrapped and supplier/procurer filtered searches were 500 live (omitted).
+MCP tools: `tendermonitor_search`, `tendermonitor_tender`, `tendermonitor_organization`.
+
 ---
 
 # Person search (`person_search.py`, tool `person_find`)
@@ -882,11 +891,89 @@ MCP tools: `ms_map_point_info`, `ms_map_search`, `ms_map_layers`, `ms_map_views`
 
 ---
 
+# Business search and directories (`business_common.py`, `business_api.py`, `business_*_api.py`, `business_dossier.py`)
+
+The business layer is a SEARCH / RESEARCH layer for Georgian companies (no CRM writes, no company database): `business_search` fans one question out to **28 sources** in parallel (one
+worker per host, one request at a time, >=1.3 s/host pacing, fixed honest UA `OrdoMCP/0.5`), dedupes with union-find, and returns source-attributed records; `business_company` resolves one company by
+9-digit ID code, `company_key` or name (+ city); `business_contacts` lists contacts with per-value provenance and probes the company's own site; `business_dossier` aggregates the public-data dossier.
+All outputs cite `source_url`; `missing_sources` + `partial` mean "NOT checked", `skipped_sources` means "this source cannot answer this question", `error` is never "no results".
+
+| Group | Source keys | What they give / limits |
+|---|---|---|
+| Registers | `geostat`, `companyinfo` | Geostat business register (ID code, legal name/form, NACE, size, address, contacts, director; page 1 often all sole proprietors — the adapter advances up to 5 pages and reports `incomplete` if still 0 kept); companyinfo.ge monthly NAPR mirror (name/ID lookup only; individuals excluded) |
+| Directories | `yell`, `biznesebi`, `city24`, `madloba`, `infoajara`, `phonebook`, `kompas`, `ibn`, `1020`, `dentos`, `expertclub` | yell.ge category+city (978 categories; exact id/name resolved before synonyms; no free-text search — robots disallows search.php; restaurants live in resto.php, not wrapped; detail adds legal name+ID code+all phones); biznesebi.ge `/dzieba` category/city/text 20/page; city24.ge 19 cities + `georgia`, 25 categories, JS-only search (→ `not_applicable`), past-end page empty not false zero; madloba.info Tier 2 page-1-only (robots disallows page/query), city-specific category ids resolved from the city list/breadcrumbs; infoajara.com Adjara JSON API (5 endpoints, query-only searches all 5, 13 municipalities ka/en/ru, validated websites, trailing-comma coords); phonebook.ge NACE × municipality 30/page (9-digit ID, listing website; 11 Tbilisi district slugs mapped to Tbilisi; detail city=locality, region separate); kompas.ge 13 categories × 18 cities page 1 only (site has no pagination); ibn.ge 45 curated categories (no city/address → city queries are `not_applicable`); 1020.ge SSR categories 24/page + `/ajax/get-businesses.php` name/city search + detail (9-digit ID/legal name; 11-digit sole-proprietor codes withheld); dentos.ge dental vertical 230 clinics 24/page + text/address search; `*.dentos.ge` profile subdomains are profiles, never the clinic's own website/domain key; expertclub.ge 67k places 39 cities 30/page path pagination + JSON-LD detail (coords/hours/website; no phone/email/ID; search JS-only) |
+| Catalogues | `gobatumi`, `tradewithgeorgia`, `compania` [opt-in], `lari` [opt-in], `market` [opt-in] | gobatumi.com Adjara JSON API (24 categories/20 places, ka/en/ru names; short name queries allowed; query+category → `not_applicable`; full description); tradewithgeorgia.com exporters (50 sectors, 12/page, detail contacts + published contact_person; no city filter → `not_applicable`); compania.ge [opt-in ToS] 20/page with ID codes/director/coords (11-digit IE pages never requested; past-end 404 → empty); lari.ge [opt-in Tier 2, ToS republication restriction] SSR category 20/page + `/search/12/<q>` (126 categories, inline contacts, no details); market.ge [opt-in Tier 2] legacy static 57-category catalogue (no search/details/pagination, robots 404, low freshness) |
+| Verticals | `doc100`, `medicard`, `korter`, `wine_gov`, `getwine`, `fixup` | 100doc.ge 21 cities / dental-clinic 24/page; medicard.ge `/api/book/businesses` clinics/dental/beauty/fitness (14 categories incl. CLINIC/OTHER labels; towns incl. მესტია/დედოფლისწყარო); korter.ge developers by city; wine.gov.ge 40/page official wineries (9-digit ID, natural persons excluded; e-mail-in-website handled; search pager total_pages); getwine.ge 684 wineries by region; fixup.ge auto services 24 cards (JS-only city shell) |
+| Associations | `bag`, `icca`, `eugbc`, `amcham` [all opt-in] | member lists filtered locally by `query` only (city/category → `not_applicable`); eugbc 121 unique; bag `<div>` descriptions; amcham single/double-quoted links |
+
+**Deliberately not wrapped** (`business_sources().not_wrapped` carries exact reasons): `gcci.ge`, `08.ge` (duplicate `*` robots groups + operator intent + named AI crawlers blocked),
+`bia.ge` (public basics exist but ToS §2.1 forbids automated browsing/downloading and building a database; deeper fields paid), `infoshop.ge`, `2gis.ge`, `georgiayp.com` (ToS forbids automated access; emails
+paid/sign-in), `finfo.ge` (FAQ bans scraping; API paid), `tenders.ge` (ToS forbids copying/reuse), `itrade.ge` (tiny, API embeds 11-digit personal numbers), `statsnet.co` (ToS forbids scraping/AI access),
+`opencorporates.com` (ToS/API key/403), `kompass.com/z/ge` (DataDome 403 + paid licence), `opensanctions.org` (CC BY-NC, stale snapshot, robots), `data.gov.ge`, `data.mepa.gov.ge`, `info-tbilisi.com` (expired TLS),
+`creditinfo.ge`, `dnb.com`, `google.com/maps`, `linkedin.com`. Entries for `bia.ge`, `tenders.ge`, `08.ge` and
+`itrade.ge` also carry `manual_url`, `licence_contact` and `access` — use them to point a researcher to manual
+review or to request licensed/written-permission access; never automate those sites.
+
+Tools (8): `business_search(category, city, query, sources, limit=25, page=1, refresh)`; `business_company(id_code, company_key, name, city, refresh)`; `business_contacts(id_code, company_key, name, city, website, probe_website=True, refresh)`;
+`business_sources()`; `business_dedupe_plan(records=None)`; `business_health(sources=None)`; `business_web_profile(website, refresh)`; `business_dossier(id_code, name, city, company_key, include_procurement, include_permits, include_liens, include_reportal, probe_website, refresh)`.
+
+- **Category / city resolution:** free text in ka/en/ru (`resolve_category`, `norm_city`); `query_resolved` echoes canonical slugs; unknown category is sent as written and used as a name query where the source
+  has no such category; canonical 30 categories and 25 cities (Georgian inflected forms `ბათუმში`/`თბილისში` are recognised; `resolve_category("dental clinic") == "dental"`).
+- **Name lookup:** sources are asked for `name_core(name)` (legal forms/generic words dropped); the name as written only as a second try (`query.searched_as`). Cached listing rows join without a request
+  (`sources_checked[].via: response_cache`). `ambiguous` + `candidates` = nothing guessed; `similar_candidates` = same-named records NOT merged. Detail pages revealing different non-empty ID codes are never
+  merged (`similar_candidates` / `conflicts`).
+- **Company key:** pass `company_key` to `business_company` / `business_contacts` / `business_dossier` to get the item back: `id:` = ID lookup; `phone:`/`domain:`/`social:`/`name:<key>|<city>` from the response
+  cache; keyless records get `src:<source>:<source_id>` (or no-city `name:<key>|` resolved by scanning cached names); cache loss → `error_code: not_found` → use name+city / website / id_code.
+  `business_dedupe_plan` reports `ignored_fields` + `field_aliases_applied` and uses the same merge rules (up to 500 records, pure).
+- **Cross-source disagreements:** merged items carry `source_values` = `{field: [{source, source_url, value}]}` for scalar fields whose sources disagree + `differences` (only when they disagree);
+  `business_search` exposes `conflicts`; `business_company` (`_one`) adds `source_records` (bounded per-source rows with all fields) so agents can gather each source's version and reconcile them.
+  Registers win for legal facts; the business's own listings/site win for contacts.
+- **Merging:** union-find over `id`, `phone`, `domain`, `social`, `name+city`; never merges distinct 9-digit ID codes; generic phones/domains (4+ differently named records) are not identity keys; different own
+  websites veto a name+city merge (one-typo domains `_near` excepted); `SHARED_HOSTS` (hotel chains) give no `domain:` key; `norm_website` lowercases scheme+host, drops trailing slash, rejects socials/aggregators.
+- **Cache:** SQLite TTL under `state_dir()/business_cache.db` (`registry` 30d, `listing` 7d, `detail`/`website` 14d; `ORDO_BUSINESS_CACHE=off`); key = `call|<source>|<method>|<sha256(raw args)>`; only
+  complete error-free answers cached; `refresh=true` asks again; cache failure degrades to no cache.
+- **Website probe:** SSRF-guarded (`_check_public_url` + `_safe_opener`, refuses non-public hosts/redirects), robots.txt honoured, home page + at most one contact page; cache key includes the full normalized site
+  URL (path/query); response headers are passed to `analyze_website_html` for CMS detection; errors go to `missing_sources` (source `website`).
+- **Geostat note:** page 1 of category+region results is often all sole-proprietor rows (excluded by policy); the adapter advances up to 5 pages while a page yields 0 kept rows and `has_more`, and reports
+  `incomplete: true` / `incomplete_sources` if the budget ends with 0 kept and more pages left.
+- **Personal data (hard):** 11-digit numbers are never returned — contiguous and spaced/dashed forms are scrubbed everywhere (`[withheld]` / `id_code_withheld`); sole-proprietor rows are excluded from the business
+  layer; contacts are business contacts only with source provenance; `person_find` is separate (name hits `name_only`, only number-mode hits `id_confirmed`).
+
+## Business & person investigation playbook
+
+1. **Discover:** `business_search(category="restaurant", city="batumi", limit=25)` (all default sources fan out in parallel); read `sources_checked`, `skipped_sources`, `missing_sources` + `partial`, `conflicts`.
+2. **Resolve:** `business_company(name=…, city=…)`; on `ambiguous`/`similar_candidates` ask or use a candidate's `company_key`/`id_code` — never guess. Prefer `id_code` when known.
+3. **Enrich every candidate:** `business_company(company_key=…)` → `source_records`, `source_values`/`differences`; `business_contacts(company_key=…)`; `business_dossier(id_code=… / company_key=…)` (governance,
+   accounting/sanctions, procurement, permits, liens, website profile; report `missing_sections`/`partial`).
+4. **Cross-check registers:** `registry_company_search` → `registry_company_detail` (entity card, applications, document links — no applicant PII), `companyinfo_company`, `geostat_company`, `reportal_entity` /
+   `reportal_sanction_orders`, e-procurement supplier lookups, `registry_liens`, NBG register tools for financial institutions; for persons `person_find` name mode → `candidate_identities` → number mode.
+5. **Reconcile & report:** show each disagreeing value with its `source_url` and why you chose one; never merge different ID codes; never attribute `name_only`/`partial_name` matches without evidence; cite
+   `source_url`, relay `warning`, list missing/skipped sources; an empty result is not proof of absence, a directory is not an official extract.
+6. **Subagents:** if the host supports them, split *independent questions / source families* (e.g. directory/vertical sites vs registers+persons vs procurement/permits) with the same identity and personal-data
+   rules, then merge only cited facts. Ordo already parallelises one request per host internally; the prompt `business_investigation` encodes this workflow. The full version of these playbooks lives in
+   `AGENTS.md` ("Using Ordo — request routing and investigation playbooks").
+
+## Tender & anti-corruption investigation playbook
+
+`tender_investigation` prompt encodes it: start from the **official** e-procurement record (`procurement_tender_search` → `procurement_tender_get` / `bids` / `results` / `contract` /
+`documents` / `bidder_documents` / `qa` / `bid_history`; `procurement_cmr_*` contract modifications, `procurement_con_*` contracts, `procurement_smp_*` small-value, `procurement_plan_*`,
+`procurement_org_find` / `_profile`, `procurement_guidance`); add Tier 2 analytics (`tendermonitor_search` with `risk_flags`/`sort="tender.flagsCount"`, `tendermonitor_tender`,
+`tendermonitor_organization` — verify against the official record, never bulk); due-diligence winners/bidders/procurers via `registry_company_search` + `registry_company_detail`,
+`companyinfo_company`/`companyinfo_person`/`companyinfo_people_search`, `geostat_company`, `reportal_entity` + `reportal_sanction_orders`, `registry_liens`, `registry_movable_pledges`,
+`registry_procurement_list/search/get` (black/white lists), `rs_status_lists`, `insolvency_search`, `court_search_decisions`/`supreme_*`, `business_contacts`; people via `person_find`
+(name mode → `candidate_identities` → number mode), `asset_declaration_*`, `political_finance_*`, `parliament_*`. Test the red-flag list explicitly (single/few bidders, near-identical bids,
+large price decrease, amendments growing value, simplified/small-value/direct awards, repeat winners, newly registered or under-sized suppliers, shared directors/owners/phones/addresses/websites,
+blacklist/warning/whitelist, sanctions, missing bidder documents, result/contract/payment mismatch, CON consortium/subcontractors) and report each as present / absent / unknown with `source_url`
+— never an unsupported allegation. **tenders.ge** (private/corporate tenders) is NOT scraped (ToS): use its `manual_url`/`licence_contact` (`info@tenders.ge`, +995 322 47 88 77) or written
+permission/API; official e-procurement and tendermonitor are wrapped. See `AGENTS.md` for the full playbook.
+
+---
+
 # MCP server (`mcp_server.py`)
 
-**263 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 28 registry, 7 saras, 15 reportal, 29 procurement + 3 drc + 3 construction_prices, 2 tbilisi_complaint, 4 msda, 5 ms_calendar, 4 ms_infrastructure, 3 ms_idea, 4 ms_map + ms_permits_search + 3 ms_application, 3 tbilisi_architecture, 2 tbilisi_council, 4 tbilisi_property, 3 eauction, 5 tcsa, 2 kutaisi, 1 poti, 4 companyinfo,
-5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 3 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find, 8 business),
-**3 prompts** (`legal_memo`, `case_analysis`, `law_change_review`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
+**274 tools** (21 matsne, 8 court + 2 insolvency, 10 supreme [6 + 4 supreme_practice], 3 constitutional, 3 echr, 4 parliament, 2 verify + research_article, 5 deadline, 3 fee, 2 pdf, 29 registry, 7 saras, 15 reportal, 29 procurement + 3 drc + 3 construction_prices + 3 tendermonitor, 2 tbilisi_complaint, 4 msda, 5 ms_calendar, 4 ms_infrastructure, 3 ms_idea, 4 ms_map + ms_permits_search + 3 ms_application, 3 tbilisi_architecture, 2 tbilisi_council, 4 tbilisi_property, 3 eauction, 5 tcsa, 2 kutaisi, 1 poti, 4 companyinfo,
+5 geostat, 4 ip, 4 tax, 3 rs, 2 competition, 2 ombudsman, 2 procurement_dispute, 1 bar_ethics, 2 comcom, 10 nbg, 2 gnerc, 2 hcoj, 1 csb, 8 pdp, 4 sao, 3 asset_declaration, 6 political_finance, 1 fara, 1 person_find, 8 business),
+**5 prompts** (`legal_memo`, `case_analysis`, `law_change_review`, `business_investigation`, `tender_investigation`; they share `_RULES`) and **6 resources** (`matsne://today` + templates `matsne://document/{doc_id}`, `court://decision/{decision_document_id}/{instance_id}`,
 `supreme://case/{case_id}/{palata}`, `constitutional://act/{legal_id}`, `echr://case/{itemid}`). Server instructions and `_RULES` tell agents: sources with URLs; apply the law as of the facts; check status; weigh by
 `authority_level`; verify every quote (`mismatch` / `partial` / `not_found` = do not use); an error is never "no results"; deadlines and fees never from memory; registry data is reference only and a name match is not an
 identity match; declarations sparingly; check the Constitutional Court and ECHR; dates `DD/MM/YYYY`.

@@ -117,6 +117,43 @@ def test_infoajara_region_guard_and_empty():
     assert bad.search(category="hotel")["error_code"] == "layout_changed"
 
 
+def test_infoajara_query_only_asks_every_endpoint():
+    api = InfoAjaraSource()
+    calls = stub(api, [
+        ("information-base/restaurants", "infoajara/restaurants_query.json"),
+        ("information-base/hotels", "infoajara/empty.json"),
+        ("information-base/agencies", "infoajara/agencies.json"),
+        ("information-base/entertainments", "infoajara/empty.json"),
+        ("information-base/transports", "infoajara/empty.json"),
+    ])
+    r = api.search(query="ქობრონი")
+    assert len(calls) == 5 and all("search=" in u for u in calls)
+    assert [u.split("/information-base/")[1].split("?")[0] for u in calls] == \
+        ["hotels", "restaurants", "agencies", "entertainments", "transports"]
+    assert r["applied"]["category"] == "all" and r["applied"]["query"] == "ქობრონი"
+    assert "ქობრონი" in [i["name"] for i in r["items"]]
+    assert r["total"] == 89 and len(r.get("source_urls") or []) == 5
+
+
+def test_infoajara_website_validation_and_coordinates():
+    api = InfoAjaraSource()
+    stub(api, [("information-base/hotels", "infoajara/site_and_coords.json")])
+    r = api.search(category="hotel")
+    assert len(r["items"]) == 3
+    bellevue, togo, scroll = r["items"]
+    assert bellevue["website"] == "https://bellevue.example.ge"
+    assert bellevue["emails"] == ["info1@example.ge", "reception@example.ge"]
+    assert bellevue["lat"] == 41.644464 and bellevue["lon"] == 41.63228
+    assert togo["website"] == "" and togo["socials"] == []
+    assert scroll["website"] == "" and scroll["socials"] == []
+
+
+def test_infoajara_russian_municipality():
+    api, _ = infoajara()
+    assert api._muni("Хуло") == (10, "ხულო", None)
+    assert InfoAjaraSource()._muni("Батуми") == (1, "ბათუმი", None)
+
+
 # ── phonebook.ge ────────────────────────────────────────────────
 
 def phonebook():
@@ -139,6 +176,7 @@ def test_phonebook_listing_and_detail():
     first = r["items"][0]
     assert first["name"] == "შპს MARINA COLISEUM" and first["id_code"] == "400000001"
     assert first["phones"] == ["+995555000004", "+995555000005"] and first["source_id"] == "marina-coliseum-400000001"
+    assert first["website"] == "https://colosseummarina.ge"
     # Tbilisi falls back to national category listing with city in not_applied
     r_tb = api.search(category="hotel", city="tbilisi")
     assert "/category/sastumroebi-" in calls[-1] and "city" in r_tb["not_applied"]
@@ -147,6 +185,22 @@ def test_phonebook_listing_and_detail():
     assert d["emails"] == ["info1@example.ge"] and d["website"] == "https://newlight.ge"
     assert api.company("missing-400000099")["found"] is False
     assert api.company("bad/slug")["error_code"] == "bad_input"
+
+
+def test_phonebook_tbilisi_district_listing_and_batumi_detail():
+    api = PhonebookSource()
+    calls = stub(api, [
+        ("/category/sastumroebi-", "phonebook/tbilisi_district.html"),
+        ("/company/sinteturi-sastumro-400000002", "phonebook/detail_batumi.html"),
+    ])
+    r = api.search(category="hotel", city="tbilisi")
+    assert "/category/sastumroebi-" in calls[0] and r["not_applied"] == ["city"]
+    item = r["items"][0]
+    assert item["city"] == "თბილისი" and item["city_slug"] == "tbilisi"
+    assert item["website"] == "https://example.ge" and item["address"] == "პეკინის გამზირი 3"
+    d = api.company("sinteturi-sastumro-400000002")
+    assert d["found"] is True and d["city"] == "ბათუმი" and d["city_slug"] == "batumi"
+    assert d["region"] == "adjara" and d["id_code"] == "400000002"
 
 
 def test_phonebook_forbidden_and_layout():
@@ -193,6 +247,20 @@ def test_kompas_listing_and_detail():
         assert not re.search(r"/(search|api|admin|trap-data-export)/", u), u
 
 
+def test_kompas_city_map_covers_live_cities():
+    api = KompasSource()
+    calls = stub(api, [
+        ("/zugdidi/catalog/hotel", "kompas/batumi_hotels.html"),
+        ("/kazbegi/catalog/hotel", "kompas/batumi_hotels.html"),
+        ("/mestia/catalog/hotel", "kompas/batumi_hotels.html"),
+    ])
+    for city, slug in (("zugdidi", "zugdidi"), ("stepantsminda", "kazbegi"), ("მესტია", "mestia")):
+        r = api.search(category="hotel", city=city)
+        assert len(r["items"]) == 4 and f"/{slug}/catalog/hotel" in calls[-1]
+    assert {"rustavi", "zugdidi", "mtskheta", "sighnaghi", "mestia", "samtredia", "poti",
+            "stepantsminda"} <= set(KompasSource.CITY_MAP)
+
+
 # ── ibn.ge ──────────────────────────────────────────────────────
 
 def ibn():
@@ -203,9 +271,11 @@ def ibn():
 
 def test_ibn_listing_and_local_query():
     api, calls = ibn()
-    r = api.search(category="hotel", city="batumi")
+    r = api.search(category="hotel")
     assert calls == ["https://ibn.ge/companies/sastumroebi/"] and len(r["items"]) == 5
-    assert r["not_applied"] == ["city"] and r["items"][0]["website"] == "https://betsyshotel.com"
+    assert r["items"][0]["website"] == "https://betsyshotel.com"
+    city_res = api.search(category="hotel", city="batumi")
+    assert city_res.get("not_applicable") is True and len(calls) == 1
     r2 = api.search(category="hotel", query="radisson")
     assert len(r2["items"]) == 1 and "Radisson" in r2["items"][0]["name"]
     assert api.search(category="hotel", page=2).get("not_applicable") is True
@@ -267,7 +337,7 @@ def test_no_personal_number_and_fixtures_are_synthetic():
 
     email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
     files = [p for d in MINE for p in sorted((FIX / d).glob("*")) if p.is_file()]
-    assert len(files) == 8
+    assert len(files) == 12
     for p in files:
         text = p.read_text(encoding="utf-8")
         assert p.stat().st_size < 150_000, p.name

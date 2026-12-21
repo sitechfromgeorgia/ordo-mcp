@@ -100,6 +100,8 @@ def gobatumi():
     calls = stub(api, [("category[]=1&category[]=2", "gobatumi/catalog_hotels_batumi.json"),
                        ("category[]=24", "gobatumi/catalog_wine.json"),
                        ("/api/catalog", "gobatumi/catalog_empty.json"),
+                       ("q=rio", "gobatumi/search_rio.json"),
+                       ("q=abc", 'RAW:{"data": {"catalog": {"byTitle": []}}}'),
                        ("/api/search", "gobatumi/search_hilton.json"),
                        ("/api/getCatalogData", "gobatumi/catalog_data.json"),
                        ("/ka/catalog/sastumro-blumi", "gobatumi/detail_blumi.html"),
@@ -127,15 +129,22 @@ def test_gobatumi_listing():
     assert rich["lat"] == 41.641164 and rich["lon"] == 41.616651 and rich["description"].startswith("სამუშაო საათები")
     # every phone format of the source ("555 00 00 03", "995555000004", "555000005") is normalized
     assert [i["phones"] for i in r["items"][2:]] == [["+995555000003"], ["+995555000004"], ["+995555000005"]]
+    # TripAdvisor links in the source rows are aggregator links, never returned as socials / website
+    links = [link for i in r["items"] for link in (i["socials"] + [i["website"]])]
+    assert all("tripadvisor" not in link for link in links)
+    assert r["items"][3]["socials"] == [] and r["items"][3]["website"] == ""
 
 
 def test_gobatumi_category_mapping():
     api, calls = gobatumi()
-    for text in ("winery", "ღვინო", "wine cellar", "Wine cellars", "ღვინის მარნები", "rvinis-marnebi"):
+    for text in ("winery", "ღვინო", "wine cellar", "Wine cellars", "ღვინის მარნები", "rvinis-marnebi",
+                 "ВИННЫЕ ПОГРЕБА", "винные погреба"):
         r = api.search(category=text)
         assert calls[-1] == "https://gobatumi.com/api/catalog?locale=ka&category[]=24&page=1", text
         assert r["applied"]["category"] == "rvinis-marnebi" and r["total"] == 6 and len(r["items"]) == 3
         assert all(i["categories"] == ["ღვინის მარნები"] for i in r["items"])
+    hi = api.search(category="ВЫСОКОКЛАССНЫЕ ГОСТИНИЦЫ")
+    assert calls[-1].endswith("category[]=1&page=1") and hi["applied"]["category"] == "sastumroebi"
     # an entry whose address field holds an e-mail: it becomes an e-mail, not an address
     odd = r["items"][0]
     assert odd["name"] == "ანა-თეო" and odd["address"] == "" and odd["emails"] == ["estate4@example.ge"]
@@ -153,7 +162,9 @@ def test_gobatumi_category_mapping():
 
 def test_gobatumi_city_mapping_and_region():
     api, calls = gobatumi()
-    for city, place in (("ბათუმი", 2), ("Batumi", 2), ("kobuleti", 10), ("Чакви", 17), ("sarpi", 16), ("მახინჯაური", 12)):
+    for city, place in (("ბათუმი", 2), ("Batumi", 2), ("kobuleti", 10), ("Чакви", 17), ("sarpi", 16), ("მახინჯაური", 12),
+                        ("Квариати", 11), ("Махинджаури", 12), ("Зеленый Мыс", 13), ("Сарпи", 16),
+                        ("Аджарисцхали", 1)):
         r = api.search(city=city)
         assert calls[-1] == f"https://gobatumi.com/api/catalog?locale=ka&place[]={place}&page=1", city
         assert r["applied"]["city"] == api.PLACES[place][0] and r["items"] == [] and r["total"] == 0
@@ -180,21 +191,40 @@ def test_gobatumi_unmapped_category_and_empty():
 
 def test_gobatumi_name_query():
     api, calls = gobatumi()
-    r = api.search(query="hilton", category="hotel", city="batumi")
+    r = api.search(query="hilton")
     assert calls == ["https://gobatumi.com/api/search?locale=ka&q=hilton"]
     assert r["applied"] == {"category": "", "city": "", "query": "hilton"}
-    assert r["not_applied"] == ["category", "city"] and r["total"] == 2 and r["has_more"] is False
+    assert r["not_applied"] == [] and r["total"] == 2 and r["has_more"] is False
     a, b = r["items"]
     assert a["name"] == "Hilton Batumi" and a["source_id"] == "Hilton-Batumi" and a["city_slug"] == "batumi"
     assert a["phones"] == ["+995555000009"] and a["emails"] == ["info7@example.ge"]
     assert a["website"] == "http://www.placeshilton.com/batumi" and a["lat"] == 41.649084
     assert b["name"] == "Pelion - Hilton Batumi" and b["emails"] == ["info8@example.ge"]
+    # a name query + city: the site search cannot apply the place, but the rows carry their place (local filter)
+    city = api.search(query="hilton", city="batumi")
+    assert calls[-1] == "https://gobatumi.com/api/search?locale=ka&q=hilton"
+    assert city["not_applied"] == ["city"] and city["total"] == 2 and "filter locally" in city["note"]
+    # a name query + category cannot be served: search rows carry no categories -> not_applicable, no request
+    n = len(calls)
+    combo = api.search(query="hilton", category="hotel")
+    assert combo.get("not_applicable") is True and combo["items"] == [] and len(calls) == n
+    assert "no categories" in combo["reason"] and "category" in combo["reason"]
+    assert api.search(query="hilton", category="hotel", city="batumi").get("not_applicable") is True and len(calls) == n
     assert api.search(query="hilton", page=2)["items"] == []
     assert api.search(query="ჰილტონი ბათუმი")["applied"]["query"] == "ჰილტონი ბათუმი"
     assert "q=%E1%83%B0" in calls[-1]
+    # a 3-character name is a real name ("Rio"): the API decides, there is no client-side minimum
+    rio = api.search(query="rio")
+    assert calls[-1] == "https://gobatumi.com/api/search?locale=ka&q=rio"
+    assert [i["name"] for i in rio["items"]] == ["Rio"] and rio["total"] == 1 and rio["not_applied"] == []
+    item = rio["items"][0]
+    assert item["source_id"] == "Rio" and item["city"] == "ბათუმი" and item["phones"] == ["+995555000021"]
+    assert item["emails"] == ["info10@example.ge"] and item["website"] == "https://rio.example.ge"
+    assert item["socials"] == ["https://www.facebook.com/example-rio"]              # never the tripadvisor link
+    abc = api.search(query="abc")                          # short query: the API is asked and may return nothing
+    assert calls[-1] == "https://gobatumi.com/api/search?locale=ka&q=abc"
+    assert abc["items"] == [] and abc["total"] == 0 and "not_applicable" not in abc and "error" not in abc
     n = len(calls)
-    short = api.search(query="abc")
-    assert short.get("not_applicable") is True and len(calls) == n
     assert api.search(query="hilton", city="tbilisi").get("not_applicable") is True and len(calls) == n
 
 
@@ -207,6 +237,11 @@ def test_gobatumi_company():
     assert d["phones"] == ["+995555000012"] and d["emails"] == ["info9@example.ge"]
     assert d["website"] == "https://www.hotelbloom.ge"
     assert d["socials"] == ["https://www.facebook.com/HOTELBLOOMBATUMI/?epa=SEARCH_BOX"]
+    assert all("tripadvisor" not in s for s in d["socials"])
+    assert d["description"] == ("სხვა სერვისები სამუშაო საათები: მიღება-14:00 / გასვლა-12:00 ზოგადი მომსახურება: "
+                               "საკრედიტო ბარათებით გადახდა, უფასო Wi-Fi, პარკინგი. დამატებითი ინფორმაცია "
+                               "სასტუმრო ბლუმი მდებარეობს ბათუმის ცენტრში, ზღვიდან 150 მეტრში.")
+    assert "..." not in d["description"] and "საკრედიტო ბარა..." not in d["description"]
     assert d["source_url"] == calls[0] and d["source_id"] == "sastumro-blumi" and d["source"] == "gobatumi"
     gone = api.company('sastumro-"palma"')
     assert gone["found"] is False and "error" not in gone and calls[-1].endswith("/ka/catalog/sastumro-%22palma%22")
@@ -221,11 +256,16 @@ def test_gobatumi_categories_match_the_live_list():
     c = api.categories()
     assert calls == ["https://gobatumi.com/api/getCatalogData?locale=ka"] and c["total"] == 24
     live = {i["id"]: (i["slug"], i["name"]) for i in c["items"]}
-    assert live == {cid: (slug, ka) for cid, (slug, ka, _) in api.SITE_CATEGORIES.items()}      # tripwire
+    assert live == {cid: (slug, ka) for cid, (slug, ka, _, _) in api.SITE_CATEGORIES.items()}      # tripwire
     assert {i["slug"]: i["canonical"] for i in c["items"]}["hostelebi"] == "hotel"
     assert all(cid in api.SITE_CATEGORIES for ids in api.CATEGORY_MAP.values() for cid in ids)
-    places = {p["id"]: p["title"] for p in json.loads(fx("gobatumi/catalog_data.json"))["places"]}
-    assert places == {pid: ka for pid, (ka, _) in api.PLACES.items()}
+    data = json.loads(fx("gobatumi/catalog_data.json"))
+    places = {p["id"]: {t["locale"]: t["title"] for t in p["translations"]} for p in data["places"]}
+    assert places == {pid: {"ka": ka, "en": en, "ru": ru} for pid, (ka, en, ru) in api.PLACES.items()}
+    live_ru = {cid: ru for cid, (_, _, _, ru) in api.SITE_CATEGORIES.items()}
+    fixture_ru = {c["id"]: next((t["title"] for t in c["translations"] if t["locale"] == "ru"), "")
+                  for c in data["categories"]}
+    assert live_ru == fixture_ru
     assert set(api.CATEGORY_MAP) <= set(CATEGORIES)
 
 
@@ -291,12 +331,19 @@ def test_twg_category_mapping():
 
 def test_twg_query_city_and_paging():
     api, calls = twg()
-    r = api.search(category="wine", query="marani", city="telavi")
+    r = api.search(category="wine", query="marani")
     assert calls[-1] == "https://tradewithgeorgia.com/companies?q=marani&category=17"
-    assert r["applied"] == {"category": "Wine", "city": "", "query": "marani"} and r["not_applied"] == ["city"]
-    assert r["total"] == 33 and "NOT applied" in r["note"]
+    assert r["applied"] == {"category": "Wine", "city": "", "query": "marani"} and r["not_applied"] == []
+    assert r["total"] == 33
     assert [i["name"] for i in r["items"]][:2] == ["Mandzula's Marani", "Tezi Winery"]
     assert any(i["name"] == "IE Giorgi Example" and i["entity_kind"] == "individual_entrepreneur" for i in r["items"])
+    # the site has no city filter and the listing cards carry no city/address: not_applicable, no request
+    n = len(calls)
+    for kw in ({"category": "wine", "query": "marani", "city": "telavi"}, {"category": "winery", "city": "telavi"},
+               {"query": "x", "city": "tbilisi"}):
+        city = api.search(**kw)
+        assert city.get("not_applicable") is True and city["items"] == [] and "error" not in city, kw
+        assert "city" in city["reason"] and "company(source_id)" in city["reason"] and len(calls) == n
     api.search(query="ღვინის მარანი", page=2)
     assert calls[-1].startswith("https://tradewithgeorgia.com/companies?q=%E1%83%A6") and calls[-1].endswith("&page=2")
     api.search()
@@ -455,6 +502,26 @@ def test_compania_query_paging_city_and_empty():
     assert "not_applicable" not in r
 
 
+def test_compania_page_past_the_end_is_empty_not_an_error():
+    api = CompaniaAPI()
+    err = not_found(api)
+    calls = stub(api, [("page=99", err), ("page=2", err)])
+    r = api.search(category="hotel", page=99)
+    assert calls == [f"https://compania.ge/companies?category={HOTEL_KA}&page=99"]
+    assert r["items"] == [] and r["total"] is None and r["page"] == 99 and r["has_more"] is False
+    assert "error" not in r and "not_applicable" not in r and "past the last page" in r["note"]
+    assert r["applied"] == {"category": "სასტუმრო", "city": "", "query": ""}
+    r2 = api.search(category="hotel", city="tbilisi", page=2)
+    assert calls[-1] == f"https://compania.ge/companies?category={HOTEL_KA}&page=2"
+    assert r2["items"] == [] and r2["total"] is None and r2["page"] == 2 and r2["has_more"] is False
+    assert r2["not_applied"] == ["city"] and "city was NOT applied" in r2["note"]
+    # page 1 is still a real failure: only a page past the first is treated as the end of the listing
+    api2 = CompaniaAPI()
+    stamp = stub(api2, [("", not_found(api2))])
+    first = api2.search(category="hotel")
+    assert first.get("error_code") == "not_found" and len(stamp) == 1
+
+
 def test_compania_company():
     api, calls = compania()
     d = api.company("400000008/hotel-kruizi")
@@ -513,14 +580,24 @@ def test_association_bag_and_amcham():
     bag = BagAPI()
     calls = stub(bag, [("", "associations/bag_members.html")])
     r = bag.search()
-    assert calls == ["https://www.bag.ge/en/members"] and r["source_url"] == calls[0] and r["total"] == 5
+    assert calls == ["https://www.bag.ge/en/members"] and r["source_url"] == calls[0] and r["total"] == 6
     assert [i["name"] for i in r["items"]][:4] == ["Academy Group", "Adjara Group", "Bank of Georgia", "BasisBank"]
     assert r["items"][0]["website"] == "http://lutecia.ge/index.php?route=common/home"
     assert r["items"][0]["description"].startswith("For over two decades") and r["items"][4]["website"] == ""
+    by = {i["name"]: i for i in r["items"]}
+    assert by["Example Holding"]["website"] == "https://example-holding.ge"
+    assert by["Example Holding"]["description"] == ("Example Holding is a synthetic member whose description is "
+                                                   "published in a plain div. A second synthetic paragraph in another div.")
     assert all(i["source"] == "bag" and i["source_url"] == calls[0] and not i["phones"] for i in r["items"])
-    r = bag.search(query="bank", category="finance", city="tbilisi")
-    assert [i["name"] for i in r["items"]] == ["Bank of Georgia", "BasisBank"] and r["total"] == 2
-    assert r["applied"] == {"category": "", "city": "", "query": "bank"} and r["not_applied"] == ["category", "city"]
+    # a member list has no category or city filter (the rows carry no such data): not_applicable, no request
+    n = len(calls)
+    for kw in ({"query": "bank", "category": "finance", "city": "tbilisi"}, {"category": "finance"},
+               {"city": "tbilisi"}, {"query": "bank", "city": "tbilisi"}):
+        na = bag.search(**kw)
+        assert na.get("not_applicable") is True and na["items"] == [] and "error" not in na, kw
+        assert ("category" in na["reason"]) == ("category" in kw) and ("city" in na["reason"]) == ("city" in kw)
+        assert len(calls) == n
+    assert [i["name"] for i in bag.search(query="bank")["items"]] == ["Bank of Georgia", "BasisBank"]
     assert [i["name"] for i in bag.search(query="ბანკი")["items"]] == ["Bank of Georgia", "BasisBank"]
     am = AmchamAPI()
     calls = stub(am, [("", "associations/amcham_members.html")])
@@ -528,7 +605,13 @@ def test_association_bag_and_amcham():
     assert calls == ["https://amcham.ge/members_01.php"] and [i["name"] for i in r["items"]] == ["Bank of Georgia", "ProCredit Bank"]
     assert r["items"][0]["website"] == "http://www.bog.ge" and r["items"][0]["source"] == "amcham"
     assert r["items"][0]["source_url"] == "https://amcham.ge/members_01.php#bankofgeorgia"
-    assert [i["name"] for i in am.search()["items"]] == ["Bank of Georgia", "Wolt Georgia", "KPMG Georgia LLC", "ProCredit Bank"]
+    all_members = am.search()["items"]
+    assert [i["name"] for i in all_members] == ["Bank of Georgia", "Wolt Georgia", "KPMG Georgia LLC",
+                                                "ProCredit Bank", "Example Holdings LLC", "Example Social LLC"]
+    aby = {i["name"]: i for i in all_members}
+    assert aby["Example Holdings LLC"]["website"] == "https://example-holdings.ge"      # double-quoted href
+    assert aby["Example Social LLC"]["website"] == "" and \
+        aby["Example Social LLC"]["socials"] == ["https://www.facebook.com/example-social"]
 
 
 def test_association_icca_and_eugbc():
@@ -544,13 +627,43 @@ def test_association_icca_and_eugbc():
     eu = EugbcAPI()
     calls = stub(eu, [("", "associations/eugbc_members.html")])
     r = eu.search()
-    assert calls == ["https://eugbc.net/membership/corporate-members/"] and r["total"] == 7
+    assert calls == ["https://eugbc.net/membership/corporate-members/"] and r["total"] == 10
     by = {i["name"]: i for i in r["items"]}
     assert by["APM TERMINALS POTI"]["website"] == "https://www.apmterminals.com/en/poti"
     assert by["BANK OF GEORGIA"]["website"] == "http://www.bog.ge"                      # "BANK OF&nbsp;GEORGIA"
     assert by["Pontos Maritime LLC"]["website"] == "" and by["Foresight Investment Group"]["website"] == "https://foresight.ge"
     assert by["OHM Energy Georgia"]["website"] == "" and by["OHM Energy Georgia"]["socials"][0].startswith("https://www.facebook.com/OHM-")
+    assert by["IBCCS Georgia"]["website"] == "https://www.ibccs.ge"                     # no <strong>, logo link only
+    assert by["HERETI ENERGY"]["website"] == "" and by["BIOPHARM"]["website"] == ""     # name-only cards
+    assert sum(i["name"].lower() == "bank of georgia" for i in r["items"]) == 1          # case-insensitive dedupe
     assert [i["name"] for i in eu.search(query="bank")["items"]] == ["BANK OF GEORGIA", "TBC BANK"]
+
+
+def test_filters_adapters_cannot_apply_are_skipped_by_the_aggregator(monkeypatch):
+    """The adapters return not_applicable for filter combinations their rows cannot answer, so the
+    aggregator skips the source instead of emptying it with a local filter over missing fields."""
+    import business_api
+    monkeypatch.setenv("ORDO_BUSINESS_CACHE", "off")
+    gb = GoBatumiAPI()
+    gb_calls = stub(gb, [("/api/search", "gobatumi/search_hilton.json")])
+    tw = TradeWithGeorgiaAPI()
+    tw_calls = stub(tw, [("/companies", "tradewithgeorgia/list_wine.html")])
+    bag = BagAPI()
+    bag_calls = stub(bag, [("", "associations/bag_members.html")])
+    bs = business_api.BusinessSearch(adapters=[gb, tw, bag], timeout=5)
+    cases = (("gobatumi", {"category": "hotel", "query": "hilton"}, gb_calls),
+             ("tradewithgeorgia", {"category": "winery", "city": "telavi"}, tw_calls),
+             ("bag", {"category": "finance"}, bag_calls),
+             ("bag", {"query": "bank", "city": "tbilisi"}, bag_calls))
+    for source, kw, calls in cases:
+        n = len(calls)
+        out = bs.search(sources=[source], **kw)
+        assert out["items"] == [] and out["total_unique"] == 0 and out["partial"] is False, (source, kw, out)
+        assert {s["source"] for s in out["skipped_sources"]} == {source} and len(calls) == n, (source, kw, out)
+    # the same adapters still answer the combinations their rows can serve
+    assert [i["name"] for i in gb.search(query="hilton")["items"]] == ["Hilton Batumi", "Pelion - Hilton Batumi"]
+    assert gb_calls[-1] == "https://gobatumi.com/api/search?locale=ka&q=hilton"
+    assert tw.search(category="winery")["total"] == 253 and bag.search(query="bank")["total"] == 2
 
 
 def test_association_paging_empty_and_layout():
@@ -558,8 +671,8 @@ def test_association_paging_empty_and_layout():
     api.PAGE_SIZE = 2
     stub(api, [("", "associations/bag_members.html")])
     r1, r3, r4 = api.search(), api.search(page=3), api.search(page=4)
-    assert len(r1["items"]) == 2 and r1["has_more"] is True and r1["total"] == 5
-    assert len(r3["items"]) == 1 and r3["has_more"] is False and r4["items"] == [] and "error" not in r4
+    assert len(r1["items"]) == 2 and r1["has_more"] is True and r1["total"] == 6
+    assert len(r3["items"]) == 2 and r3["has_more"] is False and r4["items"] == [] and "error" not in r4
     none = api.search(query="zzzz")
     assert none["items"] == [] and none["total"] == 0 and "error" not in none and "not_applicable" not in none
     for cls, body in ((BagAPI, "RAW:<html><body>redesigned</body></html>"), (IccaAPI, "RAW:[]"),
@@ -659,7 +772,7 @@ def test_fixtures_are_synthetic():
     """Every phone, e-mail, ID code and personal number in the fixture folders is a synthetic one."""
     email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
     files = [p for d in MINE for p in sorted((FIX / d).glob("*")) if p.is_file()]
-    assert len(files) == 20
+    assert len(files) == 21
     for p in files:
         text = p.read_text(encoding="utf-8")
         assert p.stat().st_size < 150_000, p.name

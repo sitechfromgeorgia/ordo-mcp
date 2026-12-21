@@ -1,0 +1,55 @@
+{
+ "data": {
+  "content": {
+   "byTitle": [],
+   "byContent": []
+  },
+  "news": {
+   "byTitle": [],
+   "byContent": []
+  },
+  "catalog": {
+   "byTitle": [
+    {
+     "id": 4298,
+     "facility_id": "584",
+     "locale": "en",
+     "title": "Rio",
+     "address": "9 Example Street",
+     "other_services": "<p>Working hours: 09:00-21:00</p>\r\n<p>Free Wi-Fi, Parking</p>",
+     "leisure_services": null,
+     "price": "0",
+     "url": "/en/catalog/Rio",
+     "type": "catalog",
+     "facility": {
+      "id": 584,
+      "place_id": "2",
+      "region_id": "1",
+      "slug": "Rio",
+      "phone": "555000021",
+      "website": "https://rio.example.ge",
+      "email": "info10@example.ge",
+      "tripadvisor": "https://www.tripadvisor.com/Hotel_Review-g000000-d000000-Reviews-Rio-Batumi.html",
+      "social": "https://www.facebook.com/example-rio",
+      "coordinates": {
+       "lat": "41.640000",
+       "lng": "41.620000"
+      },
+      "order": "1",
+      "recommended": "0",
+      "active": "1"
+     }
+    }
+   ],
+   "byContent": []
+  },
+  "events": {
+   "byTitle": [],
+   "byContent": []
+  },
+  "ten_reasons": {
+   "byTitle": [],
+   "byContent": []
+  }
+ }
+}

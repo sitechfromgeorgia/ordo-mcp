@@ -71,6 +71,9 @@ def test_sources_contract():
         assert set(cls.CATEGORY_MAP) <= set(CATEGORIES)
     assert YellSource.TIER == 1 and BiznesebiSource.TIER == 1 and City24Source.TIER == 1
     assert MadlobaSource.TIER == 2 and MadlobaSource.DEFAULT is True
+    assert "legal_name" not in BiznesebiSource.GIVES
+    assert not {"borjomi", "mtskheta", "zestaponi"} & set(City24Source.CITY_MAP)
+    assert "19 cities" in City24Source.COVERAGE and "georgia" in City24Source.COVERAGE
 
 
 def test_bad_page_is_bad_input():
@@ -90,8 +93,10 @@ def yell():
     calls = stub(api, [
         ("categories.php", "yell/categories.html"),
         ("city_id=50", "yell/list_zero.html"),
+        ("SR_pg=7", "yell/list_past_end.html"),
         ("companies.php", "yell/list_hotels_batumi.html"),
         ("company.php?lan=geo&id=155885", "yell/detail_hotel.html"),
+        ("company.php?lan=geo&id=117335", "yell/detail_hotel_multi.html"),
         ("company.php", not_found(api)),
     ])
     return api, calls
@@ -100,8 +105,9 @@ def yell():
 def test_yell_listing():
     api, calls = yell()
     r = api.search(category="hotel", city="batumi")
-    assert calls == ["https://www.yell.ge/companies.php?lan=geo&rub=367&city_id=10"]
-    assert r["source"] == "yell" and r["source_url"] == calls[0]
+    assert calls == ["https://www.yell.ge/categories.php?lan=geo",
+                     "https://www.yell.ge/companies.php?lan=geo&rub=367&city_id=10"]
+    assert r["source"] == "yell" and r["source_url"] == calls[-1]
     assert r["page"] == 1 and r["has_more"] is True and r["total"] is None and r["total_pages"] == 6
     assert r["applied"] == {"category": "სასტუმროები (rub 367)", "city": "ბათუმი"} and r["not_applied"] == []
     assert [i["name"] for i in r["items"]] == ["სასტუმრო გარანტი", "სასტუმრო ვენტურა", "სქაი თაუერი", "სასტუმრო აურა"]
@@ -119,6 +125,13 @@ def test_yell_category_city_and_paging():
     for cat in ("hotel", "სასტუმრო", "სასტუმროები", "hotels", "отель"):
         api.search(category=cat, city="ბათუმი")
         assert calls[-1] == "https://www.yell.ge/companies.php?lan=geo&rub=367&city_id=10", cat
+    assert calls.count("https://www.yell.ge/categories.php?lan=geo") == 1
+    for cat in ("3457", "აბაზანის ავეჯი - ვაჭრობა"):
+        r = api.search(category=cat, city="tbilisi")
+        assert calls[-1] == "https://www.yell.ge/companies.php?lan=geo&rub=3457&city_id=1", cat
+        assert r["applied"]["category"] == "აბაზანის ავეჯი - ვაჭრობა (rub 3457)", cat
+    r = api.search(category="restaurant", city="tbilisi")
+    assert r.get("not_applicable") is True and "resto.php" in r["reason"]
     r = api.search(category="hotel", city="gonio", page=2, query="grand")
     assert calls[-1] == "https://www.yell.ge/companies.php?lan=geo&rub=367&city_id=10&SR_pg=2"
     assert "query" in r["not_applied"] and "city" in r["not_applied"]
@@ -139,11 +152,24 @@ def test_yell_zero_categories_and_detail():
     assert d["id_code"] == "400000001" and d["entity_kind"] == "legal_entity"
     assert d["phones"] == ["+995555000002"] and d["emails"] == ["info1@example.ge"]
     assert d["website"] == "https://www.victoriainn.ge" and d["lat"] == 41.678218
+    m = api.company("117335")
+    assert m["found"] is True and m["name"] == "სასტუმრო ტესტი"
+    assert m["phones"] == ["+995555000002", "+995555000003"]
+    assert m["categories"] == ["სასტუმროები", "სპორტული კლუბები", "სპორტული კომპლექსები"]
     assert api.company("999999")["found"] is False
     n = len(calls)
     for bad in ("", "abc", "123/4", "1234567890"):
         assert api.company(bad)["error_code"] == "bad_input", bad
     assert len(calls) == n
+
+
+def test_yell_page_past_end_returns_no_duplicates():
+    api, calls = yell()
+    r = api.search(category="hotel", city="batumi", page=7)
+    assert calls[-1] == "https://www.yell.ge/companies.php?lan=geo&rub=367&city_id=10&SR_pg=7"
+    assert r["items"] == [] and r["page"] == 7 and r["total_pages"] == 6
+    assert r["has_more"] is False and r["total"] is None
+    assert "past the last page" in r["note"]
 
 
 def test_yell_forbidden_paths_never_requested():
@@ -178,6 +204,7 @@ def biznesebi():
         ("q=zzzz", "biznesebi/list_zero.html"),
         ("/dzieba", "biznesebi/list_hotels_batumi.html"),
         ("/biznesi/ecocup", "biznesebi/detail_business.html"),
+        ("/biznesi/test-sasursato", "biznesebi/detail_business_dup_categories.html"),
         ("/biznesi/", not_found(api)),
     ])
     return api, calls
@@ -214,6 +241,8 @@ def test_biznesebi_filters_zero_and_detail():
     d = api.company("ecocup")
     assert d["found"] is True and d["name"] == "შპს ეკო კაპი" and d["city_slug"] == "batumi"
     assert d["phones"] == ["+995555000002"] and d["emails"] == ["info1@example.ge"] and d["website"] == "https://ecocup.ge"
+    dup = api.company("test-sasursato")
+    assert dup["found"] is True and dup["categories"] == ["სასურსათო მაღაზიები"]
     assert api.company("missing-slug")["found"] is False
     n = len(calls)
     for bad in ("", "a/b", "bad?q=1"):
@@ -244,9 +273,14 @@ def test_biznesebi_forbidden_and_layout():
 def city24():
     api = City24Source()
     calls = stub(api, [
+        ("/ge/batumi/catalogue/tourism/hotels/page-8", "city24/list_zero.html"),
         ("/ge/batumi/catalogue/tourism/hotels", "city24/list_hotels_batumi.html"),
+        ("/ge/tbilisi/catalogue/pets", "city24/list_hotels_batumi.html"),
+        ("/ge/tbilisi/catalogue/religion", "city24/list_hotels_batumi.html"),
+        ("/ge/tbilisi/catalogue/communications-media", "city24/list_hotels_batumi.html"),
         ("/ge/poti/catalogue/", "city24/list_zero.html"),
         ("/ge/batumi/catalogue/", "city24/categories_batumi.html"),
+        ("/ge/tbilisi/catalogue/", "city24/categories_tbilisi.html"),
         ("/ge/batumi/organizations/11784/", "city24/detail_hotel.html"),
         ("/ge/batumi/organizations/", not_found(api)),
     ])
@@ -276,10 +310,20 @@ def test_city24_filters_zero_and_detail():
     assert z["items"] == [] and z["total"] == 0 and z["has_more"] is False and "error" not in z
     assert api.search(query="leport").get("not_applicable") is True
     assert api.search(category="hotel", city="zugdidi").get("not_applicable") is True
+    for gone in ("borjomi", "mtskheta", "zestaponi"):
+        assert api.search(category="hotel", city=gone).get("not_applicable") is True
+        assert api.categories(gone).get("not_applicable") is True
     assert api.search(category="zzzz_unknown", city="batumi").get("not_applicable") is True
     assert api.search()["error_code"] == "bad_input"
     c = api.categories("batumi")
     assert c["total"] == 21 and c["items"][0]["id"] == "auto-moto"
+    ct = api.categories("tbilisi")
+    assert ct["total"] == 25 and {"pets", "religion", "communications-media"} <= {i["id"] for i in ct["items"]}
+    for cat, slug in (("pets", "pets"), ("შინაური ცხოველები", "pets"), ("religion", "religion"),
+                      ("კავშირგაბმულობა, მედია", "communications-media")):
+        rp = api.search(category=cat, city="tbilisi")
+        assert calls[-1] == f"https://city24.ge/ge/tbilisi/catalogue/{slug}", cat
+        assert rp["items"]
     d = api.company("batumi/11784/aparthotel-le-port")
     assert d["found"] is True and d["name"] == "Aparthotel Le Port • ლე პორტ აპარტჰოტელი"
     assert d["phones"] == ["+995555000004", "+995555000005", "+995555000006"]
@@ -290,6 +334,14 @@ def test_city24_filters_zero_and_detail():
     for bad in ("", "batumi", "batumi/abc/x", "123"):
         assert api.company(bad)["error_code"] == "bad_input", bad
     assert len(calls) == n
+
+
+def test_city24_page_past_end_is_empty_not_zero_orgs():
+    api, calls = city24()
+    r = api.search(category="hotel", city="batumi", page=8)
+    assert calls[-1] == "https://city24.ge/ge/batumi/catalogue/tourism/hotels/page-8"
+    assert r["items"] == [] and r["page"] == 8 and r["has_more"] is False and r["total"] is None
+    assert "past the last page" in r["note"] and "no organization of this category" not in r["note"]
 
 
 def test_city24_forbidden_and_layout():
@@ -318,10 +370,19 @@ def madloba():
         ("/ka/batumi/hotels/alliance/", "madloba/detail_hotel.html"),
         ("/ka/batumi/hotels/missing/", not_found(api)),
         ("/ka/batumi/hotels/", "madloba/list_hotels_batumi.html"),
+        ("/ka/batumi/banquet-halls/test-hall/", "madloba/detail_banquet_hall.html"),
+        ("/ka/batumi/banquet-halls/", "madloba/list_banquet_halls_batumi.html"),
+        ("/ka/batumi/pastry-shops/", "madloba/list_zero.html"),
+        ("/ka/batumi/bakery/", "madloba/list_hotels_batumi.html"),
+        ("/ka/kutaisi/salony-krasoty/", "madloba/list_zero.html"),
+        ("/ka/kutaisi/oteli/hotel-city-kutaisi/", "madloba/detail_hotel.html"),
         ("/ka/kutaisi/oteli/", "madloba/list_hotels_batumi.html"),
+        ("/ka/tbilisi/dentistry-tbilisi/dream-dental/", "madloba/detail_hotel.html"),
         ("/ka/tbilisi/dentistry-tbilisi/", "madloba/list_hotels_batumi.html"),
         ("/ka/batumi/pharmacy/", "madloba/list_zero.html"),
         ("/ka/batumi/", "madloba/city_batumi.html"),
+        ("/ka/kutaisi/", "madloba/city_kutaisi.html"),
+        ("/ka/tbilisi/", "madloba/city_tbilisi.html"),
         ("/ka/", not_found(api)),
     ])
     return api, calls
@@ -330,7 +391,7 @@ def madloba():
 def test_madloba_listing():
     api, calls = madloba()
     r = api.search(category="hotel", city="batumi")
-    assert calls == ["https://madloba.info/ka/batumi/hotels/"]
+    assert calls == ["https://madloba.info/ka/batumi/", "https://madloba.info/ka/batumi/hotels/"]
     assert r["source"] == "madloba" and r["total"] == 1054 and r["page"] == 1 and r["has_more"] is True
     assert r["applied"] == {"category": "სასტუმროები (hotels)", "city": "ბათუმი"} and r["not_applied"] == []
     assert [i["name"] for i in r["items"]] == [
@@ -360,6 +421,7 @@ def test_madloba_city_slugs_limits_and_detail():
     assert c["total"] == 30 and c["items"][0]["id"] == "restaurants"
     d = api.company("batumi/hotels/alliance")
     assert d["found"] is True and d["name"] == 'სასტუმრო "ალიანს პალასი"'
+    assert d["categories"] == ["სასტუმროები"]
     assert d["phones"] == ["+995555000004", "+995555000005", "+995555000006"]
     assert d["website"] == "https://alliancepalace.ge" and d["lat"] == 41.64172105402811
     assert len(d["socials"]) == 2
@@ -368,6 +430,39 @@ def test_madloba_city_slugs_limits_and_detail():
     for bad in ("", "batumi/hotels", "a/b/c/d", "batumi/hotels/x?y=1"):
         assert api.company(bad)["error_code"] == "bad_input", bad
     assert len(calls) == n
+
+
+def test_madloba_city_category_ids_and_names():
+    api, calls = madloba()
+    r = api.search(category="საკონდიტრო მაღაზიები და საბაჟო ნამცხვრები", city="batumi")
+    assert calls[-1] == "https://madloba.info/ka/batumi/pastry-shops/"
+    assert r["applied"]["category"] == "საკონდიტრო მაღაზიები და საბაჟო ნამცხვრები (pastry-shops)"
+    r = api.search(category="banquet-halls", city="batumi")
+    assert calls[-1] == "https://madloba.info/ka/batumi/banquet-halls/"
+    assert r["applied"]["category"] == "საბანკეტო დარბაზები (banquet-halls)"
+    r = api.search(category="oteli", city="kutaisi")
+    assert calls[-1] == "https://madloba.info/ka/kutaisi/oteli/"
+    assert r["applied"]["category"] == "სასტუმროები (oteli)"
+    api.search(category="salony-krasoty", city="kutaisi")
+    assert calls[-1] == "https://madloba.info/ka/kutaisi/salony-krasoty/"
+    api.search(category="hotel", city="kutaisi")
+    assert calls[-1] == "https://madloba.info/ka/kutaisi/oteli/"
+
+
+def test_madloba_detail_city_specific_categories():
+    api, calls = madloba()
+    d = api.company("kutaisi/oteli/hotel-city-kutaisi")
+    assert d["found"] is True and d["categories"] == ["სასტუმროები"]
+    d2 = api.company("tbilisi/dentistry-tbilisi/dream-dental")
+    assert d2["found"] is True and d2["categories"] == ["სტომატოლოგია"]
+    d3 = api.company("batumi/banquet-halls/test-hall")
+    assert d3["found"] is True and d3["categories"] == ["საბანკეტო დარბაზები"]
+    listing = api.search(category="banquet-halls", city="batumi")
+    first = listing["items"][0]
+    assert first["source_id"] == "batumi/banquet-halls/test-hall"
+    assert first["categories"] == ["საბანკეტო დარბაზები"]
+    detail = api.company(first["source_id"])
+    assert detail["categories"] == first["categories"]
 
 
 def test_madloba_forbidden_paths_never_requested():
@@ -464,7 +559,7 @@ def test_fixtures_are_synthetic():
     """Every phone, e-mail, ID code and personal number in the directory fixtures is synthetic."""
     email = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
     files = [p for d in MINE for p in sorted((FIX / d).glob("*")) if p.is_file()]
-    assert len(files) == 16
+    assert len(files) == 24
     for p in files:
         text = p.read_text(encoding="utf-8")
         assert p.stat().st_size < 150_000, p.name

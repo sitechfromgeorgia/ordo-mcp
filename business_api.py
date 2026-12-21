@@ -26,6 +26,7 @@ Live test (real internet, one request per source + one search):  python business
 import contextlib
 import difflib
 import functools
+import hashlib
 import html as _html_lib
 import json
 import os
@@ -57,22 +58,91 @@ _LIST_FIELDS = ("phones", "emails", "socials", "categories")
 _REGISTRY_FIELDS = ("id_code", "legal_name", "legal_form", "nace", "size", "director", "entity_kind")
 _KIND_ORDER = ("id", "phone", "domain", "social", "name")
 _STRONG = _KIND_ORDER[:4]
-_PN_RE = re.compile(r"(?<![+\d])\d{11}(?!\d)")       # a personal number; phones are kept as "+digits"
+# an 11-digit personal number, contiguous or grouped by single spaces / hyphens (0100 1000 001,
+# 010-010-000-01); not part of a longer run such as a +995 phone (9 digits) or +995XXXXXXXXX (12)
+_PN_RE = re.compile(r"(?<![\d+])(?<!\d[ -])\d(?:[ -]?\d){10}(?![ -]?\d)")
 # dedupe_plan: singular / common spellings of a record field, and the fields only a RESULT carries
 _FIELD_ALIASES = {"phone": "phones", "email": "emails", "social": "socials", "category": "categories",
                   "web": "website", "tax_id": "id_code"}
 _RESULT_ONLY = ("city_slug", "company_key", "identity_keys", "sources", "sources_count", "merged_on",
-                "shares_contact_with", "id_code_withheld")
+                "shares_contact_with", "id_code_withheld", "other_names", "source_values", "differences",
+                "source_records", "source_records_truncated", "conflicts")
+_SCALAR_DIFF_FIELDS = ("name", "legal_name", "id_code", "legal_form", "nace", "size", "city", "region",
+                       "address", "website", "director", "description")
+_DIFF_MAX_VALUES, _DIFF_VALUE_MAX = 4, 200
+_SOURCE_RECORD_FIELDS = ("name", "legal_name", "id_code", "city", "address", "website", "director")
+_SOURCE_RECORD_LIST_FIELDS = ("phones", "emails", "socials", "categories")
+_SOURCE_RECORD_MAX, _SOURCE_LIST_MAX = 12, 8
 _CANDIDATE_FIELDS = ("company_key", "name", "legal_name", "id_code", "city", "address", "website", "sources_count")
 NOT_WRAPPED = [
     {"source": "gcci.ge", "reason": "robots.txt: Disallow: / (the chamber's member list is not read)"},
-    {"source": "08.ge", "reason": "robots.txt: trailing User-agent: * / Disallow: /"},
-    {"source": "1020.ge", "reason": "robots.txt: trailing User-agent: * / Disallow: /"},
-    {"source": "dentos.ge", "reason": "robots.txt: trailing User-agent: * / Disallow: /"},
-    {"source": "bia.ge", "reason": "paid service"},
-    {"source": "infoshop.ge", "reason": "paid service"},
-    {"source": "2gis.ge", "reason": "anti-bot challenge on the site; the data API is paid"},
-    {"source": "georgiayp.com", "reason": "HTTP 403 to an honest client - not worked around"},
+    {"source": "08.ge", "reason": "robots.txt has duplicate User-agent: * groups: a Cloudflare 'Allow: /' plus an "
+                                  "operator-authored 'Disallow: /' whose comments say all non-Google bots are "
+                                  "blocked; AI crawlers (ClaudeBot, GPTBot, anthropic-ai, ...) are named "
+                                  "Disallow; operator intent blocks and 11808 is only a phone service (no "
+                                  "11808.ge) - not read",
+     "access": "manual_or_written_permission_only", "manual_url": "https://08.ge/",
+     "licence_contact": "08 Group / 11808 (phone service; use the site's contact form for API/data permission)"},
+    {"source": "bia.ge", "reason": "public basic company pages and category listings are anonymous, but ToS "
+                                  "§2.1 forbids any automated browsing/downloading and building a database; "
+                                  "deeper fields (management, finance, marketing, online press) are paid "
+                                  "(sales@bia.ge) - not wrapped",
+     "access": "manual_licence_or_written_permission_only", "manual_url": "https://www.bia.ge/",
+     "licence_contact": "sales@bia.ge / info@bia.ge, +995 32 219 55 55 (БИА / BIA licensing)"},
+    {"source": "infoshop.ge", "reason": "paid service (organisation details are login/paid-gated)"},
+    {"source": "2gis.ge", "reason": "JS map app; robots/licences restrict automated data use and the data API "
+                                   "is paid; no anti-bot challenge reproduced 2026-12-21 but licensing/ToS "
+                                   "makes it unsuitable"},
+    {"source": "georgiayp.com", "reason": "ToS prohibits automated access except by/on behalf of internet search "
+                                         "engines and reproduction/exploitation of data; e-mail is gated behind "
+                                         "sign-in/paid Data Hub; search endpoints (/getsearch, /autocomplete, "
+                                         "/get_table_results) are robots-disallowed (the earlier HTTP 403 note "
+                                         "is stale: pages return 200 to our UA)"},
+    {"source": "finfo.ge", "reason": "FAQ explicitly forbids scraping ('სკრეიპინგი არ არის დაშვებული'): data "
+                                    "only via paid API/bulk packages for authorised users; anonymous /api/* "
+                                    "returned 503"},
+    {"source": "tenders.ge", "reason": "ToS (/terms) expressly prohibits copying, reproducing or further use "
+                                      "of any material without agreement of the publisher and Tenders.ge "
+                                      "administration (robots.txt is empty but does not override ToS); the "
+                                      "official state procurement system and tendermonitor cover public "
+                                      "tenders - tenders.ge adds private/corporate tenders",
+     "access": "manual_written_permission_only", "manual_url": "https://tenders.ge/",
+     "licence_contact": "info@tenders.ge, +995 322 47 88 77 (ask for API/feed or written research permission)"},
+    {"source": "itrade.ge", "reason": "tiny JS-only Next.js app behind an undocumented client API (~690 "
+                                      "companies, 723 tenders, 1 active); public API embeds 11-digit personal "
+                                      "numbers and named contact-person PII; no ToS/privacy policy; low value + "
+                                      "personal-data risk",
+     "access": "not_available_no_terms_found", "manual_url": "https://itrade.ge/",
+     "licence_contact": "none found (robots.txt and /terms return 404; no public API/licensing page)"},
+    {"source": "statsnet.co", "reason": "ToS prohibits scraping/harvesting, robots/scripts and AI-agent access "
+                                       "and grants only a personal non-commercial licence; API needs a key "
+                                       "(paid reports); robots allows crawlers but ToS is stricter"},
+    {"source": "opencorporates.com", "reason": "ToS forbids automated scraping except search-engine indexing "
+                                               "(free site is personal use only; search/detail returns a 403 "
+                                               "browser challenge; API needs a key, paid from £2,250/yr); NAPR "
+                                               "is the underlying register - use the registry_* tools"},
+    {"source": "kompass.com/z/ge", "reason": "DataDome 403 to an honest client on every HTML path (including "
+                                             "ToS); robots disallows /search*, /c/, query strings and company-list "
+                                             "export; database extraction needs a paid licence; distinct from "
+                                             "kompas.ge (wrapped as 'kompas')"},
+    {"source": "opensanctions.org", "reason": "CC BY-NC 4.0 (commercial use needs a licence); bulk host robots "
+                                              "Disallow /; API requires a key; ge_company_registry is a "
+                                              "2024-08-13 snapshot of TI Georgia/NAPR data already covered by "
+                                              "companyinfo (monthly NAPR mirror) and geostat - OSINT/sanctions "
+                                              "enrichment only"},
+    {"source": "data.gov.ge", "reason": "unreachable to an honest client (HTTPS connection dropped, HTTP serves "
+                                        "a 503 maintenance page; robots unreadable); no verified machine-readable "
+                                        "business dataset"},
+    {"source": "data.mepa.gov.ge", "reason": "ArcGIS Hub portal, DCAT feed empty; 50 geospatial land/forest/"
+                                             "pasture items and no business/company dataset; Crawl-delay 60"},
+    {"source": "info-tbilisi.com", "reason": "TLS certificate expired 2026-10-06 so an honest HTTPS client "
+                                             "fails; tiny paid-advertising guide (~121 map points) with a dead "
+                                             "ToS link - not wrapped until the certificate is renewed"},
+    {"source": "creditinfo.ge", "reason": "credit bureau - authorised/paid credit-history access only, not a "
+                                         "public business directory"},
+    {"source": "dnb.com", "reason": "commercial D&B database - paid/licensed data only"},
+    {"source": "google.com/maps", "reason": "Google Maps ToS prohibits scraping; licensed Places API only"},
+    {"source": "linkedin.com", "reason": "LinkedIn ToS prohibits scraping; licensed APIs only"},
 ]
 
 
@@ -128,9 +198,62 @@ def _key_order(keys) -> list:
     return sorted(set(keys), key=lambda k: (_KIND_ORDER.index(_kind(k)), k))
 
 
-def _company_key(ordered: list, name) -> str:
-    """The strongest key; a record with no key at all still gets a (non-merging) name key."""
-    return ordered[0] if ordered else "name:" + (_nk(name) or re.sub(r"\W+", "-", _clean(name).lower()).strip("-")) + "|"
+def _company_key(ordered: list, name, records=()) -> str:
+    """The strongest identity key. A record with no identity key gets a deterministic fallback key that
+    business_company / business_contacts can resolve from the response cache: 'src:<source>:<source_id>'
+    when a member carries one, else a no-city name key 'name:<key>|' (resolved by scanning cached names)."""
+    if ordered:
+        return ordered[0]
+    recs = sorted((r for r in records or () if isinstance(r, dict)),
+                  key=lambda r: (str(r.get("source") or ""), str(r.get("source_id") or ""),
+                                 str(r.get("source_url") or "")))
+    for r in recs:
+        if r.get("source") and r.get("source_id"):
+            return f"src:{r['source']}:{r['source_id']}"
+    return "name:" + (_nk(name) or re.sub(r"\W+", "-", _clean(name).lower()).strip("-")) + "|"
+
+
+def _source_fallback_tokens(r: dict) -> list:
+    """Resolvable cache keys of one record (strongest first): src:<source>:<source_id>; when a listing
+    has no source_id, src:<source>:url:<hash> and src:<source>:rec:<hash> keep keyless groups distinct."""
+    src = r.get("source")
+    if not src:
+        return []
+    out = []
+    if r.get("source_id"):
+        out.append(f"src:{src}:{r['source_id']}")
+    if r.get("source_url"):
+        out.append(f"src:{src}:url:" + hashlib.sha1(str(r["source_url"]).encode("utf-8")).hexdigest()[:12])
+    raw = json.dumps(r, sort_keys=True, ensure_ascii=False, default=str)
+    out.append(f"src:{src}:rec:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12])
+    return out
+
+
+def _source_key_matches(r: dict, key: str) -> bool:
+    src = r.get("source")
+    if not src:
+        return False
+    prefix = f"src:{src}:"
+    if not key.startswith(prefix):
+        return False
+    if r.get("source_id") and key == prefix + str(r["source_id"]):
+        return True
+    rest = key[len(prefix):]
+    if rest.startswith("url:"):
+        return bool(r.get("source_url")) and rest == "url:" + hashlib.sha1(
+            str(r["source_url"]).encode("utf-8")).hexdigest()[:12]
+    if rest.startswith("rec:"):
+        raw = json.dumps(r, sort_keys=True, ensure_ascii=False, default=str)
+        return rest == "rec:" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+    return False
+
+
+class _Fetched(tuple):
+    """_fetch_public result: a 4-tuple (text, final_url, status, error) plus `.headers`."""
+    def __new__(cls, text, final_url, status, error, headers=None):
+        obj = super().__new__(cls, (text, final_url, status, error))
+        obj.headers = dict(headers) if isinstance(headers, dict) else {}
+        return obj
 
 
 def _scrub(obj):
@@ -146,12 +269,7 @@ def _scrub(obj):
 
 def _mentions_city(text: str, slug: str) -> bool:
     """True when `text` (an address) names the city, also in a Georgian case form (ბათუმის, ბათუმში)."""
-    t = _clean(text).lower()
-    for n in CITIES.get(slug, {}).get("names", ()):
-        pat = re.escape(n[:-1]) + "(?:ი|ის|ში|ს)?" if n.endswith("ი") else re.escape(n)
-        if re.search(r"(?<![^\W\d_])" + pat + r"(?![^\W\d_])", t):
-            return True
-    return False
+    return bc.mentions_city(text, slug)
 
 
 # ── merge (pure) ────────────────────────────────────────────────
@@ -177,9 +295,60 @@ def _name_count(names) -> int:
     return len(reps)
 
 
+def _source_differences(recs: list) -> dict:
+    """Compact {field: [{source, source_url, value}]} only for scalar fields whose sources disagree."""
+    diffs = {}
+    for f in _SCALAR_DIFF_FIELDS:
+        seen, entries = set(), []
+        for r in recs:
+            raw = r.get(f)
+            if isinstance(raw, str):
+                v = _clean(raw)
+                if f == "website":
+                    v = norm_website(v) or v
+            elif raw is None:
+                v = ""
+            else:
+                v = str(raw)
+            if not v or v in seen:
+                continue
+            seen.add(v)
+            entries.append({"source": r.get("source"), "source_url": _short(str(r.get("source_url") or ""), 300),
+                            "value": _short(v, _DIFF_VALUE_MAX)})
+            if len(entries) >= _DIFF_MAX_VALUES:
+                break
+        if len(seen) > 1:
+            diffs[f] = entries
+    return diffs
+
+
+def _slim_source_record(r: dict) -> dict:
+    """One bounded per-source row for business_company's `source_records`."""
+    row = {"source": r.get("source"), "source_url": _short(str(r.get("source_url") or ""), 300),
+           "source_id": str(r.get("source_id") or "")}
+    for f in _SOURCE_RECORD_FIELDS:
+        v = r.get(f)
+        if v not in (None, ""):
+            v = _clean(v) if isinstance(v, str) else str(v)
+            if v:
+                row[f] = _short(v, 200)
+    for f in _SOURCE_RECORD_LIST_FIELDS:
+        vals = []
+        for x in r.get(f) or []:
+            x = _clean(x) if isinstance(x, str) else str(x)
+            if x and x not in vals:
+                vals.append(_short(x, 200))
+            if len(vals) >= _SOURCE_LIST_MAX:
+                break
+        if vals:
+            row[f] = vals
+    return row
+
+
 def _combine(recs: list, source_order=(), registry_trust=()) -> dict:
     """One record out of records of the same company: list fields = union, registry facts from the
-    registry sources first, everything else from the business's own listings first."""
+    registry sources first, everything else from the business's own listings first. When sources
+    disagree on a scalar field, `source_values` / `differences` keep their distinct values."""
     order = list(source_order) + [r.get("source") for r in recs]
     reg = list(registry_trust)
 
@@ -211,6 +380,10 @@ def _combine(recs: list, source_order=(), registry_trust=()) -> dict:
             out["sources"].append(s)
     out.update(out["sources"][0] if out["sources"] else {})
     out["sources_count"] = len({s["source"] for s in out["sources"]})
+    diffs = _source_differences(by_contact)
+    if diffs:
+        out["source_values"] = diffs
+        out["differences"] = [f for f in _SCALAR_DIFF_FIELDS if f in diffs]
     return out
 
 
@@ -274,11 +447,27 @@ def merge_records(records: list, source_order=(), registry_trust=(), same_listin
     for idx in groups.values():
         item = _combine([records[i] for i in idx], source_order, registry_trust)
         ordered = _key_order(k for i in idx for k in keys[i] if k not in generic)
-        item.update(company_key=_company_key(ordered, item["name"]), identity_keys=ordered)
+        item.update(company_key=_company_key(ordered, item["name"], [records[i] for i in idx]), identity_keys=ordered)
         item["merged_on"] = [k for k in ordered if sum(k in keys[i] for i in idx) > 1]
         built.append((item, idx))
     built.sort(key=lambda b: (-b[0]["sources_count"], not b[0]["id_code"],
                               not (b[0]["phones"] or b[0]["emails"] or b[0]["website"] or b[0]["socials"]), b[1][0]))
+    keyed = {}
+    for pos, (item, _idx) in enumerate(built):
+        keyed.setdefault(item["company_key"], []).append(pos)
+    for positions in keyed.values():
+        if len(positions) < 2:
+            continue
+        used = set()
+        for pos in positions:
+            item, idx = built[pos]
+            recs = sorted((records[i] for i in idx), key=lambda r: (
+                str(r.get("source") or ""), str(r.get("source_id") or ""), str(r.get("source_url") or ""),
+                json.dumps(r, sort_keys=True, ensure_ascii=False, default=str)))
+            token = next((t for r in recs for t in _source_fallback_tokens(r) if t and t not in used), "")
+            if token:
+                item["company_key"] = token
+                used.add(token)
     conflicts = []
     for k in _key_order(by_key):
         codes = sorted({records[i]["id_code"] for i in by_key[k] if records[i].get("id_code")})
@@ -320,8 +509,22 @@ RULES = {
         "size, director from a register first; name, address, website and the rest from the business's own "
         "listing first.",
         "company_key = the strongest key of the merged record (id, then phone, domain, social, name+city; the "
-        "smallest value of that kind). It is computed from the data, so it is stable only while that data is.",
+        "smallest value of that kind). It is computed from the data, so it is stable only while that data is. "
+        "A record with no identity key gets a non-merging fallback: src:<source>:<source_id> (a listing), else "
+        "name:<name key>| (no city); both resolve from the response cache while it lives.",
+        "When sources DISAGREE on a scalar field (name, legal_name, address, city, website, nace, size, director, "
+        "description, ...), the merged record keeps the chosen value and adds `source_values` {field: [{source, "
+        "source_url, value}]} (distinct non-empty values, up to 4 per field, values truncated) and `differences` "
+        "(the field names); both are omitted when sources agree. business_search also reports conflicts; "
+        "business_company adds `source_records` (one slim per-source row).",
         "An 11-digit personal number is never an ID code: it is dropped (id_code_withheld: true)."],
+    "company_key_fallbacks": [
+        {"kind": "src", "form": "src:<source>:<source_id> | src:<source>:url:<hash>", "merges": False,
+         "note": "a listing with no id/phone/domain/social/name+city key; resolved from the response cache "
+                 "(a duplicate keyless name group without a source_id gets a url / record hash form)"},
+        {"kind": "name", "form": "name:<name key>|", "merges": False,
+         "note": "no city and no source id; resolved by scanning cached records of that name key "
+                 "(several groups -> ambiguous candidates)"}],
     "example": {"records": [
         {"name": "Hotel Era", "city": "Batumi", "phones": ["+995 555 00 00 01"], "source": "a"},
         {"name": "შპს ერა", "id_code": "400000001", "phones": ["555000001"], "source": "b"}],
@@ -444,6 +647,7 @@ class GeostatSource(_RegistrySource):
               "filter is the region, the city is matched on the address; sole proprietors (natural persons) are "
               "excluded; statistical register - NAPR is the legal one")
     PAGE_SIZE = 100
+    MAX_ADVANCE_PAGES = 5                   # page 1 can be all sole proprietors: read up to this many pages
     REGION_STEMS = {"tbilisi": "თბილის", "adjara": "აჭარ", "imereti": "იმერეთ", "kakheti": "კახეთ", "guria": "გური",
                     "kvemo_kartli": "ქვემო ქართლ", "shida_kartli": "შიდა ქართლ", "samegrelo": "სამეგრელო",
                     "samtskhe_javakheti": "სამცხე", "mtskheta_mtianeti": "მცხეთა"}
@@ -466,7 +670,7 @@ class GeostatSource(_RegistrySource):
 
     def _record(self, e: dict) -> dict:
         addr = e.get("actual_address") if norm_city(e.get("actual_address")) else e.get("legal_address")
-        slug = norm_city(addr) or next((s for s in CITIES if _mentions_city(addr, s)), "")
+        slug = norm_city(addr)
         return record(self.KEY, "https://br.geostat.ge/", e.get("name"), legal_name=e.get("name"),
                       id_code=e.get("id_code"), legal_form=e.get("legal_form"), nace=e.get("activity"),
                       size=e.get("size"), city=CITIES[slug]["names"][0] if slug else "", region=e.get("legal_region"),
@@ -499,13 +703,32 @@ class GeostatSource(_RegistrySource):
                 kw["region_code"], applied["region"] = region[0], region[1]
             if not (region and cslug == "tbilisi"):
                 not_applied.append("city")            # only the region is filtered upstream
-        res = self.w.search(page=page, limit=self.PAGE_SIZE, active=True, **kw)
-        if "error" in res:
-            return self._err(res)
-        items, excluded, raw = self._rows(res)
-        last = res.get("last_page")
-        return {"items": items, "total": res.get("total"), "raw_rows": raw, "page": page,
-                "has_more": isinstance(last, int) and page < last, "source": self.KEY,
+        # The API orders by ID code ascending: a page of a category+region query can be all sole proprietors
+        # (natural persons) and yield 0 kept rows after the local exclusion. Read a bounded number of pages
+        # while that happens so the legal entities on the next page are not silently missing.
+        items, excluded, raw, fetched, p, last_fetched, last, total = [], 0, 0, 0, page, page, None, None
+        while fetched < self.MAX_ADVANCE_PAGES:
+            res = self.w.search(page=p, limit=self.PAGE_SIZE, active=True, **kw)
+            if "error" in res:
+                return self._err(res)
+            page_items, page_excluded, page_raw = self._rows(res)
+            items += page_items
+            excluded += page_excluded
+            raw += page_raw
+            fetched += 1
+            last_fetched = p
+            last, total = res.get("last_page"), res.get("total")
+            more = isinstance(last, int) and p < last
+            if items or not more or fetched >= self.MAX_ADVANCE_PAGES:
+                break
+            p += 1
+        has_more = isinstance(last, int) and last_fetched < last
+        incomplete = bool(not items and excluded and has_more)
+        if incomplete:
+            note += (f"pages {page}-{last_fetched} held only sole proprietors (natural persons), which are "
+                     "excluded; more pages exist - call with a larger page or a name query")
+        return {"items": items, "total": total, "raw_rows": raw, "page": page, "pages_fetched": fetched,
+                "has_more": has_more, "incomplete": incomplete, "source": self.KEY,
                 "source_url": "https://br.geostat.ge/", "applied": applied, "not_applied": not_applied,
                 "excluded_natural_persons": excluded,
                 "note": note + "total counts every row of the register filter, sole proprietors included"}
@@ -535,7 +758,7 @@ class CompanyInfoSource(_RegistrySource):
 
     def _record(self, c: dict, cid) -> dict:
         addr = c.get("address")
-        slug = norm_city(addr) or next((s for s in CITIES if _mentions_city(addr, s)), "")
+        slug = norm_city(addr)
         form = c.get("legal_form") if not str(c.get("legal_form") or "").isdigit() else ""
         boss = next((p.get("name") for p in c.get("current_persons") or [] if isinstance(p, dict)
                      and "დირექტორ" in str(p.get("role") or "")), "")
@@ -576,7 +799,7 @@ def load_adapters() -> list:
     """Instances of every adapter class listed in the business adapter modules' SOURCES."""
     out = []
     for mod in ("business_directories_api", "business_catalogs_api", "business_extra_dirs_api",
-                "business_verticals_api"):
+                "business_verticals_api", "business_new_dirs_api", "business_catalogs_more_api"):
         try:
             classes = list(getattr(__import__(mod), "SOURCES", []))
         except Exception:  # noqa: BLE001 - a broken adapter module must not take the server down
@@ -667,8 +890,10 @@ class BusinessSearch:
         """One adapter call through the cache -> (result, cached, fetched_at). Only complete,
         error-free answers are stored."""
         kind = "registry" if isinstance(src, _RegistrySource) else "listing" if method == "search" else "detail"
-        key = _scrub(f"{src.KEY}|{method}|" + json.dumps({k: (v.lower() if isinstance(v, str) else v)
-                                                          for k, v in args.items()}, ensure_ascii=False, sort_keys=True))
+        # Hash the RAW args: distinct personal-number queries must not collide on a scrubbed key, while the
+        # cache file stays free of the number; case-sensitive values (source_id) stay distinct too.
+        raw_key = f"{src.KEY}|{method}|" + json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
+        key = f"call|{src.KEY}|{method}|" + hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
         if not refresh:
             hit = self._cache.get(key)
             if hit:
@@ -743,6 +968,12 @@ class BusinessSearch:
                          applied=res.get("applied") or {}, not_applied=na)
             if len(keep) < len(rows):
                 entry["filtered_out_locally"] = len(rows) - len(keep)
+            if res.get("pages_fetched"):
+                entry["pages_fetched"] = res["pages_fetched"]
+            if res.get("excluded_natural_persons"):
+                entry["excluded_natural_persons"] = res["excluded_natural_persons"]
+            if res.get("incomplete"):
+                entry["incomplete"] = True
             if res.get("note"):
                 entry["note"] = res["note"]
             records += keep
@@ -812,7 +1043,11 @@ class BusinessSearch:
         out = {"query_resolved": resolved, "items": items[:limit], "total_returned": min(len(items), limit),
                "total_unique": len(items), "truncated_by_limit": len(items) > limit, "source_counts": counts,
                "duplicates_merged": len(records) - len(items), "has_more": more,
-               "excluded_natural_persons": excluded, "generic_keys": merged["generic_keys"]}
+               "excluded_natural_persons": excluded, "generic_keys": merged["generic_keys"],
+               "conflicts": merged["conflicts"]}
+        incomplete = [k for k, (res, _entry) in good.items() if res.get("incomplete")]
+        if incomplete:
+            out["incomplete_sources"] = incomplete
         return self._finish(out, run)
 
     # ── 2. company ──
@@ -888,28 +1123,65 @@ class BusinessSearch:
                                     "via": "response_cache",
                                     "records": sum(m.get("source") == key for m in members)})
 
-    def _by_key(self, key: str, run: _Run, refresh: bool = False) -> dict:
-        """A company_key of business_search -> {"res", "members"} or an error dict. 'id:…' is the ID lookup;
-        every other key is answered from the response cache (no request): the cached records carrying the
-        key and those the merge rules join to them."""
-        kind, _, value = key.partition(":")
-        if kind not in _KIND_ORDER or not value.strip():
-            return self._err("company_key must be a key returned by business_search (id:… / phone:… / "
-                             "domain:… / social:… / name:…)")
-        if kind == "id":
-            res, members = self._company(value, "", "", refresh, run)
-            return res if "error" in res else {"res": res, "members": members}
-        pool = self._pool([], self._cache_related([], keys=(key,)))
-        if not any(key in identity_keys(r) for r in pool):
-            return self._err(f"{key} is no longer in the response cache (or the cache is off): call again with "
-                             "name + city (business_contacts also takes the website)", "not_found")
+    @staticmethod
+    def _key_not_found(key: str) -> dict:
+        return BusinessSearch._err(f"{key} is no longer in the response cache (or the cache is off): call again "
+                                   "with name + city (business_contacts also takes the website)", "not_found")
+
+    def _pick_cached_group(self, key: str, pool: list, match, run: _Run):
+        """Merge a cached pool and pick the group matching `match`: one group -> result, several -> candidates."""
         m = self._merge(pool, same_listing=True)
-        group = next((g for it, g in zip(m["items"], m["groups"]) if key in it["identity_keys"]),
-                     next(g for g in m["groups"] if any(key in identity_keys(pool[i]) for i in g)))
-        members = [pool[i] for i in group]
+        hits = [i for i, g in enumerate(m["groups"]) if any(match(pool[j]) for j in g)]
+        if not hits:
+            return None
+        if len(hits) > 1:
+            return {"res": {"found": False, "ambiguous": True, "query": {"company_key": key},
+                            "candidates": [{k: m["items"][i][k] for k in _CANDIDATE_FIELDS} for i in hits[:10]],
+                            "note": "several cached businesses match this company_key: nothing was guessed - "
+                                    "call again with id_code or with name + city"}, "members": []}
+        i = hits[0]
+        members = [pool[j] for j in m["groups"][i]]
         run.hits += 1
         self._note_cached(members, run)
         return {"res": self._one(members, "company_key", {"company_key": key}), "members": members}
+
+    def _by_key(self, key: str, run: _Run, refresh: bool = False) -> dict:
+        """A company_key of business_search -> {"res", "members"} or an error dict. 'id:…' is the ID lookup;
+        every other key is answered from the response cache (no request): the cached records carrying the
+        key and those the merge rules join to them. 'src:<source>:<source_id>' and the no-city fallback
+        name:<key>| are scanned from the cache too (several matching groups -> ambiguous candidates)."""
+        kind, _, value = key.partition(":")
+        if (kind not in _KIND_ORDER and kind != "src") or not value.strip():
+            return self._err("company_key must be a key returned by business_search (id:… / phone:… / "
+                             "domain:… / social:… / name:… / src:<source>:<source_id>)")
+        if kind == "id":
+            res, members = self._company(value, "", "", refresh, run)
+            return res if "error" in res else {"res": res, "members": members}
+        if kind == "src":
+            if ":" not in value:
+                return self._err("src company_key must have the form src:<source>:<source_id>")
+            cached = _uniq(self._cache.records())
+            seeds = [r for r in cached if _source_key_matches(r, key)]
+            if not seeds:
+                return self._key_not_found(key)
+            pool = self._pool(seeds, self._cache_related(seeds))
+            got = self._pick_cached_group(key, pool, lambda r: _source_key_matches(r, key), run)
+            return got if got is not None else self._key_not_found(key)
+        if kind == "name" and value.endswith("|"):
+            nk = value[:-1].strip()
+            if not nk:
+                return self._err("company_key must have the form name:<key>|<city> or name:<key>|")
+            cached = _uniq(self._cache.records())
+            seeds = [r for r in cached if _nk(r.get("name")) == nk or _nk(r.get("legal_name")) == nk]
+            if not seeds:
+                return self._key_not_found(key)
+            pool = self._pool(seeds, self._cache_related(seeds))
+            got = self._pick_cached_group(key, pool, lambda r: _nk(r.get("name")) == nk
+                                          or _nk(r.get("legal_name")) == nk, run)
+            return got if got is not None else self._key_not_found(key)
+        pool = self._pool([], self._cache_related([], keys=(key,)))
+        got = self._pick_cached_group(key, pool, lambda r: key in identity_keys(r), run) if pool else None
+        return got if got is not None else self._key_not_found(key)
 
     def _company(self, id_code, name, city, refresh, run: _Run):
         """-> (result without the envelope, the member records behind it)."""
@@ -984,24 +1256,43 @@ class BusinessSearch:
                             "company_key or id_code of a candidate, or with name + city"}, []
         g = pick[0]
         item = merged["items"][g]
-        members = [pool[i] for i in merged["groups"][g]]
-        members += self._details(item, members, refresh, run)
+        original_members = [pool[i] for i in merged["groups"][g]]
+        details = self._details(item, original_members, refresh, run)
         # same-named records left apart above: what the detail pages added (an ID code, a website, a phone)
-        # may join them now - the merge rules decide; the rest is reported, never guessed
+        # may join them now - the merge rules decide; a detail page with a different ID code splits the
+        # original pick, so only the group of the pick is returned and the other ID groups are candidates.
         names = {k for k in item["identity_keys"] if _kind(k) == "name"}
         near = [i for i, it in enumerate(merged["items"]) if i != g
                 and ((tiers[i] is not None and tiers[i] <= 1) or names & set(it["identity_keys"]))]
-        similar = []
-        if near:
-            own = {id(m) for m in members}
-            again = self._pool(members, [pool[j] for i in near for j in merged["groups"][i]])
-            members = []
-            regrouped = self._merge(again, same_listing=True)
-            for it, grp in zip(regrouped["items"], regrouped["groups"]):
-                if any(id(again[j]) in own for j in grp):
-                    members += [again[j] for j in grp]
-                else:
-                    similar.append(cand(it))
+        near_records = [pool[j] for i in near for j in merged["groups"][i]]
+        all_records = self._pool(original_members + details, near_records)
+        regrouped = self._merge(all_records, same_listing=True)
+        anchor = next((m for m in original_members
+                       if m.get("source") == item.get("source") and m.get("source_id") == item.get("source_id")),
+                      original_members[0] if original_members else None)
+        want_code = item.get("id_code") or ""
+        selected = None
+        for idx, grp in enumerate(regrouped["groups"]):
+            recs = [all_records[j] for j in grp]
+            if (want_code and any(r.get("id_code") == want_code for r in recs)
+                    and any(any(r is m for m in original_members) for r in recs)):
+                selected = idx
+                break
+        if selected is None and anchor is not None:
+            selected = next((idx for idx, grp in enumerate(regrouped["groups"])
+                             if any(all_records[j] is anchor for j in grp)), None)
+        if selected is None:
+            selected = 0
+        members = [all_records[j] for j in regrouped["groups"][selected]]
+        similar = [cand(it) for idx, it in enumerate(regrouped["items"]) if idx != selected]
+        conflicts = list(regrouped["conflicts"])
+        orig_ids = sorted({r.get("id_code") for r in original_members + details if r.get("id_code")})
+        if len(orig_ids) > 1:
+            conflicts.append({
+                "key": item.get("company_key") or "id", "id_codes": orig_ids,
+                "members": [j for j, r in enumerate(all_records) if r.get("id_code") in orig_ids],
+                "note": "detail pages revealed DIFFERENT ID codes for the same-name records: kept as separate "
+                        "companies; the other groups are listed in similar_candidates"})
         self._note_cached(members, run)
         out = self._one(members, "exact_name" if tiers[g] <= 1 else "partial_name", query)
         if similar:
@@ -1009,6 +1300,8 @@ class BusinessSearch:
             out["similar_note"] = ("other records with the same name that were NOT merged into this company "
                                    "(different ID code or website, or no shared contact): they may be the same "
                                    "business - check before using, e.g. business_company(company_key=…)")
+        if conflicts:
+            out["conflicts"] = conflicts
         return out, members
 
     def _details(self, item: dict, members: list, refresh: bool, run: _Run) -> list:
@@ -1032,7 +1325,7 @@ class BusinessSearch:
             got = []
             for key, (res, entry) in self._fan_out(jobs, run).items():
                 entry.update(detail=True, found=bool(res.get("found")))
-                if res.get("found") and (not code or res.get("id_code") in ("", None, code)):
+                if res.get("found"):
                     got.append({k: v for k, v in res.items() if k != "found"})
             out += got
             codes = {r["id_code"] for r in got if r.get("id_code")}
@@ -1044,7 +1337,14 @@ class BusinessSearch:
     def _one(self, members: list, match: str, query: dict) -> dict:
         item = _combine(members, self._order, self.REGISTRY_TRUST)
         keys = _key_order(k for m in members for k in identity_keys(m))
-        item.update(company_key=_company_key(keys, item["name"]), identity_keys=keys)
+        item.update(company_key=_company_key(keys, item["name"], members), identity_keys=keys)
+        order = {s: i for i, s in enumerate(self._order)}
+        slim_members = sorted(members, key=lambda r: (order.get(r.get("source"), len(order)),
+                                                      str(r.get("source_id") or ""),
+                                                      str(r.get("source_url") or "")))
+        item["source_records"] = [_slim_source_record(m) for m in slim_members[:_SOURCE_RECORD_MAX]]
+        if len(slim_members) > _SOURCE_RECORD_MAX:
+            item["source_records_truncated"] = True
         names = list(dict.fromkeys(m["name"] for m in members if m.get("name")))
         asked = _clean(query.get("name"))
         if asked:                       # a company listed under several names answers under the one asked for
@@ -1138,31 +1438,43 @@ class BusinessSearch:
 
     # ── website probe (SSRF-guarded, robots.txt honoured) ──
     def _fetch_public(self, url: str, max_bytes: int = 0):
-        """One GET of a caller-supplied URL -> (text, final_url, status, None) or (None, url, status, error)."""
+        """One GET of a caller-supplied URL -> a 4-tuple (text, final_url, status, error) plus `.headers`
+        (a _Fetched: it unpacks like the old tuple and also carries the response headers)."""
         reason = _check_public_url(url)
         if reason:
-            return None, url, None, {"error": f"refused: {reason}", "error_code": "non_public_host"}
+            return _Fetched(None, url, None, {"error": f"refused: {reason}", "error_code": "non_public_host"})
         req = urllib.request.Request(url, headers={"User-Agent": bc.UA, "Accept-Language": "ka,en;q=0.8",
                                                    "Accept": "text/html,text/plain;q=0.9,*/*;q=0.5"})
         try:
             with _safe_opener().open(req, timeout=self.PROBE_TIMEOUT) as resp:
                 final, status = resp.geturl(), getattr(resp, "status", 200)
+                headers = {}
+                try:
+                    headers = {str(k): str(v) for k, v in resp.headers.items()} if resp.headers is not None else {}
+                except Exception:  # noqa: BLE001 - a response without usable headers is still readable
+                    headers = {}
                 reason = _check_public_url(final) if final != url else ""
                 if reason:
-                    return None, final, status, {"error": f"redirect refused: {reason}",
-                                                 "error_code": "non_public_host"}
+                    return _Fetched(None, final, status, {"error": f"redirect refused: {reason}",
+                                                          "error_code": "non_public_host"}, headers)
                 raw = resp.read((max_bytes or self.PROBE_MAX_BYTES) + 1)[:max_bytes or self.PROBE_MAX_BYTES]
-            return raw.decode("utf-8", errors="replace"), final, status, None
+            return _Fetched(raw.decode("utf-8", errors="replace"), final, status, None, headers)
         except urllib.error.HTTPError as e:
             refused = "redirect refused" in str(e.reason)
             code = "non_public_host" if refused else {403: "blocked", 429: "rate_limited",
                                                       404: "not_found"}.get(e.code, "http_error")
-            return None, url, e.code, {"error": f"HTTP {e.code} {e.reason}", "error_code": code}
+            headers = {}
+            try:
+                headers = {str(k): str(v) for k, v in (e.headers or {}).items()}
+            except Exception:  # noqa: BLE001
+                headers = {}
+            return _Fetched(None, url, e.code, {"error": f"HTTP {e.code} {e.reason}", "error_code": code}, headers)
         except Exception as e:  # noqa: BLE001 - network errors are reported, never retried here
-            return None, url, None, {"error": f"{type(e).__name__}: {e}", "error_code": "network_error"}
+            return _Fetched(None, url, None, {"error": f"{type(e).__name__}: {e}", "error_code": "network_error"})
 
     def _probe_cached(self, site: str, area: str, refresh: bool):
-        key = "website|probe|" + json.dumps([norm_domain(site), area])
+        # the full normalized site URL (scheme+host+path+query): two pages on one shared host are not one probe
+        key = "website|probe|" + json.dumps([site, area])
         hit = None if refresh else self._cache.get(key)
         if hit:
             return hit[0], True

@@ -1,0 +1,28 @@
+{
+ "current_page": 1,
+ "data": [
+  {
+   "id": 901,
+   "name_ka": "ქობრონი",
+   "name_en": "Qobroni",
+   "name_ru": "Коброни",
+   "text_ka": null,
+   "text_en": null,
+   "phone": null,
+   "mobile": null,
+   "website": "https://qobroni.example.ge",
+   "email": "info1@example.ge",
+   "address_number": "10",
+   "manager": null,
+   "municipality": {"id": 1, "name_ka": "ბათუმი", "name_en": "Batumi"},
+   "street": {"name_ka": "სინთეტიკის ქ."},
+   "village": null,
+   "category": {"name_ka": "რესტორნები"},
+   "lat": "41.6437676",
+   "long": "41.6323463"
+  }
+ ],
+ "total": 1,
+ "last_page": 1,
+ "per_page": 25
+}

@@ -6,8 +6,8 @@ Zero dependencies (stdlib only). Four adapters, one host each, all subclasses of
 ``business_common.BusinessSource`` (honest fixed User-Agent, one request at a time, >= 1.3 s
 apart, structured errors, no retry / CAPTCHA / block workaround). They do HTTP + parsing only:
 no caching of results, no threads, no merging. One call = one listing page or one detail page
-(plus, at most once per adapter instance, the site's own category list when a category text
-cannot be resolved from the table kept here).
+(plus, at most once per adapter instance - or per city for madloba - the site's own category list
+to resolve its exact category ids and names before the canonical table kept here).
 
 Checked live 2026-12-16 (robots.txt of every host read first, rules for ``User-agent: *``):
 
@@ -50,7 +50,7 @@ biznesebi.ge (Next.js, server-rendered stream)
 
 city24.ge (server-rendered)
 ---------------------------
-  /ge/<city>/catalogue/<category>[/<subcategory>][/page-N]   20 per page; <city> is one of 22 city
+  /ge/<city>/catalogue/<category>[/<subcategory>][/page-N]   20 per page; <city> is one of 19 city
         slugs or "georgia" (whole country); the pager's last link is the last page; a category that
         has no organization in that city answers HTTP 200 with the site's "404 Not Found" page
   /ge/<city>/organizations/<id>/<slug>   detail (schema.org microdata; e-mail entity-encoded)
@@ -87,6 +87,7 @@ from business_common import (CATEGORIES, CITIES, BusinessSource, jsonld_blocks, 
 CHECKED = "2026-12-16"
 _GEO = re.compile(r"[ა-ჿ]")
 _WORD_START = r"(?<![^\W\d_])"
+_PHONE_RX = re.compile(r"(?:\(\d{3}\)\s*)?\d[\d ]{4,}\d")
 
 
 # ── helpers ─────────────────────────────────────────────────────
@@ -156,6 +157,7 @@ class _Directory(BusinessSource):
     PAGE_SIZE = 20
     CATEGORY_MAP = {}       # canonical category slug -> the site's own category id
     SITE_CATEGORIES = {}    # the site's category id -> its Georgian name (the part of the live list kept here)
+    NUMERIC_CATEGORY_IDS = False   # the site's category ids are numeric (yell rub ids)
     CITY_MAP = {}           # canonical city slug -> the site's own city id
     SITE_CITIES = {}        # Georgian city name -> the site's own city id (cities beyond business_common.CITIES)
 
@@ -169,26 +171,41 @@ class _Directory(BusinessSource):
         return p if p >= 1 and str(page).strip().lstrip("+").isdigit() else None
 
     def _pick_category(self, category: str, live=None):
-        """-> (site id, site name, error). Order: the site's own category name typed exactly; the
-        canonical slug through CATEGORY_MAP; a text match against the site's category names
-        (`live()` -> (names, error) fetches the full list once when the kept table has no match)."""
+        """-> (site id, site name, error). Order: an exact category id, then an exact category name
+        (the site's own list fetched once through `live()` when given, then the kept table); a
+        numeric category id for sources that use them; the canonical slug through CATEGORY_MAP; a
+        text match against the site's category names."""
         text = " ".join(str(category or "").lower().split())
-        for cid, name in self.SITE_CATEGORIES.items():
-            if name.lower() == text or str(cid).lower() == text:
-                return cid, name, None
-        slug = resolve_category(text)
-        if slug in self.CATEGORY_MAP:
-            cid = self.CATEGORY_MAP[slug]
-            return cid, self.SITE_CATEGORIES.get(cid, ""), None
-        cands = [text] + (CATEGORIES[slug]["ka"] if slug else [])
-        cid, name = _match_name(cands, self.SITE_CATEGORIES)
-        if cid is None and live is not None:
+
+        def norm(value):
+            return " ".join(str(value or "").lower().split())
+
+        names = {}
+        if live is not None:
             names, err = live()
             if err:
                 return None, "", err
+            names = names or {}
+            for cid, name in names.items():
+                if str(cid).lower() == text:
+                    return cid, name, None
+            for cid, name in names.items():
+                if norm(name) == text:
+                    return cid, name, None
+        for cid, name in self.SITE_CATEGORIES.items():
+            if str(cid).lower() == text or norm(name) == text:
+                return cid, names.get(cid) or name, None
+        if live is not None and self.NUMERIC_CATEGORY_IDS and re.fullmatch(r"\d+", text) and int(text) > 0:
+            cid = int(text)
+            return cid, names.get(cid, ""), None
+        slug = resolve_category(text)
+        if slug in self.CATEGORY_MAP:
+            cid = self.CATEGORY_MAP[slug]
+            return cid, names.get(cid) or self.SITE_CATEGORIES.get(cid, ""), None
+        cands = [text] + (CATEGORIES[slug]["ka"] if slug else [])
+        cid, name = _match_name(cands, self.SITE_CATEGORIES)
+        if cid is None and live is not None:
             cid, name = _match_name(cands, names)
-            if cid is None:
-                cid, name = next(((k, v) for k, v in names.items() if v.lower() == text), (None, ""))
         return cid, name, None
 
     def _pick_city(self, city: str):
@@ -252,6 +269,7 @@ class YellSource(_Directory):
     HEALTH_QUERY = {"category": "hotel", "city": "batumi"}
     BASE = "https://www.yell.ge/"
     PAGE_SIZE = 25
+    NUMERIC_CATEGORY_IDS = True
 
     CATEGORY_MAP = {"hotel": 367, "travel_agency": 445, "clinic": 174, "dental": 420, "pharmacy": 51,
                     "beauty": 398, "fitness": 467, "construction": 339, "real_estate": 456,
@@ -339,8 +357,11 @@ class YellSource(_Directory):
         if err:
             return err
         if rub is None:
+            if resolve_category(category) == "restaurant":
+                return self._na("yell.ge keeps restaurants in a separate site section (resto.php) that this "
+                                "source does not wrap: no rub category listing is available for restaurants")
             return self._no_category(category)
-        applied = {"category": f"{rub_name} (rub {rub})".strip()}
+        applied = {"category": (f"{rub_name} (rub {rub})" if str(rub_name or "").strip() else f"rub {rub}")}
         not_applied = ["query"] if str(query or "").strip() else []
         params = [("lan", "geo"), ("rub", rub)]
         note = ""
@@ -369,6 +390,11 @@ class YellSource(_Directory):
             return self._layout("no company cards and no 'nothing found' notice", url)
         m = re.search(r"გვერდი:\s*</span>\s*<span[^>]*>\s*(\d+)\s*\((\d+)\)", html)
         pages = int(m.group(2)) if m else None
+        if pages is not None and p > pages:
+            return self._result([], None, p, False, url, applied, not_applied,
+                                note + f"page {p} is past the last page ({pages}): yell.ge re-serves its last page "
+                                       "for higher page numbers, so no items are returned instead of duplicates",
+                                total_pages=pages)
         has_more = (p < pages) if pages else False
         total = None if has_more or p > 1 else len(items)
         return self._result(items, total, p, has_more, url, applied, not_applied,
@@ -407,7 +433,7 @@ class YellSource(_Directory):
                 city = city or head.strip()
                 street = re.sub(r"\s+,", ",", rest).strip() or street
             m = re.search(r'class="tel_font_companies"[^>]*>(.*?)</div>', body, re.S)
-            phones = re.findall(r"(?:\(\d{3}\)\s*)?\d[\d ]{4,}\d", _text(m.group(1))) if m else _as_list(it.get("telephone"))
+            phones = _PHONE_RX.findall(_text(m.group(1))) if m else _as_list(it.get("telephone"))
             links = [(_attr(h), _text(t).lower()) for h, t in re.findall(
                 r'<a[^>]*href="([^"]*)"[^>]*id="SR_links_2_New"[^>]*>(.*?)</a>', body, re.S)]
             cats = [_text(t) for t in re.findall(r'<a[^>]*href="companies\.php\?lan=geo&(?:amp;)?rub=\d+"[^>]*>(.*?)</a>',
@@ -436,11 +462,15 @@ class YellSource(_Directory):
         geo = b.get("geo") if isinstance(b.get("geo"), dict) else {}
         street = ", ".join(x for x in (_text(addr.get("addressRegion")), _text(addr.get("streetAddress"))) if x)
         i = page.find("კატეგორიები:")
-        cats = [_text(t) for t in re.findall(r'<a[^>]*href="companies\.php\?lan=geo&(?:amp;)?rub=\d+"[^>]*>(.*?)</a>',
-                                             page[i:i + 6000] if i >= 0 else "", re.S)]
+        cats = [_text(t).strip(" |,") for t in re.findall(
+            r'<a[^>]*href="companies\.php\?lan=geo&(?:amp;)?rub=\d+"[^>]*>(.*?)</a>',
+            page[i:i + 6000] if i >= 0 else "", re.S)]
+        phones = [str(x) for x in _as_list(b.get("telephone"))]
+        for m in re.finditer(r'class="tel_font(?:\s[^"]*)?"[^>]*>(.*?)</div>', page, re.S):
+            phones += _PHONE_RX.findall(_text(m.group(1)))
         rec = record(self.KEY, url, _text(b.get("name")), legal_name=_text(b.get("legalName")),
                      id_code=b.get("taxID"), city=_text(addr.get("addressLocality")), address=street,
-                     phones=[str(x) for x in _as_list(b.get("telephone"))], emails=str(b.get("email") or ""),
+                     phones=phones, emails=str(b.get("email") or ""),
                      website=str(b.get("url") or ""), socials=[str(x) for x in _as_list(b.get("sameAs"))],
                      description=_text(b.get("description")), categories=[c for c in cats if c],
                      lat=_num(geo.get("latitude")), lon=_num(geo.get("longitude")), source_id=cid)
@@ -461,7 +491,7 @@ class BiznesebiSource(_Directory):
     ACCESS = "html+jsonld"
     COVERAGE = "nationwide business directory, ~18,000 businesses, 70 cities / towns, 3-level category tree"
     GIVES = ("name", "categories", "city", "address", "phones", "description", "lat", "lon", "emails",
-             "website", "socials", "legal_name")
+             "website", "socials")
     FILTERS = ("category", "city", "query")
     LIMITS = (f"robots.txt ({CHECKED}): pages are open to 'User-agent: *'; /api/, /paneli/, account pages and "
               "/biznesi/*/motxovna are disallowed and never requested; the same file disallows everything for "
@@ -684,7 +714,7 @@ class BiznesebiSource(_Directory):
                      city=_text(addr.get("addressLocality")),
                      address=_text(addr.get("streetAddress")), phones=[str(x) for x in _as_list(b.get("telephone"))],
                      emails=[str(x) for x in _as_list(b.get("email"))], website=_own_site(same),
-                     socials=same, description=_text(b.get("description")), categories=cats[::-1],
+                     socials=same, description=_text(b.get("description")), categories=list(dict.fromkeys(cats[::-1])),
                      lat=_num(geo.get("latitude")), lon=_num(geo.get("longitude")), source_id=slug)
         return {"found": True, **rec}
 
@@ -701,8 +731,9 @@ class City24Source(_Directory):
     TIER = 1
     DEFAULT = True
     ACCESS = "html"
-    COVERAGE = ("organization catalogue of 22 cities / resorts (Tbilisi by far the largest, Batumi ~500), "
-                "21 categories with subcategories; many entries are several years old")
+    COVERAGE = ("organization catalogue of 19 cities / resorts plus the whole country ('georgia') "
+                "(Tbilisi by far the largest, Batumi ~500), 25 categories with subcategories; "
+                "many entries are several years old")
     GIVES = ("name", "city", "address", "description", "phones", "emails", "website", "socials", "categories")
     FILTERS = ("category", "city")
     LIMITS = (f"robots.txt ({CHECKED}): only service folders (/signup/, /cms/, /adminka/ ...) are disallowed. "
@@ -743,6 +774,7 @@ class City24Source(_Directory):
         "state-institutions": "სახელმწიფო დაწესებულებები", "sport": "სპორტი", "tourism": "ტურიზმი",
         "transport-shipping": "ტრანსპორტი, გადაზიდვები", "real-estate-construction": "უძრავი ქონება, მშენებლობა",
         "health-and-beauty": "ჯანმრთელობა და სილამაზე",
+        "communications-media": "კავშირგაბმულობა, მედია", "religion": "რელიგია", "pets": "შინაური ცხოველები",
         # subcategories the canonical map points at
         "tourism/hotels": "სასტუმროები", "tourism/hostels": "ჰოსტელები",
         "tourism/travel-companies": "ტურისტული კომპანიები",
@@ -767,9 +799,9 @@ class City24Source(_Directory):
         "computer-internet/software-development": "პროგრამული უზრუნველყოფა (შექმნა)",
         "advertising-polygraphy/advertising-agencies": "სარეკლამო სააგენტოები"}
     CITY_MAP = {"tbilisi": "tbilisi", "batumi": "batumi", "kutaisi": "kutaisi", "rustavi": "rustavi",
-                "poti": "poti", "gori": "gori", "borjomi": "borjomi", "bakuriani": "bakuriani",
-                "akhaltsikhe": "akhaltsikhe", "mtskheta": "mtskheta", "gudauri": "gudauri",
-                "stepantsminda": "kazbegi", "zestaponi": "zestaponi", "marneuli": "marneuli",
+                "poti": "poti", "gori": "gori", "bakuriani": "bakuriani",
+                "akhaltsikhe": "akhaltsikhe", "gudauri": "gudauri",
+                "stepantsminda": "kazbegi", "marneuli": "marneuli",
                 "sighnaghi": "signagi", "mestia": "mestia"}
     SITE_CITIES = {"საქართველო": "georgia", "ცემი": "cemi", "გარდაბანი": "gardabani", "კოჯორი": "kojori",
                    "ყვარელი": "kvareli", "შეკვეთილი": "shekvetili", "წყალტუბო": "tskaltubo"}
@@ -815,7 +847,7 @@ class City24Source(_Directory):
             cslug, cname, _ = self._pick_city(city)
             if cslug is None:
                 return self._na(f"city24.ge does not cover the city {str(city)[:40]!r} "
-                                "(22 cities: Tbilisi, Batumi, Kutaisi, Rustavi, Poti, Gori ...)")
+                                "(19 cities: Tbilisi, Batumi, Kutaisi, Rustavi, Poti, Gori ...)")
         applied = {"category": f"{name} ({path})" if name else path, "city": cname if cslug != "georgia" else ""}
         not_applied = ["query"] if str(query or "").strip() else []
         url = f"{self.BASE}/ge/{cslug}/catalogue/{path}" + (f"/page-{p}" if p > 1 else "")
@@ -825,6 +857,11 @@ class City24Source(_Directory):
         lst = re.search(r'<ul class="csd-organizations-ul">(.*?)</ul>', html, re.S)
         if not lst:
             if re.search(r"<title>[^<]*404 Not Found", html):
+                if p > 1:
+                    return self._result([], None, p, False, url, applied, not_applied,
+                                        f"city24.ge has no page {p} for this category (its own '404 Not Found' "
+                                        "page): the requested page is past the last page; the total number of "
+                                        "organizations is not known")
                 return self._result([], 0, p, False, url, applied, not_applied,
                                     "city24.ge has no such category page for this city (its own '404 Not Found' "
                                     "page): no organization of this category is listed there")
@@ -1056,6 +1093,32 @@ class MadlobaSource(_Directory):
             note = "this madloba.info page lists no organization (it may be a group page of sub-categories)"
         return self._result(items, total, 1, total > len(items), url, applied, not_applied, note)
 
+    def _category_from_detail(self, page: str, cslug: str, catslug: str) -> str:
+        """The category label of /ka/<city>/<category>/ from a detail page's breadcrumbs - JSON-LD
+        BreadcrumbList or the page's <nav class="breadcrumbs"> - or ""."""
+        cat_rx = re.compile(r"(?:https?://[^/]+)?/ka/" + re.escape(cslug) + r"/([a-z0-9-]+)/?$")
+        for b in jsonld_blocks(page):
+            if "BreadcrumbList" not in _as_list(b.get("@type")):
+                continue
+            for e in _as_list(b.get("itemListElement")):
+                if not isinstance(e, dict):
+                    continue
+                item = e.get("item")
+                if isinstance(item, dict):
+                    item = item.get("@id") or item.get("url") or ""
+                m = cat_rx.match(str(item or ""))
+                if m and m.group(1) == catslug and _text(e.get("name")):
+                    return _text(e.get("name"))
+        nav = re.search(r'<nav[^>]*class="[^"]*breadcrumbs[^"]*"[^>]*>.*?</nav>', page, re.S)
+        scope = nav.group(0) if nav else page
+        for href, inner in re.findall(r'<a[^>]*href="([^"]+)"[^>]*>(.*?)</a>', scope, re.S):
+            m = cat_rx.match(href)
+            if m and m.group(1) == catslug:
+                label = _text(inner)
+                if label:
+                    return label
+        return ""
+
     def company(self, source_id: str) -> dict:
         path = str(source_id or "").strip().strip("/")
         if not re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]+/[A-Za-z0-9%_.\-]+", path):
@@ -1073,10 +1136,18 @@ class MadlobaSource(_Directory):
         phones = [str(x) for x in _as_list(b.get("telephone"))] + [
             str(c.get("telephone") or "") for c in _as_list(b.get("contactPoint")) if isinstance(c, dict)]
         same = [str(x) for x in _as_list(b.get("sameAs"))]
-        cslug = path.split("/", 1)[0]
+        cslug, catslug = path.split("/", 1)[0], path.split("/")[1]
         canon = next((k for k, v in self.CITY_MAP.items() if v == cslug), "")
         city = CITIES[canon]["names"][0] if canon else next((k for k, v in self.SITE_CITIES.items() if v == cslug), "")
-        cat = self.SITE_CATEGORIES.get(path.split("/")[1], "")
+        cat = self._category_from_detail(page, cslug, catslug)
+        if not cat:
+            cat = (self._city_cats.get(cslug) or {}).get(catslug, "")
+        if not cat:
+            canonical = next((k for k, v in self.CITY_CATEGORY.get(cslug, {}).items() if v == catslug), "")
+            mapped = self.CATEGORY_MAP.get(canonical, "")
+            cat = self.SITE_CATEGORIES.get(mapped, "") or self.SITE_CATEGORIES.get(canonical, "")
+        if not cat:
+            cat = self.SITE_CATEGORIES.get(catslug, "")
         rec = record(self.KEY, url, _text(b.get("name")), city=city, address=_text(addr.get("streetAddress")),
                      categories=[cat] if cat else [], phones=phones, emails=[str(x) for x in _as_list(b.get("email"))], website=_own_site(same),
                      socials=same, description=_text(b.get("description")),

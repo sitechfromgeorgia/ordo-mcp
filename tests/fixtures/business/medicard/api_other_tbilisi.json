@@ -1,0 +1,18 @@
+{
+ "businesses": [
+  {
+   "id": "bk-example02",
+   "slug": "example-lounge-def456",
+   "name": "Example Lounge",
+   "category": "OTHER",
+   "categoryLabel": "სხვა",
+   "tags": [],
+   "address": "მაგალითის გამზირი 2",
+   "city": "თბილისი",
+   "lat": 41.7,
+   "lng": 44.8,
+   "phone": "+995555000062"
+  }
+ ],
+ "mode": "list"
+}

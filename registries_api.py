@@ -6,9 +6,10 @@ Read-only wrappers for the public registries a lawyer or a due-diligence researc
 
   * CompanyRegistryAPI   — enreg.reestri.gov.ge (NAPR entrepreneurs & non-commercial legal
                            entities): company search (name / code / legal form / e-mail),
-                           partner/founder search (organisation, ID code or a person's first +
-                           last name), registry applications by period/type, applications by
-                           applicant (ID code or first + last name)
+                           entity detail card (subject fields, application history, scanned-
+                           document links), partner/founder search (organisation, ID code or a
+                           person's first + last name), registry applications by period/type,
+                           applications by applicant (ID code or first + last name)
   * PropertyRegistryAPI  — maps.gov.ge parcel card + naprweb.reestri.gov.ge real-estate
                            application book (cadastral code, application number, applicant ID
                            code or name, address)
@@ -28,10 +29,16 @@ Read-only wrappers for the public registries a lawyer or a due-diligence researc
   * MediatorRegistryAPI, InsolvencyPractitionerAPI (+ private enforcers), AuditorRegistryAPI,
     ArbitratorRosterAPI, RevenueServiceListsAPI — professional / status registers
 
-Only endpoints that answer anonymously, without login or CAPTCHA, are used. Company detail
-pages (directors, partners, extracts), the debtors registry, the rs.ge taxpayer / VAT-payer
-check and real-estate / lien application details are CAPTCHA-protected and deliberately NOT
-wrapped.
+Only endpoints that answer anonymously, without login or CAPTCHA, are used. The enreg entity
+detail card (show_legal_person) answers anonymously (2026-12: the old CAPTCHA flow is inactive;
+if the gate returns, the wrapper reports captcha_required and never works around it) and is
+wrapped as CompanyRegistryAPI.company_detail. The enreg application detail page (show_app)
+exposes an individual applicant's name and 11-digit personal number and is deliberately NOT
+wrapped; 11-digit personal numbers are scrubbed from detail output. The enreg card publishes
+no director/partner table (use companyinfo role history or an official extract), and its
+scanned GetBlob document links are listed without any bulk-download helper. The debtors
+registry, the rs.ge taxpayer / VAT-payer check and real-estate / lien application details are
+CAPTCHA-protected and deliberately NOT wrapped.
 
 Person search: every registry that accepts a person's name is wrapped for it. A name match is
 NOT an identity match — each hit of a person-capable search carries
@@ -45,6 +52,7 @@ Zero dependencies (stdlib only) — reuses _AgencyBase from agencies_api.py.
 Usage:
     from registries_api import CompanyRegistryAPI, PropertyRegistryAPI, LienRegistryAPI
     CompanyRegistryAPI().search_companies(id_code="204378869")
+    CompanyRegistryAPI().company_detail_by_id_code("204378869")
     PropertyRegistryAPI().parcel("01.18.04.009.016")
     LienRegistryAPI().search(id_code="204378869")
 """
@@ -226,6 +234,42 @@ def _app_rows(html: str) -> list[dict]:
     return items
 
 
+# 11-digit Georgian personal numbers (spaced/dashed forms included) are scrubbed from detail output.
+_PN11_RE = re.compile(r"(?<!\w)[0-9](?:[\s\-]?[0-9]){10}(?!\w)")
+_PN_REDACTED = "[redacted]"
+_CAPTCHA_MARKERS = ("captcha", "recaptcha", "g-recaptcha", "enteredcaptcha", "სურათზე მოცემული",
+                    "საკონტროლო კოდი")
+
+
+def _scrub_personal_numbers(obj):
+    """Recursively replace 11-digit personal numbers (with optional spaces/dashes) in strings."""
+    if isinstance(obj, str):
+        return _PN11_RE.sub(_PN_REDACTED, obj)
+    if isinstance(obj, list):
+        return [_scrub_personal_numbers(v) for v in obj]
+    if isinstance(obj, dict):
+        return {k: _scrub_personal_numbers(v) for k, v in obj.items()}
+    return obj
+
+
+def _registry_id(value) -> tuple[Optional[int], str]:
+    """Validate the internal enreg registry_id (positive integer from search_companies)."""
+    if isinstance(value, bool) or value is None:
+        return None, (f"registry_id must be the positive integer id from search_companies "
+                      f"(e.g. 244586), got {value!r}")
+    s = str(value).strip()
+    if not re.fullmatch(r"[0-9]+", s) or int(s) <= 0:
+        return None, (f"registry_id must be the positive integer id from search_companies "
+                      f"(e.g. 244586), got {value!r}")
+    return int(s), ""
+
+
+def _captcha_page(html: str) -> bool:
+    """True when a page looks like the anti-bot/CAPTCHA gate (checked only without a subject table)."""
+    low = (html or "").lower()
+    return any(marker in low for marker in _CAPTCHA_MARKERS)
+
+
 class _RegistryBase(_AgencyBase):
     KIND = "public_registry"
     BODY = ""
@@ -297,7 +341,7 @@ class _CachedRegistry(_RegistryBase):
 # ══════════════════════════════════════════════════════════════
 
 class CompanyRegistryAPI(_RegistryBase):
-    """NAPR registry of entrepreneurs and non-commercial legal entities (search pages only)."""
+    """NAPR registry of entrepreneurs and non-commercial legal entities (search + entity detail)."""
 
     BASE = "https://enreg.reestri.gov.ge/_dea/main.php"
     BODY = "მეწარმეთა და არასამეწარმეო იურიდიულ პირთა რეესტრი (NAPR)"
@@ -343,16 +387,39 @@ class CompanyRegistryAPI(_RegistryBase):
         "limited_partnership": 6, "non_commercial": 7, "public_law_entity": 10,
         "foreign_company_branch": 26, "foreign_non_commercial_branch": 27, "free_industrial_zone_branch": 31,
     }
+    # Labels of the show_legal_person subject card → stable API field names.
+    INFO_LABELS = {
+        "საიდენტიფიკაციო კოდი": "id_code",
+        "პირადი ნომერი": "personal_number",
+        "სახელმწიფო რეგისტრაციის ნომერი": "registration_number",
+        "დასახელება": "name",
+        "სამართლებრივი ფორმა": "legal_form",
+        "რეგისტრაციის თარიღი": "registration_date",
+        "სტატუსი": "status",
+        "ინფორმაცია ერთი პირის საწარმოს შესახებ": "single_person_enterprise_info",
+        "სარეგისტრაციო მონაცემების კანონთან შესაბამისობაში მოყვანის ვალდებულება": "law_compliance",
+        "კონსოლიდირებული სადამფუძნებლო შეთანხმება / წესდება": "charter",
+    }
 
     def __init__(self, rate_limit: float = 0.3):
         super().__init__(rate_limit)
         self._session = False
 
+    def _ensure_session(self) -> str:
+        """GET the start page once to obtain the MMR_PUBLIC cookie session; "" on success."""
+        if self._session:
+            return ""
+        home = self._fetch(self.SOURCE)
+        if home.startswith("ERROR"):
+            return f"ERROR: enreg session bootstrap (new_index) failed — {home}"
+        self._session = True
+        return ""
+
     def _search(self, method: str, form: dict, page: int) -> tuple[str, str]:
         """POST the filter (→ page 1), then re-POST p=N. Returns (page html, page-1 html)."""
-        if not self._session:
-            self._fetch(self.BASE + "?m=new_index")
-            self._session = True
+        err = self._ensure_session()
+        if err:
+            return err, err
         first = self._fetch(self.BASE, {"c": "search", "m": method, **form})
         if first.startswith("ERROR") or page <= 1:
             return first, first
@@ -382,7 +449,8 @@ class CompanyRegistryAPI(_RegistryBase):
         Returns {"total", "page", "last_page", "items": [{id_code, personal_number, name,
                  legal_form, status, registry_id, exact_name}], "source_url", "warning"}.
         Results are not ranked — exact-name matches are moved to the top of the page; search by
-        id_code to get one entity. Directors, partners and extracts are behind a CAPTCHA.
+        id_code to get one entity, then pass the item's registry_id to company_detail() for the
+        subject card (applications, scanned-document links); the card has no director/partner table.
         """
         bad = _check_page(page)
         if bad:
@@ -441,8 +509,10 @@ class CompanyRegistryAPI(_RegistryBase):
         return self._result(total=total, page=page, last_page=max(1, math.ceil(total / self.PAGE_SIZE)),
                             items=items, source_url=self.SOURCE,
                             note="results are not ranked by the site (exact-name matches are moved to the top "
-                                 "of each page); directors, partners and the extract are CAPTCHA-protected — "
-                                 "get them from an official extract (my.gov.ge / napr.gov.ge)")
+                                 "of each page); the subject card (applications, scanned-document links) is "
+                                 "available anonymously via company_detail(registry_id) — it has no "
+                                 "director/partner table, so use companyinfo or an official extract "
+                                 "(my.gov.ge / napr.gov.ge) for officers/owners")
 
     def find_participations(self, org_name: str = "", id_code: str = "", page: int = 1,
                             first_name: str = "", last_name: str = "", citizenship: str = "") -> dict:
@@ -577,8 +647,10 @@ class CompanyRegistryAPI(_RegistryBase):
             return self._err(f"page {page} is beyond the last page ({last}) for {total} results")
         if total and not items:
             return self._err("enreg reported results but no row parsed — the page layout may have changed")
-        notes = ["the subject company is shown only on the CAPTCHA-protected detail page; match by "
-                 "registration number with the company's extract"]
+        notes = ["the subject company is shown on the subject detail card (CompanyRegistryAPI.company_detail "
+                 "or company_detail_by_id_code; resolve registry_id with search_companies); the application "
+                 "detail page (show_app) is not wrapped because it exposes applicant personal data; match "
+                 "this filing by registration number with the company's extract"]
         if type_id in self.LEGACY_TYPES and (reg or d_to >= date(2022, 1, 1)):
             notes.insert(0, "this is an old-law type with no filings after 2021-12-31 (new Law on "
                             "Entrepreneurs): 0 here does NOT mean no company is ending — search dissolution, "
@@ -633,8 +705,260 @@ class CompanyRegistryAPI(_RegistryBase):
                             query={"id_code": code, "first_name": fn, "last_name": ln},
                             source_url=self.SOURCE,
                             note="applications filed by this applicant (as applicant / representative); the "
-                                 "subject company is on the CAPTCHA-protected detail page. Name search needs the "
-                                 "exact first and last name; swapped names return nothing")
+                                 "subject company is on the subject detail card (company_detail / "
+                                 "company_detail_by_id_code), while the application detail page (show_app) is not "
+                                 "wrapped because it exposes applicant personal data. Name search needs the exact "
+                                 "first and last name; swapped names return nothing")
+
+    # ── entity detail card (show_legal_person) ───────────────────
+
+    def _parse_card(self, html: str):
+        """Subject info table → (fields by English key, other_fields, charter docs) or None."""
+        table = ""
+        for tbl in re.findall(r"<table[^>]*>(.*?)</table>", html, re.S):
+            if "ინფორმაცია სუბიექტზე" in tbl:
+                table = tbl
+                break
+        if not table:
+            return None
+        fields, other, docs = {}, {}, []
+        for row in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S):
+            cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+            if len(cells) < 2:
+                continue
+            label = _text(cells[0])
+            value = _text(cells[1])
+            key = self.INFO_LABELS.get(label)
+            if key:
+                fields[key] = value
+            elif label:
+                other[label] = value
+            if label == "კონსოლიდირებული სადამფუძნებლო შეთანხმება / წესდება":
+                link = re.search(r'href="(https://bs\.napr\.gov\.ge/GetBlob[^"]+)"', cells[1])
+                if link:
+                    docs.append({"url": _html.unescape(link.group(1)), "label": value,
+                                 "category": label, "date": ""})
+        return fields, other, docs
+
+    def _parse_applications(self, html: str):
+        """Applications table of the detail card → (items, layout error or None)."""
+        table = ""
+        for tbl in re.findall(r"<table[^>]*>(.*?)</table>", html, re.S):
+            if re.search(r"<caption[^>]*>\s*განცხადებები\s*</caption>", tbl):
+                table = tbl
+                break
+        if not table:
+            if re.search(r"show_app\(\d+", html):
+                return [], ("enreg detail page has application links but its table was not recognised — "
+                            "the site layout may have changed")
+            return [], None
+        links = len(re.findall(r"show_app\(\d+", table))
+        items = []
+        for row in _rows(table):
+            m = re.search(r"show_app\((\d+)", row)
+            if not m:
+                continue
+            cells = [_text(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)]
+            if len(cells) < 5:
+                continue
+            app_id = int(m.group(1))
+            items.append({"app_id": app_id, "reg_number": cells[1], "service": cells[2],
+                          "status": cells[3], "date": cells[4],
+                          "link": (f"{self.BASE}?c=app&m=show_app&app_id={app_id}"
+                                   f"&parent=personPage&personID=")})
+        if links and len(items) < links:
+            return [], ("enreg detail page application rows were not parsed — the site layout may have "
+                        "changed")
+        return items, None
+
+    def _parse_documents(self, html: str, card_docs: list[dict]):
+        """GetBlob document links from the card table, scanned-docs table and tabs-2 categories."""
+        docs, seen = [], set()
+
+        def add(url: str, label: str, category: str, date: str = "") -> None:
+            url = _html.unescape(url or "").strip()
+            if not url.startswith("https://bs.napr.gov.ge/GetBlob") or url in seen:
+                return
+            seen.add(url)
+            docs.append({"url": url, "label": label, "category": category, "date": date})
+
+        for d in card_docs:
+            add(d["url"], d["label"], d["category"], d["date"])
+        for tbl in re.findall(r"<table[^>]*>(.*?)</table>", html, re.S):
+            if not re.search(r"<caption[^>]*>\s*სკანირებული დოკუმენტები\s*</caption>", tbl):
+                continue
+            for row in _rows(tbl):
+                link = re.search(r'href="(https://bs\.napr\.gov\.ge/GetBlob[^"]+)"', row)
+                if not link:
+                    continue
+                cells = re.findall(r"<td[^>]*>(.*?)</td>", row, re.S)
+                label = ""
+                if len(cells) >= 2:
+                    a = re.search(r"<a[^>]*>(.*?)</a>", cells[1], re.S)
+                    label = _text(a.group(1) if a else cells[1])
+                add(link.group(1), label, "სკანირებული დოკუმენტები")
+            break
+        tabs2 = html[html.find('id="tabs-2"'):] if 'id="tabs-2"' in html else ""
+        title_re = re.compile(r'<div[^>]*style="[^"]*padding-bottom:\s*10px[^"]*color\s*:\s*#0097aa[^"]*"'
+                              r'[^>]*>(.*?)</div>', re.S)
+        titles = list(title_re.finditer(tabs2))
+        for idx, tm in enumerate(titles):
+            end = titles[idx + 1].start() if idx + 1 < len(titles) else len(tabs2)
+            seg = tabs2[tm.end():end]
+            title = _text(tm.group(1))
+            category = re.sub(r"\s*\(სულ\s+\d+\s+დოკუმენტი\)\s*$", "", title).strip()
+            for block in re.findall(r'<div[^>]*style="[^"]*padding:\s*3px[^"]*"[^>]*>(.*?)</div>',
+                                    seg, re.S):
+                link = re.search(r'href="(https://bs\.napr\.gov\.ge/GetBlob[^"]+)"', block)
+                if not link:
+                    continue
+                strongs = [_text(s) for s in re.findall(r"<strong[^>]*>(.*?)</strong>", block, re.S)]
+                strongs = [s for s in strongs if s]
+                label = strongs[0] if strongs else ""
+                date = strongs[1] if len(strongs) > 1 else ""
+                add(link.group(1), label, category, date)
+        links = {_html.unescape(x) for x in
+                 re.findall(r'href="(https://bs\.napr\.gov\.ge/GetBlob[^"]+)"', html)}
+        if links - seen:
+            return [], ("enreg detail page has document links that were not parsed — the site layout may "
+                        "have changed")
+        return docs, None
+
+    def company_detail(self, registry_id, applications_limit: int = 50,
+                       documents_limit: int = 100) -> dict:
+        """
+        Subject card of one enreg entity (show_legal_person) keyed by the internal registry_id
+        returned by search_companies (item["registry_id"]).
+
+        Returns {"found": True, "registry_id", "id_code", "name", "legal_form",
+                 "registration_number", "registration_date", "status",
+                 "single_person_enterprise_info", "law_compliance", "charter", "other_fields",
+                 "applications": [{app_id, reg_number, service, status, date, link}],
+                 "applications_total", "applications_truncated",
+                 "documents": [{url, label, category, date}], "documents_total",
+                 "documents_truncated", "source_url", "warning"}.
+        Applications and documents are bounded (default 50 / 100, max 500). Document links are
+        scanned files on bs.napr.gov.ge (GetBlob, DjVu/PDF) — no download helper; application
+        detail pages (show_app) are NOT wrapped because they carry applicant personal data.
+        11-digit personal numbers are scrubbed from every output field. Unknown ids return
+        found=False; a CAPTCHA gate returns {"error", "captcha_required": True}.
+        """
+        rid, msg = _registry_id(registry_id)
+        if msg:
+            return self._err(msg)
+        for param, value in (("applications_limit", applications_limit),
+                             ("documents_limit", documents_limit)):
+            bad = _check_limit(value)
+            if bad:
+                return self._err(f"{param}: {bad}")
+        err = self._ensure_session()
+        if err:
+            return self._err(err)
+        url = f"{self.BASE}?c=app&m=show_legal_person&legal_code_id={rid}"
+        html = self._fetch(url)
+        if html.startswith("ERROR"):
+            if "404" in html:
+                return self._err(f"enreg detail page not found (HTTP 404) for registry_id {rid}: {html}")
+            if "429" in html:
+                return self._err(f"enreg detail request was rate-limited (HTTP 429) for registry_id {rid}; "
+                                 f"wait and retry: {html}")
+            return self._err(f"enreg detail request failed for registry_id {rid}: {html}")
+        if "ინფორმაცია სუბიექტზე" not in html and _captcha_page(html):
+            out = self._err("enreg detail page is CAPTCHA-protected (anti-bot gate active) — not "
+                            "bypassed; retry later or use an official extract (my.gov.ge / napr.gov.ge)")
+            out["captcha_required"] = True
+            out["source_url"] = url
+            return out
+        card = self._parse_card(html)
+        if card is None:
+            return self._err("enreg detail page not recognised (no subject table) — the site layout may "
+                             "have changed")
+        fields, other, card_docs = card
+        if not (fields.get("id_code") or fields.get("name") or fields.get("registration_number")
+                or fields.get("legal_form")):
+            out = self._result(
+                found=False, registry_id=rid, source_url=url,
+                note="no subject found on the enreg detail card for this registry_id — the id may be "
+                     "unknown/invalid or the subject unpublished; resolve registry_id with "
+                     "search_companies(id_code=...) first")
+            return _scrub_personal_numbers(out)
+        applications, err = self._parse_applications(html)
+        if err:
+            return self._err(err)
+        documents, err = self._parse_documents(html, card_docs)
+        if err:
+            return self._err(err)
+        notes = ["subject card (show_legal_person) — no director/partner table is published here; use "
+                 "CompanyInfoAPI (companyinfo.ge role history) or an official extract (my.gov.ge / "
+                 "napr.gov.ge) for officers and owners",
+                 "application detail pages (show_app) are not wrapped: they expose applicant personal "
+                 "data (name, 11-digit personal number); 11-digit personal numbers are scrubbed from "
+                 "every field of this output"]
+        if fields.get("personal_number"):
+            notes.append("the card's personal-number field (პირადი ნომერი) is not returned (personal data)")
+        if documents:
+            notes.append("document links are scanned files on bs.napr.gov.ge (GetBlob, DjVu/PDF) — the "
+                         "wrapper does not download them, and the site paginates some document categories "
+                         "(only the first page is linked here)")
+        if len(applications) > applications_limit:
+            notes.append(f"applications list truncated to {applications_limit} of {len(applications)} — "
+                         f"raise applications_limit (max 500)")
+        if len(documents) > documents_limit:
+            notes.append(f"documents list truncated to {documents_limit} of {len(documents)} — raise "
+                         f"documents_limit (max 500)")
+        out = self._result(
+            found=True, registry_id=rid,
+            id_code=fields.get("id_code", ""), name=fields.get("name", ""),
+            legal_form=fields.get("legal_form", ""),
+            registration_number=fields.get("registration_number", ""),
+            registration_date=fields.get("registration_date", ""),
+            status=fields.get("status", ""),
+            single_person_enterprise_info=fields.get("single_person_enterprise_info", ""),
+            law_compliance=fields.get("law_compliance", ""),
+            charter=fields.get("charter", ""),
+            applications=applications[:applications_limit],
+            applications_total=len(applications),
+            applications_truncated=len(applications) > applications_limit,
+            documents=documents[:documents_limit], documents_total=len(documents),
+            documents_truncated=len(documents) > documents_limit,
+            source_url=url, note="; ".join(notes))
+        if other:
+            out["other_fields"] = other
+        return _scrub_personal_numbers(out)
+
+    def company_detail_by_id_code(self, id_code: str, applications_limit: int = 50,
+                                  documents_limit: int = 100) -> dict:
+        """
+        Resolve a 9-digit legal-entity ID code or 11-digit personal number with search_companies
+        and return its subject card via company_detail(registry_id). Input validation and limits
+        are the same as company_detail; 11-digit personal numbers are scrubbed from the output.
+        """
+        code, kind = _ident(id_code)
+        if not code:
+            return self._err(kind)
+        for param, value in (("applications_limit", applications_limit),
+                             ("documents_limit", documents_limit)):
+            bad = _check_limit(value)
+            if bad:
+                return self._err(f"{param}: {bad}")
+        res = self.search_companies(id_code=code)
+        if "error" in res:
+            return self._err(res["error"])
+        matches = [it for it in res.get("items") or []
+                   if any(re.sub(r"\D", "", str(it.get(k) or "")) == code
+                          for k in ("id_code", "personal_number"))]
+        if not matches:
+            out = self._result(
+                found=False, query={"id_code": code}, source_url=self.SOURCE,
+                note="no entity found in enreg for this id_code — check the 9-digit legal-entity code "
+                     "or 11-digit personal number")
+            return _scrub_personal_numbers(out)
+        rid = next((it.get("registry_id") for it in matches if it.get("registry_id")), None)
+        if not rid:
+            return self._err("enreg search returned a matching entity without registry_id — the site "
+                             "layout may have changed")
+        return self.company_detail(rid, applications_limit=applications_limit,
+                                   documents_limit=documents_limit)
 
 
 # ══════════════════════════════════════════════════════════════
@@ -3179,6 +3503,16 @@ if __name__ == "__main__":
     check("bad date refused", "error" in co.search_applications(date_from="2024-13-45"))
     r = show("applicant search by id", co.search_applicants(id_code=BOG), ("total", "last_page"))
     check("applicant search works", (r.get("total") or 0) > 100)
+    d = co.company_detail_by_id_code(BOG, applications_limit=5, documents_limit=5)
+    print("\n== company detail card:",
+          {k: d.get(k) for k in ("found", "name", "id_code", "registration_number", "status")},
+          "apps", len(d.get("applications") or []), "of", d.get("applications_total"),
+          "docs", len(d.get("documents") or []), "of", d.get("documents_total"), d.get("error", ""))
+    check("detail resolves id_code", d.get("found") is True and d.get("id_code") == BOG)
+    check("detail applications bounded", len(d.get("applications") or []) <= 5)
+    check("no 11-digit personal numbers in detail",
+          not re.search(r"\d{11}", json.dumps(d, ensure_ascii=False)))
+    check("unknown registry_id -> found False", co.company_detail(999999999).get("found") is False)
 
     pr = PropertyRegistryAPI()
     p = pr.parcel("01.18.04.009.016")

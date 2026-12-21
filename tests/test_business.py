@@ -27,8 +27,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import business_api  # noqa: E402
 from business_api import BusinessSearch, extract_contacts, merge_records  # noqa: E402
-from business_common import (WARNING, BusinessSource, identity_keys, name_core, name_key, norm_domain,  # noqa: E402
-                             norm_website, record)
+from business_common import (WARNING, BusinessSource, identity_keys, mentions_city, name_core, name_key,  # noqa: E402
+                             norm_city, norm_domain, norm_website, record, resolve_category, social_key)
 
 PN = "01001000001"                       # synthetic personal number
 ID1, ID2, ID3 = "400000001", "400000002", "400000003"
@@ -813,9 +813,16 @@ def test_sources_lists_adapters_registries_and_what_is_not_wrapped(monkeypatch):
     for r in rows.values():
         assert {"label", "host", "tier", "default", "access", "coverage", "gives", "filters", "limits"} <= set(r)
     assert out["default_sources"] == ["geostat", "companyinfo", "yell"] and out["opt_in_sources"] == ["bag"]
-    nw = {r["source"]: r["reason"] for r in out["not_wrapped"]}
-    assert set(nw) >= {"gcci.ge", "bia.ge", "infoshop.ge", "2gis.ge", "georgiayp.com"}
-    assert "Disallow: /" in nw["gcci.ge"] and "paid" in nw["bia.ge"] and "403" in nw["georgiayp.com"]
+    nwf = {r["source"]: r for r in out["not_wrapped"]}
+    nw = {k: r["reason"] for k, r in nwf.items()}
+    assert set(nw) >= {"gcci.ge", "bia.ge", "infoshop.ge", "2gis.ge", "georgiayp.com", "finfo.ge",
+                       "tenders.ge", "statsnet.co", "opencorporates.com"}
+    assert "Disallow: /" in nw["gcci.ge"] and "paid" in nw["bia.ge"] and "automated" in nw["bia.ge"]
+    assert "automated" in nw["georgiayp.com"] and "robots-disallowed" in nw["georgiayp.com"]
+    assert "1020.ge" not in nw and "dentos.ge" not in nw          # now wrapped sources
+    assert nwf["bia.ge"]["manual_url"] == "https://www.bia.ge/" and "sales@bia.ge" in nwf["bia.ge"]["licence_contact"]
+    assert nwf["tenders.ge"]["manual_url"] == "https://tenders.ge/" and "info@tenders.ge" in nwf["tenders.ge"]["licence_contact"]
+    assert nwf["08.ge"]["manual_url"] == "https://08.ge/" and nwf["itrade.ge"]["manual_url"] == "https://itrade.ge/"
     assert out["warning"] == WARNING and out["cache"]["ttl_days"] == {"registry": 30, "listing": 7, "detail": 14,
                                                                       "website": 14}
 
@@ -1152,6 +1159,310 @@ def test_mcp_tools_exist_and_forward(monkeypatch):
     assert seen[-1] == ("dedupe_plan", {"records": [{"name": "a"}]})
     mcp_server.business_health(sources=["geostat"])
     assert seen[-1] == ("health", {"sources": ["geostat"]})
+
+
+# ── audit regressions: Geostat paging, ID conflicts, privacy, cache, names, keys, differences ──
+def test_geostat_advances_pages_when_first_page_is_sole_proprietors(monkeypatch):
+    def row(code, name, form, address="ბათუმი, რუსთაველის ქ. 1"):
+        return {"id_code": code, "name": name, "legal_form": form, "size": "მცირე",
+                "activity": "55.10.1 სასტუმროები", "legal_address": address, "legal_region": "აჭარა",
+                "actual_address": "", "head": "გიორგი მაგალითაძე", "email": "info@example.ge",
+                "phone": "555 00 00 01", "web": "kolkheti.example.ge"}
+
+    class PagedGeo(FakeGeostat):
+        def __init__(self, rows, per_page):
+            super().__init__(rows)
+            self.per_page = per_page
+
+        def search(self, **kw):
+            self.calls.append(("search", kw))
+            if self.behavior == "error":
+                return {"error": "ERROR: HTTP Error 503", "warning": {}}
+            page, total = kw.get("page", 1), len(self.rows)
+            start = (page - 1) * self.per_page
+            return {"total": total, "page": page,
+                    "last_page": max(1, (total + self.per_page - 1) // self.per_page),
+                    "items": copy.deepcopy(self.rows[start:start + self.per_page]),
+                    "source_url": "https://br.geostat.ge/"}
+
+    ie1 = row("01001000001", "გიორგი მაგალითაძე", "ინდივიდუალური მეწარმე")
+    ie2 = row("01001000002", "ნინო Example", "ინდივიდუალური მეწარმე")
+    legal1 = row(ID1, "შპს კოლხეთი", "შეზღუდული პასუხისმგებლობის საზოგადოება")
+    legal2 = row(ID2, "შპს სალუსი", "შეზღუდული პასუხისმგებლობის საზოგადოება")
+    geo = PagedGeo([ie1, ie2, legal1, legal2], per_page=2)
+    out = make(monkeypatch, geostat=geo).search(category="სასტუმრო", city="ბათუმი", sources=["geostat"])
+    assert [c[1]["page"] for c in geo.calls if c[0] == "search"] == [1, 2]
+    assert {i["id_code"] for i in out["items"]} == {ID1, ID2}
+    assert out["source_counts"] == {"geostat": 4} and out["excluded_natural_persons"] == 2
+    assert out["partial"] is False and out["has_more"] is False
+    src = out["sources_checked"][0]
+    assert src["records"] == 2 and src["pages_fetched"] == 2 and src["excluded_natural_persons"] == 2
+    assert "incomplete" not in src and "incomplete_sources" not in out
+    no_pn(out)
+
+    # five bounded pages of sole proprietors with more pages left: never silently "complete"
+    many = [row(f"0100100{i:04d}", f"person {i}", "ინდივიდუალური მეწარმე") for i in range(6)]
+    geo2 = PagedGeo(many, per_page=1)
+    capped = make(monkeypatch, geostat=geo2).search(category="hotel", city="ბათუმი", sources=["geostat"])
+    assert geo2.n("search") == 5 and capped["items"] == [] and capped["has_more"] is True
+    assert capped["source_counts"] == {"geostat": 5} and capped["excluded_natural_persons"] == 5
+    assert capped["incomplete_sources"] == ["geostat"]
+    assert capped["sources_checked"][0]["incomplete"] is True
+    assert "sole proprietors" in capped["sources_checked"][0]["note"]
+    no_pn(capped)
+
+
+def test_detail_pages_with_different_id_codes_stay_separate(monkeypatch):
+    listing_y = rec("yell", "Hotel Kolkheti", city="ბათუმი", phones=PH1, source_id="y1")
+    listing_c = rec("city24", "Hotel Kolkheti", city="ბათუმი", phones=PH2, source_id="c1")
+    detail_y = rec("yell", "Hotel Kolkheti", city="ბათუმი", phones=PH1, emails="one@example.ge",
+                   id_code=ID1, source_id="y1")
+    detail_c = rec("city24", "Hotel Kolkheti", city="ბათუმი", phones=PH2, emails="two@example.ge",
+                   id_code=ID2, source_id="c1")
+    a = FakeDetail("yell", [listing_y], details={"y1": detail_y}, by_name=True)
+    b = FakeDetail("city24", [listing_c], details={"c1": detail_c}, by_name=True)
+    out = make(monkeypatch, a, b).company(name="Hotel Kolkheti", city="ბათუმი")
+    assert out["found"] is True and out["id_code"] == ID1 and out["company_key"] == f"id:{ID1}"
+    assert out["phones"] == ["+995555000001"] and out["emails"] == ["one@example.ge"]
+    assert f"id:{ID2}" not in out["identity_keys"] and f"id:{ID1}" not in out["identity_keys"][1:]
+    assert [c["id_code"] for c in out["similar_candidates"]] == [ID2]
+    conflict = next(c for c in out["conflicts"] if c["id_codes"] == [ID1, ID2])
+    assert "DIFFERENT ID codes" in conflict["note"]
+    assert {r["source"] for r in out["source_records"]} == {"yell"}
+    assert "+995555000002" not in json.dumps(out["source_records"]) + json.dumps(out["phones"])
+
+
+def test_scrub_hides_grouped_personal_numbers_everywhere(monkeypatch):
+    spaced, dashed, dashed2 = "0100 1000 001", "010-010-000-01", "0100-1000-001"
+    for s in (spaced, dashed, dashed2, PN):
+        assert business_api._scrub(f"პ/ნ {s}") == "პ/ნ [withheld]"
+        assert business_api._scrub(f"X {s} tel") == "X [withheld] tel"
+    for phone in ("+995555000001", "+995 555 000 001", "555000001", "555 000 001", "995555000001"):
+        assert business_api._scrub(phone) == phone
+    dirty = hotel(name="Hotel Kolkheti", phones=PH1, source_id="h1",
+                  director=f"გიორგი მაგალითაძე {spaced}", description=f"პ/ნ {dashed}")
+    a = Fake("yell", [dirty])
+    done = make(monkeypatch, a).contacts(name="Hotel Kolkheti", city="ბათუმი", probe_website=False)
+    dump = json.dumps(done, ensure_ascii=False)
+    assert spaced not in dump and dashed not in dump and "[withheld]" in dump
+    directors = [c["value"] for c in done["contacts"] if c["type"] == "director"]
+    assert directors == ["გიორგი მაგალითაძე [withheld]"]
+    plan = make(monkeypatch).dedupe_plan([dict(dirty, description=f"id {dashed2}"),
+                                          {"name": f"Hotel Kolkheti {spaced}", "phones": [PH1],
+                                           "director": f"X {dashed}"}])
+    assert len(plan["groups"]) == 1 and "[withheld]" in plan["groups"][0]["merged"]["description"]
+    pdump = json.dumps(plan, ensure_ascii=False)
+    assert spaced not in pdump and dashed2 not in pdump and dashed not in pdump and "[withheld]" in pdump
+
+
+def test_website_probe_cache_key_includes_the_full_site_path(monkeypatch):
+    env(monkeypatch, cache=True)
+    site_a, site_b = "https://kolkheti.example.ge/a", "https://kolkheti.example.ge/b"
+    pages = {site_a: "<html><body><p>a@example.ge</p></body></html>",
+             site_b: "<html><body><p>b@example.ge</p></body></html>"}
+    opener = Opener(pages)
+    monkeypatch.setattr(business_api, "_safe_opener", lambda allowed_hosts=None: opener)
+    monkeypatch.setattr(business_api, "_check_public_url", fake_check)
+    bs = BusinessSearch(adapters=[], timeout=5)
+    bs.PROBE_PAUSE = 0
+    first = bs.contacts(website=site_a)
+    second = bs.contacts(website=site_b)
+    a = {(c["type"], c["value"]) for c in first["contacts"]}
+    b = {(c["type"], c["value"]) for c in second["contacts"]}
+    assert ("email", "a@example.ge") in a and ("email", "b@example.ge") not in a
+    assert ("email", "b@example.ge") in b and ("email", "a@example.ge") not in b
+    assert second["cache"] == {"hits": 0, "misses": 1, "enabled": True}
+    assert any(entry["url"] == site_b for entry in opener.log)
+
+
+def test_resolve_category_dental_phrases_and_table():
+    table = {
+        "dental clinic": "dental", "Dental Clinic in Batumi": "dental", "dental practice": "dental",
+        "dentist": "dental", "სტომატოლოგიური კლინიკა": "dental", "სტომატოლოგია": "dental",
+        "стоматологическая клиника": "dental", "стоматология": "dental",
+        "clinic": "clinic", "სამედიცინო ცენტრი": "clinic", "hospital": "clinic",
+        "hotel": "hotel", "სასტუმრო": "hotel", "რესტორნები ბათუმში": "restaurant",
+        "კაფე-ბარი": "cafe_bar", "unknown service": "",
+    }
+    for text, want in table.items():
+        assert resolve_category(text) == want, text
+
+
+def test_cache_key_hashes_raw_args_and_preserves_source_id_case(monkeypatch):
+    state = env(monkeypatch, cache=True)
+    a = Fake("yell", [hotel()])
+    bs = BusinessSearch(adapters=[a], timeout=5)
+    one = bs.search(query="01001000001", sources=["yell"])
+    two = bs.search(query="01001000002", sources=["yell"])
+    assert one["cache"] == {"hits": 0, "misses": 1, "enabled": True}
+    assert two["cache"] == {"hits": 0, "misses": 1, "enabled": True}
+    assert a.n() == 2
+    raw = (state / "business_cache.db").read_bytes()
+    assert b"01001000001" not in raw and b"01001000002" not in raw
+    d = FakeDetail("yell", [], details={"AbC": {"name": "Hotel Detail", "id_code": ID1, "source_id": "AbC"},
+                                        "abc": {"name": "Hotel Detail", "id_code": ID1, "source_id": "abc"}})
+    bs2 = BusinessSearch(adapters=[d], timeout=5)
+    r1, cached1, _ = bs2._call(d, "company", {"source_id": "AbC"}, False)
+    r1b, cached1b, _ = bs2._call(d, "company", {"source_id": "AbC"}, False)
+    r2, cached2, _ = bs2._call(d, "company", {"source_id": "abc"}, False)
+    assert (r1["source_id"], cached1, cached1b) == ("AbC", False, True)
+    assert (r2["source_id"], cached2) == ("abc", False) and d.n("company") == 2
+
+
+def test_punctuated_legal_forms_are_stripped_before_name_keys():
+    forms = ("შპს", "სს", "ი/მ", "ი.მ.", "ი.მ", "ა(ა)იპ", "აიპ", "სსიპ", "LLC", "L.L.C.", "ООО")
+    for form in forms:
+        assert name_core(f"{form} ივანე მაგალითაძე") == "ივანე მაგალითაძე", form
+        assert name_key(f"{form} ივანე მაგალითაძე") == name_key("ივანე მაგალითაძე"), form
+    assert name_core("ა(ა)იპ ორგანიზაცია") == "ორგანიზაცია"
+    assert name_key("ა(ა)იპ ორგანიზაცია") == name_key("ორგანიზაცია")
+    assert name_key("ი/მ ივანე მაგალითაძე") == name_key("შპს ივანე მაგალითაძე") == "ivanemagalitadze"
+    m = one([rec("a", "ი/მ ივანე მაგალითაძე", city="ბათუმი"),
+             rec("b", "შპს ივანე მაგალითაძე", city="ბათუმი")])
+    assert len(m["items"]) == 1 and m["items"][0]["merged_on"] == ["name:ivanemagalitadze|batumi"]
+
+
+def test_company_key_fallbacks_round_trip_and_ambiguous_candidates(monkeypatch):
+    env(monkeypatch, cache=True)
+    a = Fake("yell", [record("yell", "u", "Hotel Gamma", source_id="g1")])
+    bs = BusinessSearch(adapters=[a], timeout=5)
+    item = bs.search(category="hotel", sources=["yell"])["items"][0]
+    assert item["company_key"] == "src:yell:g1" and item["identity_keys"] == []
+    hit = bs.company(company_key=item["company_key"])
+    assert hit["found"] is True and hit["match"] == "company_key" and hit["company_key"] == "src:yell:g1"
+    assert hit["name"] == "Hotel Gamma" and hit["sources_count"] == 1
+    assert bs.contacts(company_key=item["company_key"], probe_website=False)["found"] is True
+
+    env(monkeypatch, cache=True)
+    b = Fake("yell", [record("yell", "u", "Gamma", source_id="")])
+    bs2 = BusinessSearch(adapters=[b], timeout=5)
+    item2 = bs2.search(category="hotel", sources=["yell"])["items"][0]
+    assert item2["company_key"] == "name:gamma|" and item2["identity_keys"] == []
+    hit2 = bs2.company(company_key="name:gamma|")
+    assert hit2["found"] is True and hit2["name"] == "Gamma" and hit2["company_key"] == "name:gamma|"
+
+    env(monkeypatch, cache=True)
+    c = Fake("yell", [record("yell", "u", "Gamma", source_id="a"),
+                      record("yell", "u", "Gamma", source_id="b")])
+    bs3 = BusinessSearch(adapters=[c], timeout=5)
+    amb = bs3.company(name="Gamma")
+    assert amb["found"] is False and amb["ambiguous"] is True
+    keys = [x["company_key"] for x in amb["candidates"]]
+    assert keys == ["src:yell:a", "src:yell:b"]
+    resolved = [bs3.company(company_key=k) for k in keys]
+    assert all(r["found"] is True and r["match"] == "company_key" for r in resolved)
+    assert [r["company_key"] for r in resolved] == keys
+    assert bs3.company(company_key="src:yell")["error_code"] == "bad_input"
+    assert bs3.company(company_key="src:yell:nope")["error_code"] == "not_found"
+    assert "src:<source>:<source_id>" in " ".join(bs3.dedupe_plan()["rules"])
+    rules = bs3.dedupe_plan()
+    assert [k["kind"] for k in rules["key_kinds"]] == ["id", "phone", "domain", "social", "name"]
+    assert {k["kind"] for k in rules["company_key_fallbacks"]} == {"src", "name"}
+
+    env(monkeypatch, cache=True)
+    d = Fake("yell", [record("yell", "https://yell.example.ge/a", "Gamma"),
+                      record("yell", "https://yell.example.ge/b", "Gamma")])
+    bs4 = BusinessSearch(adapters=[d], timeout=5)
+    amb4 = bs4.company(name="Gamma")
+    assert amb4["ambiguous"] is True
+    keys4 = [c["company_key"] for c in amb4["candidates"]]
+    assert len(set(keys4)) == 2 and all(k.startswith("src:yell:url:") for k in keys4)
+    resolved4 = [bs4.company(company_key=k) for k in keys4]
+    assert all(r["found"] is True and r["match"] == "company_key" for r in resolved4)
+
+
+def test_cross_source_differences_source_records_and_search_conflicts(monkeypatch):
+    agreeing = merge_records([rec("a", "Hotel Kolkheti", city="ბათუმი", address="რუსთაველის 1", phones=PH1),
+                              rec("b", "Hotel Kolkheti", city="ბათუმი", address="რუსთაველის 1", phones=PH1)])
+    assert len(agreeing["items"]) == 1
+    assert "source_values" not in agreeing["items"][0] and "differences" not in agreeing["items"][0]
+    differing = merge_records([
+        rec("yell", "Hotel Kolkheti", city="ბათუმი", address="რუსთაველის 1", phones=PH1, source_id="y1"),
+        rec("gobatumi", "Hotel Kolkheti", city="ბათუმი", address="ზღვის ქ. 7", phones=PH1, source_id="g1")])
+    it = differing["items"][0]
+    assert it["differences"] == ["address"] and set(it["source_values"]) == {"address"}
+    entries = it["source_values"]["address"]
+    assert {e["source"] for e in entries} == {"yell", "gobatumi"}
+    assert {e["value"] for e in entries} == {"რუსთაველის 1", "ზღვის ქ. 7"}
+    assert all(e["source_url"] for e in entries)
+
+    y = Fake("yell", [hotel(name="Hotel Kolkheti", address="რუსთაველის 1", phones=PH1, source_id="y1")])
+    g = Fake("gobatumi", [hotel("gobatumi", name="Hotel Kolkheti", address="ზღვის ქ. 7", phones=PH1,
+                                source_id="g1")])
+    out = make(monkeypatch, y, g).search(category="hotel", sources=["yell", "gobatumi"])
+    assert out["conflicts"] == []
+    search_item = out["items"][0]
+    assert search_item["differences"] == ["address"] and len(search_item["source_values"]["address"]) == 2
+    assert "source_records" not in search_item
+
+    same_phone_ids = [
+        Fake("yell", [rec("yell", "Alpha Kolkheti", id_code=ID1, phones=PH1, source_id="x")]),
+        Fake("gobatumi", [rec("gobatumi", "Alpha Kolkheti", id_code=ID2, phones=PH1, source_id="y")])]
+    outro = make(monkeypatch, *same_phone_ids).search(category="hotel", sources=["yell", "gobatumi"])
+    assert outro["conflicts"] and outro["conflicts"][0]["key"] == "phone:555000001"
+    assert outro["conflicts"][0]["id_codes"] == [ID1, ID2]
+
+    by_id = [
+        Fake("yell", [hotel(name="Hotel Kolkheti", id_code=ID1, address="რუსთაველის 1", phones=PH1,
+                            source_id="y1")], id_lookup=True),
+        Fake("gobatumi", [hotel("gobatumi", name="Hotel Kolkheti", id_code=ID1, address="ზღვის ქ. 7",
+                                phones=PH1, source_id="g1")], id_lookup=True)]
+    comp = make(monkeypatch, *by_id).company(id_code=ID1)
+    assert comp["found"] and len(comp["source_records"]) == 2
+    assert {r["source"] for r in comp["source_records"]} == {"yell", "gobatumi"}
+    for row in comp["source_records"]:
+        assert set(row) <= {"source", "source_url", "source_id", "name", "legal_name", "id_code", "city",
+                            "address", "phones", "emails", "website", "socials", "categories", "director"}
+        assert row["source"] and row["source_url"] and "address" in row and "phones" in row
+        assert "description" not in row
+    assert comp["differences"] == ["address"] and len(comp["source_values"]["address"]) == 2
+    assert "source_records_truncated" not in comp
+
+
+def test_difference_and_source_record_output_is_bounded(monkeypatch):
+    adapters = []
+    for i in range(14):
+        phones = [f"5550000{n:02d}" for n in range(1, 13)] if i == 0 else PH1
+        row = hotel(f"s{i}", name="Hotel Kolkheti", id_code=ID1, address=f"{'x' * 300}{i}",
+                    phones=phones, source_id=f"id{i}")
+        adapters.append(Fake(f"s{i}", [row], id_lookup=True))
+    comp = make(monkeypatch, *adapters).company(id_code=ID1)
+    assert comp["found"] and len(comp["source_records"]) == 12 and comp["source_records_truncated"] is True
+    assert len(comp["source_values"]["address"]) == 4
+    assert all(len(e["value"]) <= 201 for e in comp["source_values"]["address"])
+    assert all(len(r.get("phones") or []) <= 8 for r in comp["source_records"])
+
+
+def test_norm_city_case_forms_and_geostat_actual_address(monkeypatch):
+    assert norm_city("ბათუმში") == norm_city("ბათუმის") == norm_city("ბათუმი") == "batumi"
+    assert norm_city("თბილისში") == "tbilisi" and norm_city("ქ. თბილისში, რუსთაველის 1") == "tbilisi"
+    assert norm_city("ქობულეთში") == "kobuleti" and mentions_city("ბათუმში", "batumi") is True
+    r = record("yell", "u", "Hotel Kolkheti", address="ბათუმში, რუსთაველის 1")
+    assert r["city_slug"] == "batumi" and r["region"] == "adjara"
+    assert "name:kolkheti|batumi" in identity_keys(r)
+
+    row = {"id_code": ID1, "name": "შპს კოლხეთი", "legal_form": "შეზღუდული პასუხისმგებლობის საზოგადოება",
+           "size": "მცირე", "activity": "55.10.1 სასტუმროები",
+           "legal_address": "საქართველო, ქ. ბათუმი, რუსთაველის ქ. 1",
+           "actual_address": "ქობულეთში, აღმაშენებლის 5", "legal_region": "აჭარა",
+           "head": "გიორგი მაგალითაძე", "email": "info@example.ge", "phone": "555 00 00 01",
+           "web": "kolkheti.example.ge"}
+    out = make(monkeypatch, geostat=FakeGeostat(rows=[row])).search(category="hotel", city="Kobuleti",
+                                                                     sources=["geostat"])
+    item = out["items"][0]
+    assert item["city_slug"] == "kobuleti" and "ქობულეთში" in item["address"]
+
+
+def test_fb_me_is_a_facebook_social_identity():
+    assert social_key("https://fb.me/kolkheti") == "fb:kolkheti"
+    assert social_key("https://www.facebook.com/kolkheti") == "fb:kolkheti"
+    a = rec("a", "Alpha", website="https://fb.me/kolkheti")
+    b = rec("b", "Beta", website="https://www.facebook.com/kolkheti")
+    assert a["socials"] == ["https://fb.me/kolkheti"] and "social:fb:kolkheti" in identity_keys(a)
+    m = merge_records([a, b])
+    assert len(m["items"]) == 1 and m["items"][0]["merged_on"] == ["social:fb:kolkheti"]
+    assert ("social", "https://fb.me/kolkheti") in {(c["type"], c["value"])
+                                                    for c in extract_contacts('<a href="https://fb.me/kolkheti">fb</a>', SITE)}
 
 
 if __name__ == "__main__":

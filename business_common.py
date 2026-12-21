@@ -75,8 +75,10 @@ CATEGORIES = {
     "clinic": {"ka": ["კლინიკა", "კლინიკები", "სამედიცინო ცენტრი", "ჰოსპიტალი", "საავადმყოფო"],
                "en": ["clinic", "medical center", "hospital", "medical"],
                "ru": ["клиника", "больница", "медицинский центр"], "nace": ["86.1", "86.2"]},
-    "dental": {"ka": ["სტომატოლოგია", "სტომატოლოგიური კლინიკა", "დენტალური"], "en": ["dental", "dentist", "dentistry"],
-               "ru": ["стоматология", "стоматолог"], "nace": ["86.23"]},
+    "dental": {"ka": ["სტომატოლოგია", "სტომატოლოგიური კლინიკა", "სტომატოლოგიური", "დენტალური"],
+               "en": ["dental clinic", "dental practice", "dental care", "dental", "dentist", "dentistry"],
+               "ru": ["стоматологическая клиника", "стоматологический кабинет", "стоматология", "стоматолог"],
+               "nace": ["86.23"]},
     "pharmacy": {"ka": ["აფთიაქი", "აფთიაქები", "ფარმაცია"], "en": ["pharmacy", "drugstore"],
                  "ru": ["аптека", "аптеки"], "nace": ["47.73"]},
     "beauty": {"ka": ["სილამაზის სალონი", "სალონი", "ესთეტიკური ცენტრი", "სპა", "ბარბერშოპი"],
@@ -189,6 +191,11 @@ SHARED_HOSTS = ("marriott.com", "hilton.com", "radissonhotels.com", "wyndhamhote
 _LEGAL_FORMS = ("შპს", "სს", "ი/მ", "ი.მ.", "ი.მ", "იმ", "სპს", "კს", "ა(ა)იპ", "აიპ", "სსიპ", "კოოპერატივი",
                 "შეზღუდული პასუხისმგებლობის საზოგადოება", "სააქციო საზოგადოება", "ინდივიდუალური მეწარმე",
                 "llc", "ltd", "l.l.c", "jsc", "inc", "llp", "gmbh", "ооо", "ао", "ип")
+# legal forms are stripped from the name BEFORE punctuation splitting: forms such as "ი/მ", "ი.მ." and
+# "ა(ა)იპ" contain characters that the quote / delimiter steps would otherwise break apart
+_LEGAL_FORM_RE = re.compile(
+    r"(?<![^\W_])(?:" + "|".join(re.escape(f) for f in sorted(_LEGAL_FORMS, key=len, reverse=True)) + r")(?![^\W_])",
+    re.IGNORECASE)
 # generic words dropped from the name key so "Hotel Era" and "სასტუმრო ერა" give the same key
 _GENERIC_WORDS = ("hotel", "სასტუმრო", "otel", "отель", "гостиница", "hostel", "ჰოსტელი", "guesthouse",
                   "restaurant", "რესტორანი", "ресторан", "cafe", "კაფე", "кафе", "bar", "ბარი", "clinic", "კლინიკა",
@@ -288,7 +295,7 @@ def social_key(url) -> str:
     u = _clean(url)
     p = urllib.parse.urlsplit(u if "://" in u else "http://" + u)
     parts = [x for x in p.path.split("/") if x]
-    if _host_in(h, ("facebook.com", "fb.com")):
+    if _host_in(h, ("facebook.com", "fb.com", "fb.me")):
         if parts and parts[0] == "profile.php":
             ident = urllib.parse.parse_qs(p.query).get("id", [""])[0]
             return f"fb:{ident}" if ident else ""
@@ -318,35 +325,61 @@ def _fold(text: str) -> str:
     return s
 
 
+def _city_name_pattern(name: str):
+    """Case-form-aware word pattern for one city name: Georgian names ending in ი also match their
+    common inflected forms (ბათუმი / ბათუმის / ბათუმში / ბათუმს)."""
+    if name.endswith("ი") and len(name) > 1:
+        body = re.escape(name[:-1]) + "(?:ი|ის|ში|ს)?"
+    else:
+        body = re.escape(name)
+    return re.compile(r"(?<![^\W\d_])" + body + r"(?![^\W\d_])")
+
+
+_CITY_PATTERNS = {slug: [_city_name_pattern(n) for n in c["names"]] for slug, c in CITIES.items()}
+
+
+def mentions_city(text, slug: str) -> bool:
+    """True when `text` (an address) names the city `slug`, also in a Georgian case form."""
+    t = _clean(text).lower()
+    if not t or slug not in CITIES:
+        return False
+    return any(p.search(t) for p in _CITY_PATTERNS[slug])
+
+
 def norm_city(text) -> str:
-    """City slug (a CITIES key) for a city name in ka / en / ru, or found as a word inside an address; else ""."""
+    """City slug (a CITIES key) for a city name in ka / en / ru, or found as a word (also in a Georgian
+    case form, ბათუმში / ბათუმის) inside an address; else ""."""
     s = _clean(text).lower()
     if not s:
         return ""
     if s in CITIES:
         return s
-    words = set(re.findall(r"[^\W\d_]+", s))
-    for slug, c in CITIES.items():
-        if any(n in words or s == n for n in c["names"]):
-            return slug
-    return ""
+    hits = []
+    for slug, patterns in _CITY_PATTERNS.items():
+        for n, pat in zip(CITIES[slug]["names"], patterns):
+            m = pat.search(s)
+            if m:
+                hits.append((m.start(), -len(n), slug))
+    return min(hits)[2] if hits else ""
 
 
 def resolve_category(text) -> str:
     """Canonical category slug (a CATEGORIES key) for free text in ka / en / ru; "" when unknown.
-    An exact synonym wins; otherwise the longest synonym contained in the text as whole words."""
+    An exact synonym wins; otherwise the longest synonym contained in the text as whole words
+    (longer multi-word phrases win equal-length ties)."""
     s = _clean(text).lower()
     if not s:
         return ""
     if s in CATEGORIES:
         return s
-    best, best_len = "", 0
+    best, best_score = "", (0, 0)
     for slug, c in CATEGORIES.items():
         for syn in c["ka"] + c["en"] + c["ru"]:
             if s == syn:
                 return slug
-            if len(syn) > best_len and re.search(r"(?<![^\W\d_])" + re.escape(syn) + r"(?![^\W\d_])", s):
-                best, best_len = slug, len(syn)
+            score = (len(syn), len(syn.split()))
+            if score > best_score and re.search(r"(?<![^\W\d_])" + re.escape(syn) + r"(?![^\W\d_])", s):
+                best, best_score = slug, score
     return best
 
 
@@ -354,13 +387,19 @@ _QUOTES = re.compile(r"[\"'`„“”«»‚‘’()\[\]{}]")
 _DROP_WORDS = frozenset(_LEGAL_FORMS) | frozenset(_GENERIC_WORDS)
 
 
+def _strip_legal_forms(text: str) -> str:
+    return _LEGAL_FORM_RE.sub(" ", text)
+
+
 def name_core(name) -> str:
     """The distinctive words of a business name AS WRITTEN: quotes, legal forms and generic words
     dropped ("სასტუმრო ერა პალასი", "შპს „ერა პალასი“" -> "ერა პალასი"). This is what a source is
     asked for: a register holds "შპს ერა პალასი" and never matches the query "სასტუმრო ერა პალასი".
     "" when nothing distinctive is left ("Hotel Georgia")."""
-    words = _QUOTES.sub(" ", _clean(name)).split()
-    kept = [w.strip(",;:|") for w in words if w.strip(",;:|.").lower() not in _DROP_WORDS]
+    s = _strip_legal_forms(_clean(name))
+    words = _QUOTES.sub(" ", s).split()
+    kept = [w.strip(",;:|") for w in words
+            if w.strip(",;:|.") and w.strip(",;:|.").lower() not in _DROP_WORDS]
     return " ".join(w for w in kept if w)
 
 
@@ -369,6 +408,7 @@ def name_key(name) -> str:
     ("hotel", "სასტუმრო" ...) dropped, Georgian / Cyrillic folded to Latin. "" when fewer than 4
     characters are left (too weak to match on)."""
     s = _clean(name).lower()
+    s = _strip_legal_forms(s)
     s = _QUOTES.sub(" ", s)
     words = [w for w in re.split(r"[\s,;:|/\\\-–—._]+", s) if w]
     kept = [w for w in words if w not in _DROP_WORDS]

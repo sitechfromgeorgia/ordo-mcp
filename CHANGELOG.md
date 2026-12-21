@@ -2,6 +2,115 @@
 
 All notable changes to Ordo (`ordo-mcp`) are documented in this file.
 
+## [Unreleased] — 2026-12-21
+
+### Fixed — live audit of every business source (2026-12-21)
+
+- **Yell.ge:** category ids/names returned by `categories()` now resolve exactly (numeric rub id or
+  live name) before canonical synonyms — `3457`/`აბაზანის ავეჯი - ვაჭრობა` no longer route to rub 3 or
+  `not_applicable`; a page past `total_pages` returns an empty page instead of repeating the last page;
+  `company()` unions every phone from the detail page and strips ` |` from categories; `restaurant`
+  explains that yell.ge keeps restaurants in the unwrapped `resto.php` section.
+- **City24:** removed three cities that do not exist live (`borjomi`, `mtskheta`, `zestaponi` → now
+  `not_applicable`), added the three missing live top-level categories (`communications-media`,
+  `religion`, `pets`), page-past-end is an empty page with unknown total instead of a false zero.
+- **Madloba:** city-specific categories returned by `categories(city)` resolve by exact id/name before
+  synonym mapping; `company()` derives categories from detail breadcrumbs/city categories.
+- **Biznesebi:** deduplicated detail categories; `GIVES` no longer claims `legal_name` (not published).
+- **GoBatumi:** name search accepts 3-character queries (`rio`), Russian place and category names
+  resolve (ka/en/ru), full description is parsed (not truncated `og:description`), query+category is
+  reported `not_applicable` instead of silently emptied; TripAdvisor no longer claimed as social.
+- **TradeWithGeorgia / BAG / ICCA / EUGBC / AMCHAM / Compania:** unsupported city/category filters
+  return `not_applicable`; EUGBC lists all 121 unique members (name-only cards, logo-link websites);
+  BAG reads `<div>` descriptions; AMCHAM parses double-quoted links; Compania treats HTTP 404 past
+  page 1 as an empty page.
+- **InfoAjara:** query-only searches all five endpoints; websites validated (e-mails, prose and
+  multi-URL strings no longer become `website`, e-mail goes to `emails`); trailing-comma coordinates
+  parsed; Russian municipality names resolve.
+- **Phonebook:** `company()` separates city (`addressLocality`) from region (`addressRegion`); the 11
+  Tbilisi district slugs map to Tbilisi so Tbilisi queries keep them; listing now returns website.
+- **Kompas:** city map covers all 18 live cities (Rustavi, Zugdidi, Mtskheta, Sighnaghi, Mestia,
+  Samtredia, Poti, Kazbegi/Stepantsminda); **IBN:** a city filter now returns `not_applicable` instead
+  of rows silently emptied by the local filter.
+- **100doc.ge:** all 21 live city clinic lists supported; **medicard.ge:** `მესტია`,
+  `დედოფლისწყარო`, `Clinics and doctors`/`clinics` and `სხვა`/`Other` labels accepted;
+  **wine.gov.ge:** e-mail-in-website links go to `emails` (website empty), query searches derive
+  `total_pages`; **getwine.ge:** coverage count updated to 684.
+- **Core (`business_api`/`business_common`/`business_dossier`):**
+  - Geostat page 1 (often 100% excluded sole proprietors) no longer hides legal entities: bounded page
+    advance (up to 5 pages) + `incomplete: true`/`incomplete_sources` when the budget is exhausted.
+  - Detail pages revealing different non-empty 9-digit ID codes are never merged; the other group is
+    reported in `similar_candidates`/`conflicts` (no mixed phones/emails).
+  - 11-digit personal numbers in spaced/dashed formats are scrubbed everywhere.
+  - Website-probe cache key includes the full site URL path/query; response headers pass to
+    `analyze_website_html` (Drupal/Laravel stack detection works live).
+  - Cache key is a SHA-256 of raw args (no collision between distinct 11-digit queries; source_id case
+    preserved).
+  - `resolve_category("dental clinic") → dental`; punctuated legal forms (`ი/მ`, `ი.მ.`, `ა(ა)იპ`, …)
+    dropped from `name_core`/`name_key`; Georgian case-inflected city forms (`ბათუმში`, …) recognised;
+    `fb.me` social keys supported.
+  - Keyless `company_key` rows now get resolvable fallbacks (`src:<source>:<source_id>` / no-city
+    `name:<key>|`), and ambiguous candidate keys are distinct.
+  - **Cross-source discrepancies preserved (owner request):** merged items carry `source_values` and
+    `differences` for scalar fields where sources disagree; `business_search` exposes `conflicts`;
+    `business_company` returns bounded `source_records` (each source's own facts + URL).
+
+### Added — 5 business directory/catalogue sources (23 → 28)
+
+- **`1020` (`1020.ge`)** — Tier 1 default: SSR categories + `/ajax/get-businesses.php` name/city
+  search + detail; 9-digit ID codes, legal names, contacts; 11-digit sole-proprietor codes withheld.
+- **`dentos` (`dentos.ge`)** — Tier 1 default dental vertical: 230 clinics, SSR listings + text/address
+  search; `*.dentos.ge` subdomains are source profiles (never the clinic's own website/domain key).
+- **`expertclub` (`expertclub.ge`)** — Tier 1 default: 67,312 places across 39 cities, SSR
+  city/category browse + JSON-LD detail (coords/hours/website; JS-only search; no phone/email/ID).
+- **`lari` (`www.lari.ge`)** — Tier 2 opt-in: 126 categories, 20/page, query search `/search/12/<q>`;
+  ToS republication restriction; no detail pages.
+- **`market` (`market.ge`)** — Tier 2 opt-in: legacy static 57-category catalogue (no search/details).
+- New modules `business_new_dirs_api.py`, `business_catalogs_more_api.py`; `business_sources` now lists
+  28 sources (21 default, 7 opt-in). Stale robots exclusions for `1020.ge`/`dentos.ge` removed.
+- **Verified exclusions updated in `NOT_WRAPPED`:** `bia.ge` (public basics exist, but ToS §2.1 forbids
+  automated browsing/downloading; deeper fields paid), `georgiayp.com` (ToS forbids automated access;
+  old HTTP-403 note stale), `08.ge` (duplicate `*` robots groups + operator intent + AI crawlers),
+  plus newly evaluated `finfo.ge`, `tenders.ge`, `itrade.ge`, `statsnet.co`, `opencorporates.com`,
+  `kompass.com/z/ge`, `opensanctions.org`, `data.gov.ge`, `data.mepa.gov.ge`, `info-tbilisi.com`
+  (expired TLS), `creditinfo.ge`, `dnb.com`, `google.com/maps`, `linkedin.com`.
+
+### Added — NBG public registers, enreg entity detail, tendermonitor
+
+- **`nbg_registers_api.py` + 7 MCP tools** — official NBG licensed commercial banks, microbanks,
+  payment service providers, securities-market participants, non-bank register file links, stdlib
+  XLSX parser for the microfinance register, and the supervision directories/applications register.
+- **`registry_company_detail`** (`CompanyRegistryAPI.company_detail` / `company_detail_by_id_code`) —
+  the enreg public entity card, application history and `GetBlob` document links are anonymous (the old
+  CAPTCHA was removed upstream); applicant personal data (`show_app`) is deliberately excluded and all
+  output strings are scrubbed of 11-digit numbers.
+- **`tendermonitor_api.py` + 3 MCP tools** — tendermonitor.ge public tender analytics (CSRF session
+  handled): `tendermonitor_search`, `tendermonitor_tender`, `tendermonitor_organization` (bounded
+  summary from a ~7 MB page); bulk archives/export not wrapped; Tier 2 mirror, verify in official tools.
+
+### Added — documentation & investigation workflow
+
+- New MCP prompt **`business_investigation`** (multi-source business/person sweep: discover → resolve →
+  enrich → cross-check registers → reconcile disagreements → subagent split). All prompts share `_RULES`.
+- New MCP prompt **`tender_investigation`** (anti-corruption tender/public-money investigation: official
+  e-procurement first, `tendermonitor_*` risk analytics, bidder registry/ownership, person links, asset
+  declarations & party finance, explicit red-flag report; tenders.ge notified in `NOT_WRAPPED`: its
+  ToS forbids copying/reuse without agreement — never scraped; manual_url/licence_contact supplied).
+- `business_sources().not_wrapped` entries for **bia.ge**, **tenders.ge**, **08.ge** and **itrade.ge**
+  now carry `manual_url`, `licence_contact` and `access` (human follow-up or licensed/written-permission
+  access only; e.g. tenders.ge info@tenders.ge, +995 322 47 88 77; bia.ge sales@bia.ge / info@bia.ge,
+  +995 32 219 55 55); the tool never automates those sites. `AGENTS.md`/`SKILL.md` gained a tender &
+  public-money anti-corruption playbook and the routing table points to it.
+- **`AGENTS.md`:** new "Using Ordo — request routing and investigation playbooks" section (business,
+  person, legal routing; reconciliation; subagent guidance; hard personal-data rules); business
+  architecture and gotchas updated (enreg CAPTCHA note was stale, now corrected; NBG registers).
+- **`SKILL.md`:** new "Business search and directories" reference (28 sources, contracts, discrepancies,
+  playbook) + NBG / enreg-detail / tendermonitor sections; `README.md` business source table, tool
+  list and counts updated.
+- Counts: **274 tools** (was 263), **5 prompts** (was 3), **918 offline tests in 32 files** (was 805 in
+  28), 7 smoke checks. New live test scripts: `business_new_dirs_api`, `business_catalogs_more_api`,
+  `nbg_registers_api`, `tendermonitor_api`.
+
 ## [Unreleased] — 2026-12-16
 
 ### Fixed — Business name lookup, ID code and website normalization (found in live sales use)

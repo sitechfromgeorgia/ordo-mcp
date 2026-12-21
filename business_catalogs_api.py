@@ -192,40 +192,43 @@ class GoBatumiAPI(_Catalog):
               "source named (Gobatumi.com); printing, copying, reproduction or publication for commercial "
               "use needs the Tourism Department's permission - cite the source and do not republish the "
               "catalogue. One call = one request (30 entries per page); a name query uses the site search, "
-              "which cannot be combined with a category or place and has no paging. No ID codes. Contacts "
-              "are supplied by the businesses and can be outdated.")
+              "which cannot be combined with a category and has no paging (its rows carry no categories, so a "
+              "name query + category is not applicable; a name query + city is filtered on the records "
+              "locally). No ID codes. Contacts are supplied by the businesses and can be outdated.")
     REGIONS = ("adjara",)
     HEALTH_QUERY = {"category": "hotel", "city": "batumi"}
     BASE = "https://gobatumi.com"
     PAGE_SIZE = 30
-    MIN_QUERY = 4          # the site's own search box starts at 4 characters
 
-    # id -> (slug, ka title, en title) - the live list of /api/getCatalogData (2026-12-16)
+    # id -> (slug, ka title, en title, ru title) - the live list of /api/getCatalogData (2026-12-16)
     SITE_CATEGORIES = {
-        1: ("sastumroebi", "სასტუმროები", "High class hotels"),
-        2: ("sasualobiujetiani-sastumroebi", "საშუალობიუჯეტიანი სასტუმროები", "Middle budget hotels"),
-        3: ("dabalbiujetiani-sastumroebi", "დაბალბიუჯეტიანი სასტუმროები", "Low budget hotels"),
-        4: ("aparthotels", "აპარტ-ოტელი", "Aparthotels"),
-        5: ("saojaxo-sastumroebi", "საოჯახო სასტუმროები", "Guesthouses"),
-        6: ("hostelebi", "ჰოსტელები", "Hostels"),
-        7: ("rural-houses", "სახლი სოფლად", "Rural houses"),
-        8: ("camping", "კემპინგი", "Camping"),
-        23: ("restornebi", "რესტორნები", "Restaurants"),
-        24: ("rvinis-marnebi", "ღვინის მარნები", "Wine cellars"),
-        25: ("kafeebi", "კაფეები", "Cafes"),
-        26: ("pabebi", "პაბები", "Pubs"),
-        27: ("barebi", "ბარები", "Bars"),
-        30: ("ramis-klubebi", "ღამის კლუბები", "Night clubs"),
-        31: ("fast-food", "სწრაფი კვება", "Fast food"),
-        32: ("launji", "ლაუნჯი", "Lounges"),
-        45: ("entertainment", "გართობა", "Entertainment"),
-        46: ("sightseeing-and-culture", "სანახაობა და კულტურა", "Sightseeing and culture"),
-        47: ("spa-and-sport", "სპა და სპორტი", "Spa and sport"),
-        48: ("tours-and-routes", "ტურები და მარშრუტები", "Tours and routes"),
-        49: ("shopping", "შოპინგი", "Shopping"),
-        51: ("statistika", "სტატისტიკა", ""),
-        52: ("expedia", "Expedia", ""),
-        53: ("shemotsmebuli-sastumroebi-covid19", "შემოწმებული სასტუმროები - Covid19", "Checked Hotels"),
+        1: ("sastumroebi", "სასტუმროები", "High class hotels", "ВЫСОКОКЛАССНЫЕ ГОСТИНИЦЫ"),
+        2: ("sasualobiujetiani-sastumroebi", "საშუალობიუჯეტიანი სასტუმროები", "Middle budget hotels",
+            "ГОСТИНИЦЫ СРЕДНЕГО КЛАССА"),
+        3: ("dabalbiujetiani-sastumroebi", "დაბალბიუჯეტიანი სასტუმროები", "Low budget hotels", "БЮДЖЕТНЫЕ ГОСТИНИЦЫ"),
+        4: ("aparthotels", "აპარტ-ოტელი", "Aparthotels", "АПАРТ-ОТЕЛЬ"),
+        5: ("saojaxo-sastumroebi", "საოჯახო სასტუმროები", "Guesthouses", "ГОСТЕВЫЕ ДОМА"),
+        6: ("hostelebi", "ჰოსტელები", "Hostels", "ХОСТЕЛЫ"),
+        7: ("rural-houses", "სახლი სოფლად", "Rural houses", "СЕЛЬСКИЕ ДОМА"),
+        8: ("camping", "კემპინგი", "Camping", "КЕМПИНГ"),
+        23: ("restornebi", "რესტორნები", "Restaurants", "РЕСТОРАНЫ"),
+        24: ("rvinis-marnebi", "ღვინის მარნები", "Wine cellars", "ВИННЫЕ ПОГРЕБА"),
+        25: ("kafeebi", "კაფეები", "Cafes", "КАФЕ"),
+        26: ("pabebi", "პაბები", "Pubs", "ПАБЫ"),
+        27: ("barebi", "ბარები", "Bars", "БАРЫ"),
+        30: ("ramis-klubebi", "ღამის კლუბები", "Night clubs", "НОЧНЫЕ КЛУБЫ"),
+        31: ("fast-food", "სწრაფი კვება", "Fast food", "БЫСТРОЕ ПИТАНИЕ"),
+        32: ("launji", "ლაუნჯი", "Lounges", "Лаундж"),
+        45: ("entertainment", "გართობა", "Entertainment", "РАЗВЛЕЧЕНИЯ"),
+        46: ("sightseeing-and-culture", "სანახაობა და კულტურა", "Sightseeing and culture",
+             "ДОСТОПРИМЕЧАТЕЛЬНОСТИ И КУЛЬТУРА"),
+        47: ("spa-and-sport", "სპა და სპორტი", "Spa and sport", "СПА И СПОРТ"),
+        48: ("tours-and-routes", "ტურები და მარშრუტები", "Tours and routes", "ТУРЫ И МАРШРУТЫ"),
+        49: ("shopping", "შოპინგი", "Shopping", "ШОПИНГ"),
+        51: ("statistika", "სტატისტიკა", "", ""),
+        52: ("expedia", "Expedia", "", ""),
+        53: ("shemotsmebuli-sastumroebi-covid19", "შემოწმებული სასტუმროები - Covid19", "Checked Hotels",
+             "COVID - 19 Regulation"),
     }
     # canonical slug -> site category ids (several ids = OR in one request)
     CATEGORY_MAP = {
@@ -237,15 +240,28 @@ class GoBatumiAPI(_Catalog):
         "fitness": (47,),
         "retail": (49,),
     }
-    # place id -> (ka, en) - localities of the catalogue's place filter
+    # place id -> (ka, en, ru) - localities of the catalogue's place filter
     PLACES = {
-        1: ("აჭარისწყალი", "Adjaristskali"), 2: ("ბათუმი", "Batumi"), 3: ("ბეშუმი", "Beshumi"),
-        4: ("გონიო", "Gonio"), 5: ("გობრონეთი", "Gobroneti"), 6: ("გოდერძი", "Goderdzi"),
-        7: ("გომარდული", "Gomarduli"), 8: ("დანისპარაული", "Danisparauli"), 9: ("ქედლები", "Kedlebi"),
-        10: ("ქობულეთი", "Kobuleti"), 11: ("კვარიათი", "Kvariati"), 12: ("მახინჯაური", "Makhinjauri"),
-        13: ("მწვანე კონცხი", "Green cape"), 14: ("მერისი", "Merisi"), 15: ("ნიგაზეული", "Nigazeuli"),
-        16: ("სარფი", "Sarpi"), 17: ("ჩაქვი", "Chakvi"), 18: ("ჩაქვისთავი", "Chakvistavi"),
-        19: ("ციხისძირი", "Tsikhisdziri"), 20: ("ცხემლარა", "Ckhemlara"),
+        1: ("აჭარისწყალი", "Adjaristskali", "Аджарисцхали"),
+        2: ("ბათუმი", "Batumi", "Батуми"),
+        3: ("ბეშუმი", "Beshumi", "Бешуми"),
+        4: ("გონიო", "Gonio", "Гонио"),
+        5: ("გობრონეთი", "Gobroneti", "Гобронети"),
+        6: ("გოდერძი", "Goderdzi", "Годердзи"),
+        7: ("გომარდული", "Gomarduli", "Гомардули"),
+        8: ("დანისპარაული", "Danisparauli", "Даниспараули"),
+        9: ("ქედლები", "Kedlebi", "Кедлеби"),
+        10: ("ქობულეთი", "Kobuleti", "Кобулети"),
+        11: ("კვარიათი", "Kvariati", "Квариати"),
+        12: ("მახინჯაური", "Makhinjauri", "Махинджаури"),
+        13: ("მწვანე კონცხი", "Green cape", "Зеленый Мыс"),
+        14: ("მერისი", "Merisi", "Мериси"),
+        15: ("ნიგაზეული", "Nigazeuli", "Нигазеули"),
+        16: ("სარფი", "Sarpi", "Сарпи"),
+        17: ("ჩაქვი", "Chakvi", "Чакви"),
+        18: ("ჩაქვისთავი", "Chakvistavi", "Чаквистави"),
+        19: ("ციხისძირი", "Tsikhisdziri", "Цихисдзири"),
+        20: ("ცხემლარა", "Ckhemlara", "Цхемлара"),
     }
 
     # ── filters ──
@@ -257,15 +273,16 @@ class GoBatumiAPI(_Catalog):
             return None, (f"gobatumi.com covers Adjara only; '{city}' is in the region "
                           f"'{CITIES[slug]['region']}'")
         names = set(CITIES[slug]["names"]) if slug else set()
-        for pid, (ka, en) in self.PLACES.items():
-            if ka in names or t in (ka, en.lower()):
+        for pid, (ka, en, ru) in self.PLACES.items():
+            if ka in names or t in (ka, en.lower(), _low(ru)):
                 return pid, None
         return None, (f"gobatumi.com has no place '{city}' (it covers Adjara only; places: "
-                      + ", ".join(en for _, en in self.PLACES.values()) + ")")
+                      + ", ".join(en for _, en, _ in self.PLACES.values()) + ")")
 
     def _site_cats(self, category):
         """-> (ids tuple, None) or (None, reason)."""
-        names = {cid: [slug, ka, en] for cid, (slug, ka, en) in self.SITE_CATEGORIES.items()}
+        names = {cid: [v for v in (slug, ka, en, ru) if v]
+                 for cid, (slug, ka, en, ru) in self.SITE_CATEGORIES.items()}
         kind, key = _resolve(category, self.CATEGORY_MAP, names)
         if kind == "canon":
             return self.CATEGORY_MAP[key], None
@@ -281,7 +298,7 @@ class GoBatumiAPI(_Catalog):
             pid = int(f.get("place_id") or 0)
         except (TypeError, ValueError):
             pid = 0
-        city = self.PLACES.get(pid, ("", ""))[0]
+        city = self.PLACES.get(pid, ("", "", ""))[0]
         slug = str(f.get("slug") or "")
         coords = f.get("coordinates") if isinstance(f.get("coordinates"), dict) else {}
         address, emails = str(address or f.get("address") or ""), [f.get("email")]
@@ -291,7 +308,7 @@ class GoBatumiAPI(_Catalog):
             f"{self.BASE}/ka/catalog/{urllib.parse.quote(slug)}" if slug else f"{self.BASE}/ka/catalog",
             title or f.get("title"), categories=categories or [], city=city, region="adjara",
             address=address, phones=f.get("phone"), emails=emails,
-            website=f.get("website") or "", socials=[f.get("social"), f.get("tripadvisor")],
+            website=f.get("website") or "", socials=[f.get("social")],
             description=description or _text(f.get("other_services")), lat=_coord(coords.get("lat")),
             lon=_coord(coords.get("lng")), source_id=slug, area_code="" if norm_city(city) else "422")
 
@@ -343,8 +360,9 @@ class GoBatumiAPI(_Catalog):
                                      "city": self.PLACES[place][0] if place else ""}, note=note)
 
     def _search_by_name(self, q, had_category, had_city, page):
-        if len(q) < self.MIN_QUERY:
-            return self._na(f"gobatumi.com name search needs at least {self.MIN_QUERY} characters")
+        if had_category:
+            return self._na("gobatumi.com name search cannot filter by category and its search rows carry "
+                            "no categories; search by name or by category, not both")
         url = f"{self.BASE}/api/search?locale=ka&q={urllib.parse.quote(q)}"
         data, err = self._get_json(url)
         if err:
@@ -367,11 +385,11 @@ class GoBatumiAPI(_Catalog):
             rows.append(r)
         items = [self._facility(r["facility"], title=r.get("title"), address=r.get("address"),
                                 description=_text(r.get("other_services"))) for r in rows]
-        not_applied = [n for n, had in (("category", had_category), ("city", had_city)) if had]
+        not_applied = ["city"] if had_city else []               # search rows carry their place (city)
         note = ("Name search over catalogue titles in every site language (the title is returned in the "
                 "language that matched). No paging.")
         if not_applied:
-            note += " The site search cannot filter by " + " / ".join(not_applied) + ": filter the records locally."
+            note += " The site search cannot filter by city: the records carry their place, so filter locally."
         return self._result(items if page == 1 else [], total=len(items), page=page, has_more=False, url=url,
                             applied={"query": q}, not_applied=not_applied, note=note)
 
@@ -398,13 +416,19 @@ class GoBatumiAPI(_Catalog):
         values = [_text(x) for x in re.findall(r"<span>(.*?)</span>", block, re.S)]
         buttons = {}
         for href, cls in re.findall(r'<a href="([^"]*)"[^>]*class="catalog-button ([^"]*)"', block):
-            kind = "tripadvisor" if "tripadvisor" in cls else "facebook" if "facebook" in cls else "website"
+            if "tripadvisor" in cls:                             # an aggregator link, never a social/website
+                continue
+            kind = "facebook" if "facebook" in cls else "website"
             buttons.setdefault(kind, _href_ok(href))
-        og = re.search(r'property="og:description" content="([^"]*)"', page)
+        other = re.search(r'(?s)<div id="other-services"[^>]*>(.*?)</div>', page)
+        desc = _text(other.group(1)) if other else ""
+        if not desc:
+            og = re.search(r'property="og:description" content="([^"]*)"', page)
+            desc = _text(og.group(1)) if og else ""
         rec = self._rec(url, name, categories=cats, region="adjara", address=_text(addr.group(1)) if addr else "",
                         phones=[v for v in values if "@" not in v], emails=[v for v in values if "@" in v],
-                        website=buttons.get("website", ""), socials=[buttons.get("facebook"), buttons.get("tripadvisor")],
-                        description=_text(og.group(1)) if og else "", source_id=slug, area_code="422")
+                        website=buttons.get("website", ""), socials=[buttons.get("facebook")],
+                        description=desc, source_id=slug, area_code="422")
         return {"found": True, **rec, "note": "The facility page does not name the place (city); the listing does."}
 
     def categories(self) -> dict:
@@ -507,6 +531,10 @@ class TradeWithGeorgiaAPI(_Catalog):
         page, err = self._page_no(page)
         if err:
             return err
+        if _low(city):
+            return self._na("tradewithgeorgia.com has no city filter and its listing cards carry no city or "
+                            "address; search without a city, then call company(source_id) for the region and "
+                            "address")
         q = " ".join(str(query or "").split())
         cat = None
         if _low(category):
@@ -539,15 +567,12 @@ class TradeWithGeorgiaAPI(_Catalog):
         if total and not items and (page - 1) * self.PAGE_SIZE < total:
             return self._err("tradewithgeorgia.com reports results but no company card could be parsed",
                              "layout_changed", url=url)
-        not_applied = ["city"] if _low(city) else []
         note = "Listing cards carry name + sector only; call company(source_id) for contacts, region and address."
-        if not_applied:
-            note += " The site has no city filter and the cards carry no city: the city was NOT applied."
         if total and not items:
             note += " The requested page is past the last page."
         return self._result(items, total=total, page=page, has_more=has_more, url=url,
                             applied={"category": self.SITE_CATEGORIES[cat][0] if cat else "", "query": q},
-                            not_applied=not_applied, note=note)
+                            note=note)
 
     def company(self, source_id: str) -> dict:
         """One exporter profile: sector / sub-sectors, description, region, address, phone, e-mail,
@@ -733,6 +758,14 @@ class CompaniaAPI(_Catalog):
         url = f"{self.BASE}/companies" + ("?" + urllib.parse.urlencode(params) if params else "")
         text, err = self._get(url)
         if err:
+            if err.get("error_code") == "not_found" and page > 1:
+                not_applied = ["city"] if _low(city) else []
+                note = ("The requested page is past the last page (the site answers HTTP 404 for pages beyond "
+                        "the end); the total is unknown without re-reading page 1.")
+                if not_applied:
+                    note += " The site has no city filter: the city was NOT applied."
+                return self._result([], total=None, page=page, has_more=False, url=url,
+                                    applied={"category": tag, "query": q}, not_applied=not_applied, note=note)
             return err
         options = self._options(text)
         tm = re.search(r">\s*(\d[\d\s,.]*)\s*კომპანია", text)
@@ -881,6 +914,10 @@ class _MemberList(_Catalog):
         page, err = self._page_no(page)
         if err:
             return err
+        unsupported = [n for n, v in (("category", category), ("city", city)) if _low(v)]
+        if unsupported:
+            return self._na(f"{self.HOST} is a member list with no {' or '.join(unsupported)} filter and its "
+                            f"rows carry no {' or '.join(unsupported)} data; query by member name only")
         members, err = self._load()
         if err:
             return err
@@ -894,12 +931,9 @@ class _MemberList(_Catalog):
         items = [self._rec(m.get("url") or self.LIST_URL, m["name"], website=m.get("website") or "",
                            description=m.get("description") or "", source_id=m.get("id") or "")
                  for m in members[start:start + self.PAGE_SIZE]]
-        not_applied = [n for n, v in (("category", category), ("city", city)) if _low(v)]
         note = f"Member list of {self.LABEL}; the query is matched against member names only (locally)."
-        if not_applied:
-            note += " A member list has no " + " / ".join(not_applied) + " filter: NOT applied."
         return self._result(items, total=len(members), page=page, has_more=start + self.PAGE_SIZE < len(members),
-                            url=self.LIST_URL, applied={"query": q}, not_applied=not_applied, note=note)
+                            url=self.LIST_URL, applied={"query": q}, note=note)
 
 
 class BagAPI(_MemberList):
@@ -915,13 +949,17 @@ class BagAPI(_MemberList):
     def _members(self, text):
         out = []
         for block in text.split('<div class="fancybox-content">')[1:]:
+            block = block.split('<div class="item', 1)[0]
             name = re.search(r'<h3 class="title">(.*?)</h3>', block, re.S)
             if not name:
                 continue
             web = re.search(r'<a class="webaddress" href="([^"]*)"', block)
-            paras = re.findall(r"<p\b[^>]*>(.*?)</p>", block.split('<div class="item', 1)[0], re.S)
+            info = re.search(r'<div class="info-wrapper[^"]*">(.*)', block, re.S)
+            inner = info.group(1) if info else block
+            inner = re.sub(r'<h3 class="title">.*?</h3>', " ", inner, count=1, flags=re.S)
+            inner = re.sub(r'<a class="webaddress"[^>]*>.*?</a>', " ", inner, count=1, flags=re.S)
             out.append({"name": _text(name.group(1)), "website": _href_ok(web.group(1)) if web else "",
-                        "description": " ".join(t for t in (_text(p) for p in paras) if t)})
+                        "description": _text(inner)})
         return out
 
 
@@ -960,7 +998,7 @@ class EugbcAPI(_MemberList):
     HOST = "eugbc.net"
     LABEL = "EU-Georgia Business Council (EUGBC), corporate members"
     GIVES = ("name", "website")
-    COVERAGE = "EUGBC corporate members: 117 companies (" + CHECKED + ")"
+    COVERAGE = "EUGBC corporate members: 121 companies (" + CHECKED + ")"
     LIMITS = ("robots.txt (" + CHECKED + "): 'User-agent: * / Allow: /'. One static page "
               "(/membership/corporate-members/) per call; the core, affiliated and honorary member pages are "
               "not read. Names and website links only - no phones, e-mails, addresses or ID codes.")
@@ -968,14 +1006,23 @@ class EugbcAPI(_MemberList):
 
     def _members(self, text):
         out = []
-        for block in re.findall(r'<div class="wpb_text_column[^"]*"\s*>\s*<div class="wpb_wrapper">(.*?)</div>',
-                                text, re.S):
-            bold = re.search(r"<(strong|b)>(.*?)</\1>", block, re.S)      # both markups are in use
-            name = _text(bold.group(2)) if bold else ""
-            web = re.search(r'<a[^>]*\shref="([^"]+)"', block)
-            if not name or not (web or "<br" in block):                   # a heading, not a member card
+        for col in re.split(r'<div class="wpb_column\b', text)[1:]:
+            tm = re.search(r'<div[^>]*class="wpb_text_column[^"]*"[^>]*>\s*<div class="wpb_wrapper">(.*?)</div>',
+                           col, re.S)
+            if not tm:
                 continue
-            out.append({"name": name, "website": _href_ok(web.group(1)) if web else ""})
+            inner = tm.group(1)
+            bold = re.search(r"<(strong|b)>(.*?)</\1>", inner, re.S)    # both markups are in use
+            name = _text(bold.group(2)) if bold else _text(re.split(r"<br\s*/?>", inner, 1)[0])
+            if not name:
+                continue
+            text_link = re.search(r'<a[^>]*\shref="([^"]*)"', inner)
+            fig = re.search(r'<figure[^>]*>(.*?)</figure>', col, re.S)
+            logo_link = re.search(r'<a[^>]*\shref="([^"]*)"', fig.group(1)) if fig else None
+            web = _href_ok(text_link.group(1)) if text_link else ""
+            if not web and logo_link:
+                web = _href_ok(logo_link.group(1))
+            out.append({"name": name, "website": web})
         return out
 
 
@@ -1005,8 +1052,14 @@ class AmchamAPI(_MemberList):
             anchor = re.search(r'<a name="([^"]+)"', head.group(1))
             name = re.sub(r"\s*\((?:[^()]*\bCategory|Non-Profit[^()]*|Patron[^()]*)\)\s*$", "", _text(head.group(1)), flags=re.I)
             desc = re.search(r"<p class='member_text'>(.*?)</p>", table, re.S)
-            web = re.search(r"<a class='member_link' href='([^']*)'", table)
-            out.append({"name": name, "website": _href_ok(web.group(1)) if web else "",
+            web = ""
+            for tag in re.findall(r"<a\b[^>]*>", table, re.S):
+                if re.search(r"""\bclass\s*=\s*(['"])[^'"]*\bmember_link\b[^'"]*\1""", tag):
+                    hm = re.search(r"""\bhref\s*=\s*(['"])(.*?)\1""", tag, re.S)
+                    if hm:
+                        web = hm.group(2)
+                        break
+            out.append({"name": name, "website": _href_ok(web),
                         "description": _text(desc.group(1)) if desc else "",
                         "url": f"{self.LIST_URL}#{anchor.group(1)}" if anchor else ""})
         return out

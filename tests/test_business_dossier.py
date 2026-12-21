@@ -16,10 +16,12 @@ import re
 import sys
 import tempfile
 import threading
+import urllib.error
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import business_api  # noqa: E402
 import business_dossier  # noqa: E402
 import court_api  # noqa: E402
 from business_common import WARNING  # noqa: E402
@@ -559,6 +561,76 @@ def test_mcp_tools_exist_and_forward(monkeypatch):
                                     "probe_website": True, "refresh": True, "company_key": ""})
     mcp_server.business_dossier(company_key="phone:555000001")
     assert seen[-1][1]["company_key"] == "phone:555000001" and "company_key" in names["business_dossier"].description
+
+
+# ── audit regressions: grouped personal numbers, response headers ──
+def test_dossier_scrubs_grouped_personal_numbers(monkeypatch):
+    spaced, dashed = "0100 1000 001", "010-010-000-01"
+    company = dict(COMPANY, address=f"ბათუმი, პ/ნ {spaced}")
+    ci = copy.deepcopy(CI_CARD)
+    ci["address"] = f"ბათუმი {dashed}"
+    ci["current_persons"][0]["name"] = f"გიორგი მაგალითაძე {spaced}"
+    geo = copy.deepcopy(GEO_CARD)
+    geo["legal_address"] = f"ბათუმი {spaced}"
+    bd, _, _ = make(monkeypatch, business=Wrapper(company=company),
+                    companyinfo=Wrapper(company=ci), geostat=Wrapper(company=geo))
+    out = bd.dossier(id_code=ID1)
+    dump = json.dumps(out, ensure_ascii=False)
+    assert out["found"] and "[withheld]" in dump
+    assert spaced not in dump and dashed not in dump
+    assert not re.search(r"(?<![+\d])\d{11}(?!\d)", dump)
+    assert "+995555000001" in dump
+
+
+class HeaderResp:
+    def __init__(self, url, body, status=200, headers=None):
+        self._url, self._body, self.status = url, body.encode("utf-8"), status
+        self.headers = headers or {}
+
+    def read(self, n=-1):
+        return self._body if n is None or n < 0 else self._body[:n]
+
+    def geturl(self):
+        return self._url
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+class HeaderOpener:
+    def __init__(self, pages):
+        self.pages, self.log = pages, []
+
+    def open(self, req, timeout=None):
+        self.log.append(req.full_url)
+        hit = self.pages.get(req.full_url)
+        if hit is None:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        body, headers = hit
+        return HeaderResp(req.full_url, body, 200, headers)
+
+
+def test_web_profile_uses_response_headers_for_stack_detection(monkeypatch):
+    monkeypatch.setitem(os.environ, "ORDO_STATE_DIR", tempfile.mkdtemp(prefix="ordo-dossier-hdr-"))
+    monkeypatch.setitem(os.environ, "ORDO_BUSINESS_CACHE", "off")
+    site = "https://header.example.ge/"
+    opener = HeaderOpener({
+        site + "robots.txt": ("User-agent: *\nAllow: /\n", {}),
+        site: ('<html lang="en"><head><title>Header site</title></head><body>Hello</body></html>',
+               {"X-Generator": "Drupal 10", "Set-Cookie": "laravel_session=abc"})})
+    monkeypatch.setattr(business_api, "_safe_opener", lambda allowed_hosts=None: opener)
+    monkeypatch.setattr(business_api, "_check_public_url", lambda url, allowed_hosts=None: "")
+    monkeypatch.setattr(business_dossier, "_check_public_url", lambda url, allowed_hosts=None: "")
+    bd = BusinessDossier(timeout=5, **wrappers())
+    bd.PAUSE = 0
+    out = bd.web_profile(site)
+    assert out["reachable"] is True and out["cms_or_stack"] == ["drupal", "laravel"]
+    assert "single_language_only" in out["gaps"]
+    assert out["pages_fetched"][0]["url"] == site
+    assert len(opener.log) == 2                                  # robots.txt + home page, no contact link
 
 
 if __name__ == "__main__":
