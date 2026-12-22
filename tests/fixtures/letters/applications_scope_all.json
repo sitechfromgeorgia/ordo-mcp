@@ -1,0 +1,217 @@
+{
+  "result": {
+    "dataType": "PAGE",
+    "data": [
+      {
+        "id": 36013015,
+        "documentNo": "01263571-67",
+        "caseId": 36013015,
+        "deadLineDate": "2027-01-22",
+        "documentStatus": 1,
+        "caseNo": "01263571-67",
+        "incomingTypeId": 2,
+        "clientId": 41,
+        "resultTypeId": null,
+        "registrationDate": "2026-12-22T20:00:41.516+0000",
+        "whenUserOpenTheDoc": null,
+        "answered": null,
+        "documentTransactions": null,
+        "organizationName": null,
+        "orgCode": null,
+        "firstName": "სახელი",
+        "lastName": "გვარი",
+        "caseNomenclatures": [
+          {
+            "categories": [
+              {
+                "unitId": 8374,
+                "clientId": null,
+                "categoryParentId": 0,
+                "categoryId": 7614,
+                "translationKeyword": "DOCFLOW_41a9f9a8-32fc-4fc3-97a2-d2bde1c60979",
+                "isDocflow": null,
+                "isInner": null,
+                "isChancellery": null,
+                "destinationId": null,
+                "categoryTarget": null,
+                "actionIdInHr": null,
+                "subActionIdInHr": null,
+                "isFree": 0,
+                "categoryTemplateId": null,
+                "categoryTemplateName": null,
+                "enableChangeSendForm": null
+              },
+              {
+                "unitId": 8374,
+                "clientId": null,
+                "categoryParentId": 7614,
+                "categoryId": 7616,
+                "translationKeyword": "DOCFLOW_e9e39a24-7267-4417-a688-eeb729f18674",
+                "isDocflow": null,
+                "isInner": null,
+                "isChancellery": null,
+                "destinationId": null,
+                "categoryTarget": null,
+                "actionIdInHr": null,
+                "subActionIdInHr": null,
+                "isFree": 0,
+                "categoryTemplateId": 5036,
+                "categoryTemplateName": "სსიპ – თბილისის ტრანსპორტისა და ურბანული განვითარების სააგენტო",
+                "enableChangeSendForm": null
+              }
+            ],
+            "action": null,
+            "buildingPermitClass": null,
+            "buildingStatus": null,
+            "legalizationType": null,
+            "stages": null,
+            "documentTypeId": null,
+            "caseId": null,
+            "classId": null,
+            "isFree": null,
+            "parentAction": null
+          }
+        ],
+        "daysLeft": null,
+        "existsNotReadDocumentInCase": null,
+        "person": true
+      },
+      {
+        "id": 36011914,
+        "documentNo": "01263563957-39",
+        "caseId": 36011914,
+        "deadLineDate": "2027-01-21",
+        "documentStatus": 7,
+        "caseNo": "01263563957-39",
+        "incomingTypeId": 2,
+        "clientId": 41,
+        "resultTypeId": 1,
+        "registrationDate": "2026-12-22T13:59:41.665+0000",
+        "whenUserOpenTheDoc": null,
+        "answered": null,
+        "documentTransactions": null,
+        "organizationName": "შპს მაგალითი",
+        "orgCode": "123456789",
+        "firstName": null,
+        "lastName": null,
+        "caseNomenclatures": [
+          {
+            "categories": [
+              {
+                "unitId": 916,
+                "clientId": null,
+                "categoryParentId": 0,
+                "categoryId": 202490,
+                "translationKeyword": "DOCFLOW_09f09ed8-9ad9-41a0-a441-88f78cb2632e",
+                "isDocflow": null,
+                "isInner": null,
+                "isChancellery": null,
+                "destinationId": null,
+                "categoryTarget": null,
+                "actionIdInHr": null,
+                "subActionIdInHr": null,
+                "isFree": 0,
+                "categoryTemplateId": null,
+                "categoryTemplateName": null,
+                "enableChangeSendForm": null
+              },
+              {
+                "unitId": 916,
+                "clientId": null,
+                "categoryParentId": 202490,
+                "categoryId": 202491,
+                "translationKeyword": "DOCFLOW_12be7659-5870-43bd-b374-11d6ad21a2e8",
+                "isDocflow": null,
+                "isInner": null,
+                "isChancellery": null,
+                "destinationId": null,
+                "categoryTarget": null,
+                "actionIdInHr": null,
+                "subActionIdInHr": null,
+                "isFree": 0,
+                "categoryTemplateId": 5010,
+                "categoryTemplateName": "კრწანისის რაიონის გამგეობა",
+                "enableChangeSendForm": null
+              }
+            ],
+            "action": null,
+            "buildingPermitClass": null,
+            "buildingStatus": null,
+            "legalizationType": null,
+            "stages": null,
+            "documentTypeId": null,
+            "caseId": null,
+            "classId": null,
+            "isFree": null,
+            "parentAction": null
+          }
+        ],
+        "daysLeft": null,
+        "existsNotReadDocumentInCase": null,
+        "person": false
+      },
+      {
+        "id": 1901649,
+        "documentNo": "01181153292-67",
+        "caseId": 1901649,
+        "deadLineDate": "2018-05-01",
+        "documentStatus": 7,
+        "caseNo": "01181153292-67",
+        "incomingTypeId": 2,
+        "clientId": 41,
+        "resultTypeId": 5,
+        "registrationDate": "2018-04-06T09:12:00.000+0000",
+        "whenUserOpenTheDoc": null,
+        "answered": null,
+        "documentTransactions": null,
+        "organizationName": null,
+        "orgCode": null,
+        "firstName": "სახელი",
+        "lastName": "გვარი",
+        "caseNomenclatures": [
+          {
+            "categories": [
+              {
+                "unitId": 913,
+                "clientId": null,
+                "categoryParentId": 0,
+                "categoryId": 5145,
+                "translationKeyword": "DOCFLOW_6985e24f-c3b3-4f8e-8e4a-deb67943d08a",
+                "isDocflow": null,
+                "isInner": null,
+                "isChancellery": null,
+                "destinationId": null,
+                "categoryTarget": null,
+                "actionIdInHr": null,
+                "subActionIdInHr": null,
+                "isFree": 0,
+                "categoryTemplateId": null,
+                "categoryTemplateName": null,
+                "enableChangeSendForm": null
+              }
+            ],
+            "action": null,
+            "buildingPermitClass": null,
+            "buildingStatus": null,
+            "legalizationType": null,
+            "stages": null,
+            "documentTypeId": null,
+            "caseId": null,
+            "classId": null,
+            "isFree": null,
+            "parentAction": null
+          }
+        ],
+        "daysLeft": null,
+        "existsNotReadDocumentInCase": null,
+        "person": true
+      }
+    ],
+    "page": {
+      "total": 308208,
+      "number": 0,
+      "size": 3
+    },
+    "sort": null
+  }
+}

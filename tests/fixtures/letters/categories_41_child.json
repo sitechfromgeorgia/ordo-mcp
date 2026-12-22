@@ -1,0 +1,41 @@
+{
+  "result": {
+    "dataType": "COLLECTION",
+    "data": [
+      {
+        "id": 5390,
+        "categoryTemplateId": 5390,
+        "activeFromDate": "2020-09-30T20:00:00.000+0000",
+        "activeToDate": "2999-12-31T20:00:00.000+0000",
+        "translationKeyword": null,
+        "geoName": "სატენდერო კომისია",
+        "subCategory": [],
+        "mightBeSendInOldTbilisi": null,
+        "rejectCultureMonument": null,
+        "caseId": null,
+        "mapLayerId": null,
+        "stopRegisterReason": null,
+        "childrenCnt": 1,
+        "isChancellery": 1,
+        "isDocflow": 1,
+        "isInner": 0,
+        "isFree": null,
+        "categoryTarget": null,
+        "actionIdInHr": null,
+        "printMetaTextKeyword": null,
+        "description": null,
+        "categoryParentId": 5021,
+        "orderNumber": 3,
+        "categoryFiles": [],
+        "childViewMode": null,
+        "serviceType": null,
+        "breadCrumbList": [
+          {
+            "categoryTemplateId": 5021,
+            "geoName": "მუნიციპალური შესყიდვების საქალაქო სამსახური"
+          }
+        ]
+      }
+    ]
+  }
+}

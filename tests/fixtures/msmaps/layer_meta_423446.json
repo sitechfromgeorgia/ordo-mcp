@@ -1,0 +1,1 @@
+{"name":"LETTERS ინტეგრაციის მონაცემთა წყარო","ownerMsdaAppsDepartmentName":"","ownerMsdaAppsClientName":"","lastUpdateTime":null,"wmsUrl":null,"cqlFilter":" ( universal_integration_group_id = 12505 and status = 'ACTIVE' ) "}

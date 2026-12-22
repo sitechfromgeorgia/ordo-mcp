@@ -60,7 +60,7 @@ Please walk me through each step and check as we go.
 
 **ახალი მიმართულებები (არა მხოლოდ იურისტებისთვის — ანალიტიკოსებისა და მკვლევრებისთვისაც):** სახელმწიფო შესყიდვები (ტენდერები, პრეტენდენტები, ხელშეკრულებები და ფაქტობრივი გადახდები, გამარტივებული შესყიდვები, სააგენტოსთან შეთანხმების მოთხოვნები, წლიური გეგმები, CPV, სამშენებლო ფასების პორტალი, დავების საბჭოს ბიბლიოთეკა), ბუღალტრული აღრიცხვისა და აუდიტის ზედამხედველობა (saras.gov.ge: საჯარო გამოქვეყნებები, აუდიტორები, სერტიფიცირებული ბუღალტრები, AML რეესტრები, კითხვა-პასუხი, დოკუმენტები; reportal.ge: სანქციების ბრძანებები, ანგარიშვალდებული სუბიექტები, აუდიტი და ჯგუფის სტრუქტურა, სდპ-ების სია, სტატისტიკა, ზომის კატეგორიის კალკულატორი ცოცხალი კანონიდან) და მუნიციპალური პლატფორმები (თბილისის ადმინისტრაციულ საჩივრებზე გადაწყვეტილებები, ინფრასტრუქტურული სამუშაოები, პეტიციები, ღონისძიებების კალენდარი, msda.ge) — მუნიციპალიტეტის მიხედვით ძიებით.
 
-**ინსტრუმენტების სრული სია** (311 ინსტრუმენტი, 5 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
+**ინსტრუმენტების სრული სია** (326 ინსტრუმენტი, 5 შაბლონი, 6 რესურსი) იხილეთ ქვემოთ, ინგლისურ ნაწილში. მნიშვნელოვანი პრინციპები:
 
 - ყოველ სასამართლო/ორგანოს შედეგს აქვს `authority_level` (7 ECHR → 6 საკონსტიტუციო → 5 უზენაესის დიდი პალატა → 4 უზენაესი → 3 სააპელაციო → 2 პირველი ინსტანცია → 1 ადმინისტრაციული ორგანოები და რეესტრები).
 - **შეცდომა არ ნიშნავს „შედეგი არ არის“.** ინსტრუმენტები ცალკე აბრუნებენ `error`-ს; AI-მ უნდა თქვას, რა ვერ შესრულდა.
@@ -90,7 +90,7 @@ How the tools behave:
 - Deadlines and state fees are computed from the live text of the law (quoted, with a warning) and never come from stored numbers.
 - Person data: a name match is not an identity match. Registry-type tools tag hits `id_confirmed` or `name_only`, and every such result carries a personal-data warning.
 
-### Tools (311)
+### Tools (326)
 
 #### Legislation — matsne.gov.ge (21)
 
@@ -392,15 +392,21 @@ The report files themselves (financial statements, management and audit reports)
 
 The e-procurement system's robots.txt disallows automated access. Ordo performs single on-demand lookups only (one page per call, 1.5 s pacing, cached) and has no bulk mode. The system has no region or city filter; tender search returns 4 rows per page with an exact total. tenders.ge is an owner-authorized Tier 2 opt-in wrapper: its ToS forbids copying/reproducing/reuse without the publisher's and Tenders.ge administration's agreement; use sparingly for public-interest research, relay the warning and cite `source_url`, and contact info@tenders.ge / +995 322 47 88 77 for licensed/API access. Winner/bids/prices are login-gated and never bypassed.
 
-#### Municipal platforms — MSDA (18)
+#### Municipal platforms — MSDA (25)
 
 | Tool | Purpose |
 |---|---|
 | `tbilisi_complaint_decisions` | Published Tbilisi decisions on administrative complaints with the deemed-service date |
 | `tbilisi_complaint_decision_lookup` | One complaint by its number and the complainant's code |
-| `ms_infrastructure_projects` | A municipality's infrastructure works by status, category, district, address, dates, price |
-| `ms_infrastructure_project` | One project: tender, contract price, contractor, CPV |
-| `ms_infrastructure_filters` | Categories, districts and customers |
+| `ms_infrastructure_projects` | A municipality's infrastructure works by status (planned / in_progress / finished / legacy planning), category/subcategory, region/district, work type/classificator, address, end dates, price (finished only) |
+| `ms_infrastructure_project` | One project: tender, contract/estimated price, contractor/executor, CPV, map ids, shapefile, documents, geometry |
+| `ms_infrastructure_filters` | Categories with counts, top-level regions and customers |
+| `ms_infrastructure_work_types` | CPV work types/classificators (used-only 263 or full 1,614) |
+| `ms_infrastructure_category_tree` | Nested project category tree (include inactive option) |
+| `ms_infrastructure_regions` / `ms_infrastructure_districts` | Top-level regions and child districts with pagination |
+| `ms_infrastructure_projects_advanced` | Advanced search: all/optional status, work type, address, without_tender, sort |
+| `ms_infrastructure_municipalities` | 65 municipality/client entries from the site's public JSON |
+| `ms_infrastructure_file_url` | Public storage download URL for a 24-hex file id (documents/images/shapefiles) |
 | `ms_idea_search` | Citizens' petitions with status, signature counts and the author as the site shows it (name + author id); filter by author |
 | `ms_idea_authors` | Petition authors of a municipality with their petition counts (repeat authors) |
 | `ms_idea_categories` | Petition categories |
@@ -415,17 +421,24 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 | `msda_item` | One msda.ge item with files |
 | `msda_service_centres` | MSDA service centres in Tbilisi |
 
-#### Construction, maps and municipal property (30)
+#### Construction, maps and municipal property (38)
 
 | Tool | Purpose |
 |---|---|
 | `ms_map_point_info` | What is at a point or cadastral code: parcel, zoning, permits, restriction zones |
 | `ms_map_search` | Cadastral code, permit number or street on the national municipal map |
-| `ms_map_layers` / `ms_map_views` | Layer catalogue and saved map views |
+| `ms_map_layers` / `ms_map_views` | Layer catalogue (709 layers) and saved map views |
+| `ms_map_parcel_geometry` | Registered parcel WKT geometry, bbox and centre from public unified search |
+| `ms_map_layer_info` / `ms_map_layer_datasource` | One layer's metadata + datasource fields/geometry types |
+| `ms_map_distinct_values` | Distinct values of one datasource column (for layer feature filters) |
+| `ms_map_layer_features` | Public WFS features of one layer by bbox/simple polygon/field+value; Tbilisi construction-permit layer 261644 (city WFS) and municipal permit layer 423446 |
+| `ms_map_object_details` | One layer object by layer_id + obj_pk (scrubbed attributes, no geometry/attachments) |
+| `ms_map_result_geometry` | WKT geometry/bbox for one unified-search map object |
 | `ms_application_kinds` | The 32 kinds of municipal applications (permit, GAP, legalisation, advertising …) |
 | `ms_permits_search` | Permits and applications of any municipality by city, cadastral code, area, street, dates |
-| `ms_application_list` | Public register of online applications to a municipality |
-| `ms_application_get` | One case: status, the municipality's answer, drawings and other files |
+| `ms_application_list` | Public register of applications: one/several/all municipalities, exact number, sort desc/asc, decoded status/result labels |
+| `ms_application_categories` | Municipality application category catalogue (top-level or children via categoryTemplateId) |
+| `ms_application_get` | One case: decoded status/result labels, document chain, answer, drawings, files; pick document by id or number |
 | `tbilisi_architecture_search` | Tbilisi Architecture Service: permits, approvals, GAP by number, cadastral code, applicant, architect, dates |
 | `tbilisi_architecture_decision` | Text of the decision PDF (personal data masked by default) |
 | `tbilisi_architecture_filters` | Status and case-kind lists |
@@ -436,6 +449,8 @@ The e-procurement system's robots.txt disallows automated access. Ordo performs 
 | `kutaisi_documents` / `kutaisi_document_types` | Kutaisi City Hall and Council documents |
 | `kutaisi_council_sessions` / `kutaisi_council_session` | Kutaisi City Council session agendas with host-locked PDF links |
 | `poti_documents` | Poti municipality documents |
+
+**Construction permits at a parcel (verified 2026-12-23):** for a cadastral code call `ms_map_parcel_geometry` → `ms_map_layer_features(261644, polygon=<WKT>)` for Tbilisi Architecture Service construction permits (approved = `DOCUMENT_STATUS_ID=1`; city public WFS; no AR numbers — follow with `tbilisi_architecture_search`/`tbilisi_architecture_decision`), or `ms_map_layer_features(423446, polygon=...)` / `ms_permits_search(kind="მშენებლობის ნებართვა", ...)` for non-Tbilisi municipal permits → `ms_map_object_details(423446, obj_pk)` → `ms_application_get(case_id)`. Example parcel `01.15.03.005.003` had 3 Tbilisi permit features intersecting the parcel polygon, one approved.
 
 #### Company intelligence (12)
 
@@ -539,7 +554,7 @@ Source notes (verified 2026-12-21): `yell.ge` resolves exact numeric rub ids/cat
 
 Fiscal data is CC BY 4.0 — attribute fiscal.ge; MoF XLSX rows carry `unit_verified` because Georgian sheets use mixed units; NASP/RDA/Innovation are Tier 2 opt-in with warnings. Local council acts are searchable through `matsne_search` (municipal ordinances/resolutions); Kutaisi sessions through `kutaisi_council_*`.
 
-Total: **311** tools (current batch adds companyinfo graph/lookup/meta, opt-in BIA, opt-in tenders.ge, insolvency_get, FITR/NBE/ComCom registers, sanctions/debarment screening, fiscal/MoF budgets, NASP/RDA/Innovation public money, SAO annual reports and Kutaisi council sessions).
+Total: **326** tools (adds msmap parcel/layer/datasource/feature/object/geometry tools, letters multi-municipality/categories/document number/label decoding and 7 MS Infrastructure tools; previous 311 included companyinfo graph/lookup/meta, opt-in BIA, opt-in tenders.ge, insolvency_get, FITR/NBE/ComCom registers, sanctions/debarment screening, fiscal/MoF budgets, NASP/RDA/Innovation public money, SAO annual reports and Kutaisi council sessions).
 
 #### Prompts (5)
 
@@ -685,7 +700,7 @@ Unset means direct requests (and the 403 stays). Any SOCKS5-only egress can be b
 ### Development and tests
 
 ```sh
-# offline suite (no network): 1061 tests + 7 smoke checks
+# offline suite (no network): 1096 tests + 7 smoke checks
 uv run --no-project --with pytest --with "mcp>=1.0.0,<2.0.0" --with pypdfium2 python -m pytest -q tests
 uv run python tests/test_courts.py     # every tests/test_*.py also runs as a plain script
 uv run python smoke_offline.py

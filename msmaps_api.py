@@ -92,9 +92,41 @@ LETTERS_WARNING = {
            "Reference data - the municipality's signed document prevails. A private applicant's name and "
            "personal number are returned only with include_personal=True; e-mails, phones, home "
            "addresses and identity documents never."),
-    "agent_instruction": ("Cite the document number and URL. Status / result codes are the platform's "
-                          "numeric ids (not documented by the site) - rely on case_status and on the "
-                          "municipality's answer documents, not on a guessed meaning of a code."),
+    "agent_instruction": ("Cite the document number and URL. Status / result labels/codes are decoded "
+                          "from the site's own bundle maps (document_status_label/code, result_type_label/"
+                          "code, case_status_label, incoming_type, direction_group); the underlying signed "
+                          "document prevails - do not infer an outcome from a code alone."),
+}
+# Site-decoded meanings (Angular lazy chunk docStatusMap / docResultTypeMap / caseStatusMap; live 2026-12-23).
+DOCUMENT_STATUS_LABELS = {
+    0: "მონახაზი", 1: "მიმდინარე", 3: "უარყოფა", 5: "გაუქმებული",
+    7: "დასრულებული", 8: "ხელმოსაწერი", 10: "წაშლილი",
+}
+DOCUMENT_STATUS_CODES = {
+    0: "draft", 1: "in_progress", 3: "rejected", 5: "cancelled",
+    7: "completed", 8: "awaiting_signature", 10: "deleted",
+}
+RESULT_TYPE_LABELS = {
+    1: "თანხმობა", 2: "უარი", 3: "შუალედური", 4: "განუხილველი",
+    5: "პირობადადებული", 6: "გადაგზავნილი", 7: "ინფორმაციული",
+    9: "ვადაგაგრძელებული", 13: "შეწყვეტილი",
+    21: "დაჩქარებულ მომსახურებაზე უარი", 23: "ძალადაკარგული",
+}
+RESULT_TYPE_CODES = {
+    1: "approval", 2: "refusal", 3: "intermediate", 4: "unreviewed",
+    5: "conditional", 6: "forwarded", 7: "informational", 9: "extended",
+    13: "terminated", 21: "expedited_service_refused", 23: "invalidated",
+}
+CASE_STATUS_LABELS = {"CLOSED": "დახურული", "IN_PROGRESS": "მიმდინარე", "DRAFT": "მონახაზი"}
+CASE_STATUS_CODES = {"CLOSED": "closed", "IN_PROGRESS": "in_progress", "DRAFT": "draft"}
+# incomingTypeId -> (semantic incoming type, direction group); 20 seen in the bundle only; 15 unknown.
+INCOMING_TYPES = {
+    2: ("application", "applicant"),
+    4: ("municipal_answer", "municipality"),
+    12: ("municipal_answer_legacy", "municipality"),
+    13: ("municipal_decision", "municipality"),
+    16: ("applicant_letter", "applicant"),
+    20: ("municipal_document", "municipality"),
 }
 PERSONAL_WARNING = {
     "ka": ("განმცხადებლის / მესაკუთრის სახელი და პირადი ნომერი კერძო პირის პერსონალური მონაცემია: "
@@ -227,6 +259,9 @@ def _flatten_tree(root: dict) -> list:
                 "source_type": lr.get("lrDsType"), "dataset": (lr.get("lrDsName") or "").strip() or None,
                 "table": lr.get("lrDsTableName"), "dataset_id": lr.get("lrDsId"),
                 "application_group_id": int(m.group(1)) if m else None,
+                "ext_detail_id": lr.get("extSystemLayerDetailId"),
+                "filter": re.sub(r"\s+", " ", lr.get("filterGeneratedSql") or "").strip() or None,
+                "wms_urls": [u.strip() for u in (lr.get("wmsUrls") or "").split(",") if u.strip()],
                 "external_wms": (lr.get("wmsUrls") or "").split(",")[0] or None,
             })
         for child in node.get("children") or []:
@@ -338,14 +373,28 @@ class MsApplicationsAPI(_MsBase):
             "answered": r.get("answered"), "municipality_id": r.get("clientId"),
             "direction": self.DIRECTIONS.get(r.get("incomingTypeId"), "other"),
             "incoming_type_id": r.get("incomingTypeId"),
+            "incoming_type": (INCOMING_TYPES.get(r.get("incomingTypeId")) or (None, None))[0],
+            "direction_group": (INCOMING_TYPES.get(r.get("incomingTypeId")) or (None, None))[1],
+            "case_status_label": CASE_STATUS_LABELS.get(r.get("caseStatus")),
+            "case_status_code": CASE_STATUS_CODES.get(r.get("caseStatus")),
+            "document_status_label": DOCUMENT_STATUS_LABELS.get(r.get("documentStatus")),
+            "document_status_code": DOCUMENT_STATUS_CODES.get(r.get("documentStatus")),
+            "result_type_label": RESULT_TYPE_LABELS.get(r.get("resultTypeId")),
+            "result_type_code": RESULT_TYPE_CODES.get(r.get("resultTypeId"))
+            if _is_int(r.get("resultTypeId")) else None,
             "parent_document_id": r.get("parentDocId"),
             **self._nomenclature(r.get("caseNomenclatures") or r.get("nomenclatures"), labels),
             "applicant_type": "natural_person" if is_person else "organization",
             "url": _case_url(cid), "authority_level": AUTHORITY_ADMIN_BODY,
         }
         if not is_person:
-            out["organization"] = {"name": (r.get("organizationName") or "").strip() or None,
-                                   "code": r.get("orgCode") or None}
+            org = {"name": (r.get("organizationName") or "").strip() or None}
+            raw_code = str(r.get("orgCode") or "").strip()
+            if re.fullmatch(r"\d{9}", raw_code):
+                org["code"] = raw_code
+            elif raw_code:
+                org["code_withheld"] = "not a 9-digit company code (possibly an individual's personal number)"
+            out["organization"] = org
         elif personal and (r.get("firstName") or r.get("lastName")):
             out["applicant"] = {"first_name": (r.get("firstName") or "").strip() or None,
                                 "last_name": (r.get("lastName") or "").strip() or None,
@@ -353,33 +402,59 @@ class MsApplicationsAPI(_MsBase):
         return {k: v for k, v in out.items() if v is not None or k in ("case_id", "document_no")}
 
     def list(self, municipality_id: int = 41, document_no: str = "", page: int = 1, limit: int = 20,
-             include_personal: bool = False) -> dict:
+             include_personal: bool = False, municipality_ids=None, sort: str = "desc") -> dict:
         """
-        Applications filed with a municipality, newest first (the site's public register).
+        Applications filed with a municipality (or several/all), newest first by default.
 
-        municipality_id: the platform's id (Tbilisi 41, Batumi 2715, Kutaisi 110 …).
-        document_no: exact application number (e.g. "1426336394-91") — the only server filter.
-        page 1-based, limit 1..50. include_personal: add a private applicant's first / last name.
+        municipality_id: the platform's id (Tbilisi 41, Batumi 2715, Kutaisi 110 …). Use None or
+        "all", or municipality_ids="all", for all municipalities (server-side union, ~308k rows).
+        municipality_ids: "all" or a non-empty list of up to 100 positive integer ids; overrides
+        municipality_id. document_no: exact application number (e.g. "1426336394-91") — the only
+        other server filter (undocumented filters such as status/date/category are ignored by the
+        API and therefore not accepted here). page 1-based, limit 1..50 (the API accepts 100 but
+        this wrapper keeps 50). sort: "desc" (newest first) or "asc". include_personal: add a
+        private applicant's first / last name.
 
-        Returns {source, url, municipality_id, total, total_pages, page, page_size, has_more, items,
-        warning}. Item: case_id, document_no, registered_on, deadline, categories (label chains,
-        e.g. ["არქიტექტურა", "მშენებლობის ნებართვა", …]), document_status_id, result_type_id,
-        answered, applicant_type, organization {name, code} for legal entities, url.
+        Returns {source, url, municipality_id, municipality_ids, scope, sort, total, total_pages,
+        page, page_size, has_more, items, warning}. Item: case_id, document_no, registered_on,
+        deadline, categories (label chains), document_status_id + label/code, result_type_id +
+        label/code, incoming_type + direction (and direction_group), answered, applicant_type,
+        organization {name, code} for legal entities (only a 9-digit company code is exposed),
+        case_status (where present), url.
         """
-        if not _is_int(municipality_id):
-            return self._fail(f"municipality_id must be a positive integer, got {municipality_id!r}")
+        if municipality_ids is not None:
+            if isinstance(municipality_ids, str) and municipality_ids.strip().lower() == "all":
+                ids = []
+            elif isinstance(municipality_ids, (list, tuple)) and municipality_ids:
+                if len(municipality_ids) > 100 or not all(_is_int(v, 1, 10 ** 7) for v in municipality_ids):
+                    return self._fail("municipality_ids must be 'all' or a list of up to 100 positive integers")
+                ids = [int(v) for v in municipality_ids]
+            else:
+                return self._fail("municipality_ids must be 'all' or a non-empty list of up to 100 positive integers")
+        elif municipality_id is None or (isinstance(municipality_id, str) and municipality_id.strip().lower() == "all"):
+            ids = []
+        else:
+            if not _is_int(municipality_id):
+                return self._fail(f"municipality_id must be a positive integer, 'all' or None, got {municipality_id!r}")
+            ids = [int(municipality_id)]
         if not _is_int(page):
             return self._fail(f"page must be an integer >= 1, got {page!r}")
         if not _is_int(limit, 1, self.MAX_LIMIT):
             return self._fail(f"limit must be an integer 1..{self.MAX_LIMIT}, got {limit!r}")
-        data = {"clientIds": [municipality_id]}
+        sort_key = str(sort or "").strip().lower()
+        if sort_key not in ("asc", "desc"):
+            return self._fail(f"sort must be 'asc' or 'desc', got {sort!r}")
+        data = {}
+        if ids:
+            data["clientIds"] = ids
         doc = re.sub(r"\s+", "", str(document_no or ""))
         if doc:
             if not re.fullmatch(r"[0-9A-Za-zა-ჰ/\-]{3,40}", doc):
                 return self._fail(f"document_no does not look like an application number: {document_no!r}")
             data["documentNo"] = doc
         res = self._call("/ms/public/case/applications", params={"page": page - 1, "size": limit},
-                         body={"data": data, "sort": [{"direction": "DESC", "property": "registrationDate"}]})
+                         body={"data": data, "sort": [{"direction": sort_key.upper(),
+                                                       "property": "registrationDate"}]})
         if "error" in res:
             return {**res, "warning": self.WARNING}
         rows = self._data(res)
@@ -389,7 +464,10 @@ class MsApplicationsAPI(_MsBase):
         pg = (res.get("result") or {}).get("page") or {}
         items = [self._row(r, labels, bool(include_personal)) for r in rows if isinstance(r, dict)]
         out = {**self._base("letters.ms.gov.ge", LETTERS_SITE + "/public"),
-               "municipality_id": municipality_id, "document_no": doc or None,
+               "municipality_id": ids[0] if len(ids) == 1 else None,
+               "municipality_ids": list(ids) if ids else None,
+               "scope": "selected" if ids else "all", "sort": sort_key,
+               "document_no": doc or None,
                **_page_meta(pg.get("total") if isinstance(pg, dict) else None, page, limit, len(items)),
                "page": page, "page_size": limit, "items": items, "warning": self.WARNING}
         if labels is None:
@@ -397,6 +475,59 @@ class MsApplicationsAPI(_MsBase):
         if include_personal:
             out["personal_data_warning"] = PERSONAL_WARNING
         return out
+
+    def categories(self, municipality_id: int = 41, parent_id: int = 0, is_docflow: int = 1) -> dict:
+        """Public category catalogue of a municipality's applications (GET /ms/categories/flat):
+        top-level categories (parent_id=0) or children of a categoryTemplateId (parent_id=<id>).
+        Returns [{id, category_template_id, parent_id, name, translation_keyword, service_type,
+        is_docflow, is_chancellery, is_inner, is_free, children_count, order_number, active_from,
+        active_to, breadcrumb, description}]. One request; no recursive crawl."""
+        if not _is_int(municipality_id):
+            return self._fail(f"municipality_id must be a positive integer, got {municipality_id!r}")
+        if not _is_int(parent_id, 0, 10 ** 9):
+            return self._fail(f"parent_id must be an integer >= 0, got {parent_id!r}")
+        if not isinstance(is_docflow, int) or isinstance(is_docflow, bool) or is_docflow not in (0, 1):
+            return self._fail(f"is_docflow must be 0 or 1, got {is_docflow!r}")
+        res = self._call("/ms/categories/flat",
+                         params={"clientId": municipality_id, "isDocflow": int(is_docflow),
+                                 "parentId": parent_id})
+        if "error" in res:
+            return {**res, "warning": self.WARNING}
+        rows = self._data(res)
+        if not isinstance(rows, list):
+            return self._fail("categories answer has no result.data list — layout changed", "layout_changed")
+        labels = None
+        if any(isinstance(r, dict) and not (r.get("geoName") or "").strip()
+               and r.get("translationKeyword") for r in rows):
+            labels = self._label_map()
+        items = []
+        for r in rows:
+            if not isinstance(r, dict):
+                continue
+            name = (r.get("geoName") or "").strip() or self._tx(labels, r.get("translationKeyword"))
+            items.append({
+                "id": r.get("id"),
+                "category_template_id": r.get("categoryTemplateId"),
+                "parent_id": r.get("categoryParentId"),
+                "name": name,
+                "translation_keyword": (r.get("translationKeyword") or None),
+                "service_type": r.get("serviceType"),
+                "is_docflow": r.get("isDocflow"),
+                "is_chancellery": r.get("isChancellery"),
+                "is_inner": r.get("isInner"),
+                "is_free": r.get("isFree"),
+                "children_count": r.get("childrenCnt"),
+                "order_number": r.get("orderNumber"),
+                "active_from": _georgia_date(r.get("activeFromDate")),
+                "active_to": _georgia_date(r.get("activeToDate")),
+                "breadcrumb": [b.get("geoName") for b in r.get("breadCrumbList") or []
+                               if isinstance(b, dict) and b.get("geoName")],
+                "description": (r.get("description") or "").strip() or None,
+            })
+        return {**self._base("letters.ms.gov.ge", LETTERS_SITE + "/home"),
+                "municipality_id": municipality_id, "parent_id": parent_id,
+                "is_docflow": int(is_docflow), "total": len(items), "items": items,
+                "warning": self.WARNING}
 
     # ── one case ────────────────────────────────────────────────
 
@@ -474,13 +605,30 @@ class MsApplicationsAPI(_MsBase):
                 else:
                     loc["owners_withheld"] = len(owners)
             locs.append(loc)
+        incoming_id = d.get("incomingTypeId")
+        status_id = d.get("documentStatus")
+        result_id = d.get("resultTypeId")
+        meta = d.get("documentBaseMeta") if isinstance(d.get("documentBaseMeta"), dict) else {}
         out = {"document_id": d.get("id"), "document_no": d.get("documentNo"),
-               "direction": self.DIRECTIONS.get(d.get("incomingTypeId"), "other"),
+               "direction": self.DIRECTIONS.get(incoming_id, "other"),
+               "incoming_type_id": incoming_id,
+               "incoming_type": (INCOMING_TYPES.get(incoming_id) or (None, None))[0],
+               "direction_group": (INCOMING_TYPES.get(incoming_id) or (None, None))[1],
+               "document_status_id": status_id,
+               "document_status_label": DOCUMENT_STATUS_LABELS.get(status_id),
+               "document_status_code": DOCUMENT_STATUS_CODES.get(status_id),
+               "result_type_id": result_id,
+               "result_type_label": RESULT_TYPE_LABELS.get(result_id),
+               "result_type_code": RESULT_TYPE_CODES.get(result_id) if _is_int(result_id) else None,
+               "parent_document_id": d.get("parentDocId"),
+               "deadline": d.get("deadLineDate") or None,
                "registered_on": _georgia_date(d.get("registrationDate")),
                "fields": fields, "files": files, "locations": locs,
                "fees": [{"days": p.get("days"), "price": p.get("price")} for p in d.get("prices") or []
                         if isinstance(p, dict)],
                "withheld": {"fields": withheld_fields, "files": withheld_files}}
+        if _is_int(meta.get("actionDocId")):
+            out["action_document_id"] = meta["actionDocId"]
         if personal:
             for ext in d.get("documentExternalWithApplicant") or []:
                 ap = ext.get("applicantPerson") if isinstance(ext, dict) else None
@@ -494,7 +642,8 @@ class MsApplicationsAPI(_MsBase):
                         "match": "id_confirmed" if re.fullmatch(r"\d{11}", pid) else "name_only"})
         return out
 
-    def get(self, case_id: int, document_id: int = 0, include_personal: bool = False) -> dict:
+    def get(self, case_id: int, document_id: int = 0, include_personal: bool = False,
+            document_no: str = "") -> dict:
         """
         One application case: status, categories, the chain of documents (the application, the
         municipality's answers with their signed PDF), and the form + attached files of ONE
@@ -518,6 +667,9 @@ class MsApplicationsAPI(_MsBase):
             return self._fail(f"case_id must be a positive integer, got {case_id!r}")
         if document_id and not _is_int(document_id):
             return self._fail(f"document_id must be a positive integer, got {document_id!r}")
+        want_no = str(document_no or "").strip()
+        if want_no and document_id:
+            return self._fail("give either document_id or document_no, not both")
         personal = bool(include_personal)
         res = self._call(f"/ms/public/case/{case_id}/documents", body={"data": {}})
         if "error" in res:
@@ -536,14 +688,26 @@ class MsApplicationsAPI(_MsBase):
                 continue
             row = self._row(d, labels, personal)
             item = {k: row.get(k) for k in ("document_id", "document_no", "direction", "incoming_type_id",
-                                            "registered_on", "deadline", "document_status_id",
-                                            "result_type_id", "parent_document_id")}
+                                            "incoming_type", "direction_group", "registered_on", "deadline",
+                                            "document_status_id", "document_status_label",
+                                            "document_status_code", "result_type_id", "result_type_label",
+                                            "result_type_code", "parent_document_id")}
             official = d.get("incomingTypeId") != 2 and not d.get("person")
             fid = d.get("signedFileId") or d.get("fileId")
             if fid and re.fullmatch(r"[0-9a-f]{24}", str(fid)) and (official or personal):
                 item["signed_file_url"] = f"{API}/storage/download/promise/main/{fid}"
             docs.append(item)
         target = document_id or case_id
+        if want_no and not document_id:
+            match = next((d["document_id"] for d in docs if str(d.get("document_no") or "").strip() == want_no
+                          and _is_int(d.get("document_id"))), None)
+            if match is None:
+                return {**self._base("letters.ms.gov.ge", _case_url(case_id)), "found": True,
+                        "case_id": case_id, "case": case, "documents": docs, "document": None,
+                        "document_error": {"error": f"no document {want_no!r} in case {case_id}",
+                                           "error_code": "not_found"},
+                        "partial": True, "warning": self.WARNING}
+            target = match
         det = self._call(f"/ms/public/case/{case_id}/document/{target}", body={"data": {}})
         out = {**self._base("letters.ms.gov.ge", _case_url(case_id)), "found": True, "case_id": case_id,
                "case": case, "documents": docs, "warning": self.WARNING}
@@ -580,6 +744,9 @@ class MsMapsAPI(_MsBase):
     BINDING = "a reference map — not an administrative act; the underlying document prevails"
     WARNING = MAP_WARNING
     MAX_LIMIT = 100
+    MAX_VALUES = 500
+    TBILISI_ARCH_WFS = "https://geosrv1.tbilisi.gov.ge/geoserv/cite/wfs"
+    TBILISI_ARCH_LAYER = "cite:ARCHITECTURE_LR"
     _tree = {"at": 0.0, "layers": None}          # class-level cache of the flattened layer tree
     _client_ids = {}                             # municipality id → the map's client id
 
@@ -689,6 +856,373 @@ class MsMapsAPI(_MsBase):
         return {**self._base("ms.gov.ge/msmap", MAP_SITE), "total": len(items), "views_total": len(hit),
                 "items": items, "warning": self.WARNING}
 
+    # ── layer metadata / datasource / features ──────────────────
+
+    @staticmethod
+    def _bbox(value):
+        """'lon_min,lat_min,lon_max,lat_max' → ([floats], None) or (None, error message)."""
+        try:
+            box = [float(x) for x in re.split(r"[,;\s]+", str(value).strip())]
+        except ValueError:
+            box = []
+        if len(box) != 4 or not (_in_georgia(box[0], box[1]) and _in_georgia(box[2], box[3])
+                                 and box[0] < box[2] and box[1] < box[3]):
+            return None, 'bbox must be "lon_min,lat_min,lon_max,lat_max" inside Georgia'
+        return box, None
+
+    @staticmethod
+    def _safe_filter(text):
+        """The map's layer filter, if it is a plain CQL expression; otherwise None."""
+        text = re.sub(r"\s+", " ", str(text or "")).strip()
+        if not text or not re.fullmatch(r"[\w\s()=<>!'.,%\-]+", text):
+            return None
+        return text
+
+    @staticmethod
+    def _cql_value(value):
+        """A CQL literal: bare for numbers, quoted (with doubled quotes) for text."""
+        s = str(value)
+        if re.fullmatch(r"-?\d+(?:\.\d+)?", s):
+            return s
+        return "'" + s.replace("'", "''") + "'"
+
+    def _lrds_meta(self, lr_ds_id: int):
+        key = ("lrds", lr_ds_id)
+        hit = self._cached(key, TREE_TTL)
+        if hit is not None:
+            return hit, None
+        data, err = self._json(CORE + f"/lr-ds/{lr_ds_id}")
+        if err:
+            return None, err
+        if not isinstance(data, dict):
+            return None, {"error": "datasource answer is not an object — layout changed",
+                          "error_code": "layout_changed"}
+        meta = {
+            "id": data.get("id"), "name": _scrub((data.get("name") or "").strip()) or None,
+            "table_name": (data.get("tableName") or "").strip() or None,
+            "geometry_column": (data.get("geomColumnName") or "").strip() or None,
+            "type": data.get("type"), "style_mode": data.get("styleMode"), "active": data.get("active"),
+            "last_update_time": data.get("lastUpdateTime"),
+            "owner_department": _scrub((data.get("ownerMsdaAppsDepartmentName") or "").strip()) or None,
+            "owner_client": _scrub((data.get("ownerMsdaAppsClientName") or "").strip()) or None,
+            "wms_urls": [u.strip() for u in (data.get("wmsUrls") or "").split(",") if u.strip()],
+        }
+        return self._store(key, meta), None
+
+    def _lrds_fields(self, lr_ds_id: int):
+        key = ("lrds_fields", lr_ds_id)
+        hit = self._cached(key, TREE_TTL)
+        if hit is not None:
+            return hit, None
+        data, err = self._json(CORE + f"/lr-ds/{lr_ds_id}/fields")
+        if err:
+            return None, err
+        if not isinstance(data, list):
+            return None, {"error": "datasource fields answer is not a list — layout changed",
+                          "error_code": "layout_changed"}
+        fields = [{"name": x.get("name"), "type": x.get("type")}
+                  for x in data if isinstance(x, dict) and x.get("name")]
+        return self._store(key, fields), None
+
+    def _lrds_geometry_types(self, lr_ds_id: int):
+        key = ("lrds_geom", lr_ds_id)
+        hit = self._cached(key, TREE_TTL)
+        if hit is not None:
+            return hit, None
+        data, err = self._json(CORE + f"/lr-ds/{lr_ds_id}/geometry-types")
+        if err:
+            return None, err
+        if not isinstance(data, list):
+            return None, {"error": "datasource geometry-types answer is not a list — layout changed",
+                          "error_code": "layout_changed"}
+        return self._store(key, [x for x in data if isinstance(x, str)]), None
+
+    def layer_info(self, layer_id: int) -> dict:
+        """
+        One layer of the live layer tree plus its public metadata from the map service
+        (name, owner, WMS URL, CQL filter). For a layer's dataset and fields use
+        layer_datasource(layer_id's dataset_id) or layers() to find the id.
+        """
+        if not _is_int(layer_id):
+            return self._fail(f"layer_id must be a positive integer, got {layer_id!r}")
+        layers, err = self._layers()
+        if err:
+            return {**err, "warning": self.WARNING}
+        node = next((l for l in layers if l["id"] == layer_id), None)
+        if node is None:
+            return self._fail(f"layer {layer_id} is not in the map layer tree — see layers()", "not_found")
+        meta, merr = self._json(CORE + f"/layers/layer-meta-info/{layer_id}")
+        if merr:
+            if merr.get("http_status") == 404:
+                return self._fail(f"layer {layer_id} has no metadata on the map service", "not_found")
+            return {**merr, "warning": self.WARNING}
+        if not isinstance(meta, dict):
+            return self._fail("layer meta answer is not an object — layout changed", "layout_changed")
+        layer = {k: node[k] for k in ("id", "name", "name_en", "path", "top_group", "source_type", "dataset",
+                                      "dataset_id", "table", "application_group_id", "ext_detail_id", "filter",
+                                      "external_wms")}
+        return {**self._base("ms.gov.ge/msmap", MAP_SITE), "layer": layer,
+                "meta": {"name": _scrub((meta.get("name") or "").strip()) or None,
+                         "owner_department": _scrub((meta.get("ownerMsdaAppsDepartmentName") or "").strip()) or None,
+                         "owner_client": _scrub((meta.get("ownerMsdaAppsClientName") or "").strip()) or None,
+                         "last_update_time": meta.get("lastUpdateTime"), "wms_url": meta.get("wmsUrl"),
+                         "cql_filter": meta.get("cqlFilter")}, "warning": self.WARNING}
+
+    def layer_datasource(self, lr_ds_id: int) -> dict:
+        """A public datasource (/lr-ds/{id}): table, geometry column, fields and geometry types."""
+        if not _is_int(lr_ds_id):
+            return self._fail(f"lr_ds_id must be a positive integer, got {lr_ds_id!r}")
+        meta, err = self._lrds_meta(lr_ds_id)
+        if err:
+            return {**err, "warning": self.WARNING}
+        fields, ferr = self._lrds_fields(lr_ds_id)
+        gtypes, gerr = self._lrds_geometry_types(lr_ds_id)
+        out = {**self._base("ms.gov.ge/msmap", MAP_SITE), "datasource": meta, "fields": fields or [],
+               "geometry_types": gtypes or [], "warning": self.WARNING}
+        if ferr:
+            out["fields_error"] = ferr
+            out["partial"] = True
+        if gerr:
+            out["geometry_types_error"] = gerr
+            out["partial"] = True
+        if out.get("partial"):
+            out["note"] = ("some datasource metadata did not answer — an empty fields / geometry_types list "
+                           "here is NOT 'the dataset has none'")
+        return out
+
+    def distinct_values(self, lr_ds_id: int, field: str, limit: int = 100) -> dict:
+        """Distinct values of one column of a public datasource (use them for layer_features field filters)."""
+        if not _is_int(lr_ds_id):
+            return self._fail(f"lr_ds_id must be a positive integer, got {lr_ds_id!r}")
+        if not _is_int(limit, 1, self.MAX_VALUES):
+            return self._fail(f"limit must be an integer 1..{self.MAX_VALUES}, got {limit!r}")
+        name = str(field or "").strip()
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            return self._fail(f"field must be a column name (letters, digits, underscore), got {field!r}")
+        url = CORE + f"/lr-ds/{lr_ds_id}/field-distinct-values?" + urllib.parse.urlencode({"fieldName": name})
+        data, err = self._json(url)
+        if err:
+            return {**err, "warning": self.WARNING}
+        if not isinstance(data, list):
+            return self._fail("field-distinct-values answer is not a list — layout changed", "layout_changed")
+        vals = [_scrub(v) if isinstance(v, str) else v for v in data
+                if isinstance(v, (str, int, float, bool)) or v is None]
+        return {**self._base("ms.gov.ge/msmap", MAP_SITE), "lr_ds_id": lr_ds_id, "field": name,
+                "total": len(data), "returned": min(len(vals), limit), "truncated": len(vals) > limit,
+                "values": vals[:limit], "warning": self.WARNING}
+
+    @staticmethod
+    def _geojson_points(geom, swap=False):
+        pts = []
+
+        def collect(node):
+            if not isinstance(node, list):
+                return
+            if len(node) >= 2 and all(isinstance(v, (int, float)) and not isinstance(v, bool)
+                                      for v in node[:2]):
+                a, b = float(node[0]), float(node[1])
+                pts.append((b, a) if swap else (a, b))
+            else:
+                for x in node:
+                    collect(x)
+
+        if isinstance(geom, dict):
+            collect(geom.get("coordinates"))
+            for sub in geom.get("geometries") or []:
+                if isinstance(sub, dict):
+                    collect(sub.get("coordinates"))
+        return pts
+
+    @classmethod
+    def _geom_summary(cls, geom, swap=False):
+        pts = cls._geojson_points(geom, swap)
+        if not pts:
+            return None, None, None
+        lon = round(sum(p[0] for p in pts) / len(pts), 7)
+        lat = round(sum(p[1] for p in pts) / len(pts), 7)
+        bb = [round(min(p[0] for p in pts), 7), round(min(p[1] for p in pts), 7),
+              round(max(p[0] for p in pts), 7), round(max(p[1] for p in pts), 7)]
+        return (lon, lat, bb) if _in_georgia(lon, lat) else (None, None, bb)
+
+    def _wfs_query(self, base: str, type_names: str, cql: str, count: int, start: int = 0):
+        q = {"service": "WFS", "version": "2.0.0", "request": "GetFeature", "typeNames": type_names,
+             "outputFormat": "application/json", "count": count, "startIndex": start, "CQL_FILTER": cql}
+        data, err = self._json(base + "?" + urllib.parse.urlencode(q))
+        if err:
+            if err.get("error_code") == "bad_input" and err.get("http_status") == 400:
+                return None, {"error": "the public WFS rejected the query (table not published, unknown field or "
+                                      "bad CQL): " + str(err.get("error") or ""), "error_code": "site_error",
+                              "http_status": 400}
+            return None, err
+        if not isinstance(data, dict) or not isinstance(data.get("features"), list):
+            return None, {"error": "WFS answer has no features list — layout changed",
+                          "error_code": "layout_changed"}
+        return data, None
+
+    def layer_features(self, layer_id: int, bbox: str = "", polygon: str = "", field: str = "",
+                       value="", limit: int = 20, page: int = 1) -> dict:
+        """
+        Features of one public map layer inside a bbox / simple polygon and/or matching one attribute.
+
+        layer_id: an id from layers() / layer_info (e.g. 261644 Tbilisi construction permits,
+        423446 municipal construction permits, 264235 Tbilisi functional zones).
+        bbox: "lon_min,lat_min,lon_max,lat_max". polygon: a simple WGS-84 WKT
+        POLYGON ((lon lat, ...)) without holes (e.g. parcel_geometry()["geometry"]).
+        field + value: one attribute equality (validate with layer_datasource / distinct_values).
+        Use bbox, polygon, field+value or a combination; one call only (page 1-based, limit 1..100).
+        MS_MAPS / UNIVERSAL_INTEGRATION layers are read from the ms.gov.ge public WFS;
+        TBILISI_ARCHITECTURE layers from the city's public GeoServer WFS. NAPR and
+        EXTERNAL_SYSTEM_WMS layers are not on a public WFS (use point_info / search).
+        Geometry is not returned; lon/lat is the mean of the geometry's vertices and bbox its extent.
+        """
+        if not _is_int(layer_id):
+            return self._fail(f"layer_id must be a positive integer, got {layer_id!r}")
+        if not _is_int(page):
+            return self._fail(f"page must be an integer >= 1, got {page!r}")
+        if not _is_int(limit, 1, self.MAX_LIMIT):
+            return self._fail(f"limit must be an integer 1..{self.MAX_LIMIT}, got {limit!r}")
+        box = None
+        if str(bbox or "").strip():
+            box, berr = self._bbox(bbox)
+            if berr:
+                return self._fail(berr)
+        poly_pts = None
+        if str(polygon or "").strip():
+            raw = re.sub(r"\s+", " ", str(polygon)).strip()
+            m = re.fullmatch(r"POLYGON\s*\(\(([^()]*)\)\)", raw, re.I)
+            if not m:
+                return self._fail("polygon must be a simple WKT POLYGON ((lon lat, ...)) without holes")
+            pts = []
+            for token in [t.strip() for t in m.group(1).split(",") if t.strip()]:
+                pair = token.split()
+                if len(pair) != 2:
+                    lon, lat = None, None
+                else:
+                    try:
+                        lon, lat = float(pair[0]), float(pair[1])
+                    except ValueError:
+                        lon, lat = None, None
+                if not _in_georgia(lon, lat):
+                    return self._fail("polygon coordinates must all be lon lat pairs inside Georgia")
+                pts.append((lon, lat))
+            if len(pts) < 3:
+                return self._fail("polygon needs at least 3 coordinate pairs")
+            poly_pts = pts
+        name = str(field or "").strip()
+        qval = None
+        if name or value not in (None, ""):
+            if not name:
+                return self._fail("field needs a value (give both field and value, or neither)")
+            if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+                return self._fail("value must be text or a number")
+            qval = str(value).strip()
+            if not qval or len(qval) > 120 or any(ord(c) < 32 for c in qval):
+                return self._fail("value must be 1..120 printable characters")
+            if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+                return self._fail(f"field must be a column name (letters, digits, underscore), got {field!r}")
+        if not box and not poly_pts and not qval:
+            return self._fail("give bbox, polygon and/or field+value")
+        layers, err = self._layers()
+        if err:
+            return {**err, "warning": self.WARNING}
+        node = next((l for l in layers if l["id"] == layer_id), None)
+        if node is None:
+            return self._fail(f"layer {layer_id} is not in the map layer tree — see layers()", "not_found")
+        st = node["source_type"]
+        swap, bases, type_name, geom_col = False, [WFS], None, "geometry"
+        if st == "TBILISI_ARCHITECTURE":
+            swap, type_name, geom_col = True, self.TBILISI_ARCH_LAYER, "SHAPE"
+            bases = []
+            for u in node.get("wms_urls") or []:
+                if isinstance(u, str) and u.endswith("/wms"):
+                    w = u[:-4] + "/wfs"
+                    if w not in bases:
+                        bases.append(w)
+            if self.TBILISI_ARCH_WFS not in bases:
+                bases.append(self.TBILISI_ARCH_WFS)
+        elif st in ("UNIVERSAL_INTEGRATION", "MS_MAPS"):
+            ds_id = node.get("dataset_id")
+            if not _is_int(ds_id):
+                return self._fail(f"layer {layer_id} has no datasource id — layout changed", "layout_changed")
+            meta, merr = self._lrds_meta(ds_id)
+            if merr:
+                return {**merr, "warning": self.WARNING}
+            table = meta.get("table_name") or node.get("table")
+            if not table:
+                return self._fail(f"layer {layer_id}'s datasource has no table — not on the public WFS",
+                                  "not_supported")
+            type_name = "ms_maps_main:" + str(table).lower()
+            geom_col = meta.get("geometry_column") or "geometry"
+        elif st in ("NAPR", "EXTERNAL_SYSTEM_WMS"):
+            return self._fail(f"layer {layer_id} is {st} (external WMS) — not on the public WFS; "
+                              "use point_info(), search() or parcel_geometry()", "not_supported")
+        else:
+            return self._fail(f"layer {layer_id} has an unsupported source_type {st!r}", "not_supported")
+        parts = []
+        lfilter = self._safe_filter(node.get("filter") or "")
+        if lfilter:
+            parts.append(lfilter if lfilter.startswith("(") and lfilter.endswith(")") else f"({lfilter})")
+        elif st == "UNIVERSAL_INTEGRATION":
+            parts.append("status='ACTIVE'")
+            if _is_int(node.get("application_group_id")):
+                parts.append(f"universal_integration_group_id={node['application_group_id']}")
+        if box:
+            parts.append(f"BBOX({geom_col},{box[1]},{box[0]},{box[3]},{box[2]})")
+        if poly_pts:
+            ring = ", ".join((f"{lat} {lon}" if swap else f"{lon} {lat}") for lon, lat in poly_pts)
+            parts.append(f"INTERSECTS({geom_col}, POLYGON(({ring})))")
+        if qval:
+            parts.append(f"{name} = {self._cql_value(qval)}")
+        cql = " AND ".join(parts)
+        data, werr = None, None
+        if st == "TBILISI_ARCHITECTURE":
+            for base in bases[:2]:
+                data, werr = self._wfs_query(base, type_name, cql, limit, (page - 1) * limit)
+                if not werr:
+                    break
+                if werr.get("error_code") not in ("network_error", "http_error"):
+                    break
+        else:
+            data, werr = self._wfs_query(WFS, type_name, cql, limit, (page - 1) * limit)
+        if werr:
+            return {**werr, "warning": self.WARNING}
+        items = []
+        for f in data["features"]:
+            if not isinstance(f, dict):
+                continue
+            geom = f.get("geometry")
+            lon, lat, bb = self._geom_summary(geom, swap=swap)
+            attrs = _attrs(f.get("properties") or {})
+            items.append({"feature_id": f.get("id"),
+                          "geometry_type": geom.get("type") if isinstance(geom, dict) else None,
+                          "lon": lon, "lat": lat, "bbox": bb, **attrs})
+        total = data.get("numberMatched") if isinstance(data.get("numberMatched"), int) else data.get("totalFeatures")
+        if not isinstance(total, int):
+            total = None
+        filters = {"layer_id": layer_id}
+        if box:
+            filters["bbox"] = box
+        if poly_pts:
+            filters["polygon"] = "POLYGON((" + ", ".join(f"{lon} {lat}" for lon, lat in poly_pts) + "))"
+        if qval:
+            filters["field"], filters["value"] = name, qval
+        out = {**self._base("ms.gov.ge/msmap (layer features)", MAP_SITE),
+               "layer": {k: node[k] for k in ("id", "name", "name_en", "path", "source_type", "dataset_id",
+                                              "table", "filter")},
+               "filters": filters, "cql": cql, **_page_meta(total, page, limit, len(items)),
+               "page": page, "page_size": limit, "items": items, "warning": self.WARNING}
+        if st == "TBILISI_ARCHITECTURE":
+            out["note"] = ("Tbilisi Architecture Service layer from the city's public WFS: geometry is served in "
+                           "(lat, lon) order and normalised here; the WFS carries status and geometry but no "
+                           "document numbers — read AR numbers with search(), point_info() or "
+                           "tbilisi_architecture_search() (DOCUMENT_STATUS_ID: 1 თანხმობა / approved, "
+                           "2 უარყოფა / refused, 7 შუალედური / intermediate).")
+        else:
+            out["note"] = ("attributes are as served by the layer (see layer_datasource / distinct_values for "
+                           "column names and values); geometry is omitted, lon/lat is the mean of the geometry's "
+                           "vertices; paginate with page.")
+        return out
+
     # ── records ─────────────────────────────────────────────────
 
     def _kind_names(self, layers) -> dict:
@@ -797,6 +1331,96 @@ class MsMapsAPI(_MsBase):
         out["map_objects"] = [_attrs(r) for r in data.get("msMapsSearchResult") or [] if isinstance(r, dict)][:50]
         out["found"] = bool(out["parcel"] or out["applications"] or out["tbilisi_architecture"] or roads
                             or out["map_objects"])
+        return out
+
+    def parcel_geometry(self, cadastral_code: str) -> dict:
+        """
+        The registered parcel's geometry straight from the map's unified search
+        (the NAPR geometry controller itself needs auth; the search endpoint is public).
+        Returns found, cadastral_code, registration_no, app_id, geometry (WKT), geometry_type,
+        bbox [lon_min, lat_min, lon_max, lat_max], lon, lat, map_url, warning.
+        """
+        code = _cadastral(cadastral_code)
+        if not code:
+            return self._fail(f"cadastral_code does not look like one (e.g. 05.22.37.001): {cadastral_code!r}")
+        data, err = self._unified(code)
+        if err:
+            return {**err, "warning": self.WARNING}
+        if not isinstance(data, dict) or "naprSearchResult" not in data:
+            return self._fail("search answer has no naprSearchResult — layout changed", "layout_changed")
+        np = data.get("naprSearchResult")
+        if not isinstance(np, dict) or not np.get("cadCode") or not np.get("wktShape"):
+            return {**self._base("ms.gov.ge/msmap", MAP_SITE), "found": False, "cadastral_code": code,
+                    "note": "the map's search found no registered parcel with this code", "warning": self.WARNING}
+        wkt = np["wktShape"]
+        pts = _wkt_points(wkt) if isinstance(wkt, str) else []
+        centre = _wkt_centre(wkt)
+        if not pts or not centre or not all(_in_georgia(p[0], p[1]) for p in pts):
+            return self._fail("parcel geometry has no plausible WGS-84 coordinates — layout changed",
+                              "layout_changed")
+        bbox = [round(min(p[0] for p in pts), 7), round(min(p[1] for p in pts), 7),
+                round(max(p[0] for p in pts), 7), round(max(p[1] for p in pts), 7)]
+        gtype = wkt.split("(", 1)[0].strip().upper() or None
+        return {**self._base("ms.gov.ge/msmap", _map_url(*centre)), "found": True,
+                "cadastral_code": np["cadCode"], "registration_no": np.get("appRegNum"),
+                "app_id": np.get("appId"), "geometry_type": gtype, "geometry": wkt, "bbox": bbox,
+                "lon": centre[0], "lat": centre[1], "map_url": _map_url(*centre), "warning": self.WARNING}
+
+    def search_result_geometry(self, result: dict) -> dict:
+        """
+        Geometry (WKTs) of one map-object item from unified search — pass an item of
+        search()["map_objects"] (nested attributes/raw are understood) or the raw
+        msMapsSearchResult object. Returns found, total, geometries [{geometry_type, wkt,
+        lon, lat, bbox}], map_url, warning.
+        """
+        if not isinstance(result, dict) or not result:
+            return self._fail("result must be a map object item from search() or the unified search answer")
+        item = {}
+        attrs = result.get("attributes") if isinstance(result.get("attributes"), dict) else None
+        raw = result.get("raw") if isinstance(result.get("raw"), dict) else None
+        if attrs is not None:
+            item.update(attrs)
+            if raw:
+                item.update(raw)
+        else:
+            item.update(result)
+            if raw:
+                item.update(raw)
+        src = item.get("sourceOrigin")
+        obj = item.get("sourceOriginObjectId")
+        if not isinstance(src, str) or not src.strip() or obj in (None, ""):
+            return self._fail("result has no sourceOrigin / sourceOriginObjectId — pass one item from "
+                              "search()['map_objects']")
+        keys = ("sourceOrigin", "sourceOriginId", "sourceOriginFieldId", "sourceOriginObjectId",
+                "indexedData", "resultText", "sourceOriginGroupText", "sourceOriginGroupIconUid",
+                "sourceOriginResultFieldId")
+        payload = {k: item[k] for k in keys if item.get(k) is not None}
+        data, err = self._json(CORE + "/search/unified-search-result-geometry", payload)
+        if err:
+            return {**err, "warning": self.WARNING}
+        if not isinstance(data, list):
+            return self._fail("geometry answer is not a list — layout changed", "layout_changed")
+        geoms = []
+        for wkt in data:
+            if not isinstance(wkt, str) or not wkt.strip():
+                continue
+            text = wkt.strip()
+            pts = _wkt_points(text)
+            if not pts:
+                continue
+            centre = _wkt_centre(text)
+            bb = [round(min(p[0] for p in pts), 7), round(min(p[1] for p in pts), 7),
+                  round(max(p[0] for p in pts), 7), round(max(p[1] for p in pts), 7)]
+            geoms.append({"geometry_type": text.split("(", 1)[0].strip().upper() or None, "wkt": text,
+                          "lon": centre[0] if centre else None, "lat": centre[1] if centre else None,
+                          "bbox": bb})
+        if data and not geoms:
+            return self._fail("geometry answer has no WKT strings — layout changed", "layout_changed")
+        out = {**self._base("ms.gov.ge/msmap", MAP_SITE), "found": bool(geoms), "total": len(geoms),
+               "geometries": geoms, "warning": self.WARNING}
+        first = next((g for g in geoms if g["lon"] is not None), None)
+        if first:
+            out["map_url"] = _map_url(first["lon"], first["lat"])
         return out
 
     # ── identify ────────────────────────────────────────────────
@@ -990,6 +1614,87 @@ class MsMapsAPI(_MsBase):
         if not ids:
             return None, f"no application kind matches {kind!r} — see kinds()"
         return sorted(ids), None
+
+    def object_details(self, layer_id: int, obj_pk: int) -> dict:
+        """
+        One object of a public layer by its object id: the map's search-object endpoint.
+        layer_id + obj_pk (a WFS feature id / property id, or the msmap object id — e.g. a row
+        from layer_features() or the id in attributes). Returns found, layer, records (sanitised
+        attributes: no geometry blob, attachments or images), note, warning. The Tbilisi
+        Architecture layer is external and does not answer this lookup (use point_info/search).
+        """
+        if not _is_int(layer_id):
+            return self._fail(f"layer_id must be a positive integer, got {layer_id!r}")
+        if not _is_int(obj_pk):
+            return self._fail(f"obj_pk must be a positive integer, got {obj_pk!r}")
+        layers, err = self._layers()
+        if err:
+            return {**err, "warning": self.WARNING}
+        node = next((l for l in layers if l["id"] == layer_id), None)
+        if node is None:
+            return self._fail(f"layer {layer_id} is not in the map layer tree — see layers()", "not_found")
+        data, err = self._json(CORE + "/search/search-object-by-lr-id-and-obj-pk",
+                               {"lrId": layer_id, "objPk": obj_pk})
+        if err:
+            return {**err, "warning": self.WARNING}
+        if not isinstance(data, dict) or not ("msMapsSearchResult" in data or "universalIntegrationSearchResult" in data):
+            return self._fail("object answer has no result fields — layout changed", "layout_changed")
+        univ = data.get("universalIntegrationSearchResult")
+        ms = data.get("msMapsSearchResult")
+        if univ is not None and not isinstance(univ, dict):
+            return self._fail("object answer result is not an object — layout changed", "layout_changed")
+        if ms is not None and not isinstance(ms, dict):
+            return self._fail("object answer result is not an object — layout changed", "layout_changed")
+        records = []
+        if isinstance(univ, dict):
+            rows = univ.get("layerRecords")
+            if rows is not None and not isinstance(rows, list):
+                return self._fail("object layerRecords is not a list — layout changed", "layout_changed")
+            kind = (univ.get("lrName") or "").strip() or node["name"]
+            for r in (rows or [])[:20]:
+                if not isinstance(r, dict):
+                    continue
+                rec = self._application(r, kind)
+                rec.update({
+                    "record_id": r.get("id"), "geometry_type": r.get("geometryType"),
+                    "status_name": _scrub((r.get("clientDocumentStatusName") or "").strip()) or None,
+                    "work_purpose": _scrub((r.get("clientDocumentWorkPurpose") or "").strip()) or None,
+                    "work_place": _scrub((r.get("clientDocumentWorkPlace") or "").strip()) or None,
+                    "total_cost": r.get("clientDocumentTotalCost"),
+                    "start_date": (r.get("clientDocumentStartDate") or "")[:10] or None,
+                    "end_date": (r.get("clientDocumentEndDate") or "")[:10] or None,
+                    "spa_code": (r.get("clientDocumentSpaCode") or "").strip() or None,
+                    "work_type": _scrub((r.get("clientDocumentWorkType") or "").strip()) or None,
+                    "group_name": (r.get("universalIntegrationGroupName") or "").strip() or None,
+                })
+                if isinstance(rec.get("address"), str):
+                    rec["address"] = _scrub(rec["address"])
+                records.append(rec)
+        if isinstance(ms, dict):
+            rows = ms.get("layerRecords")
+            if rows is not None and not isinstance(rows, list):
+                return self._fail("object layerRecords is not a list — layout changed", "layout_changed")
+            for r in (rows or [])[:20]:
+                if not isinstance(r, dict):
+                    continue
+                attrs = _attrs(r)
+                centre = _wkt_centre(r.get("geometry"))
+                row = {"geometry_type": r.get("sys_geometry_type"), "lon": centre[0] if centre else None,
+                       "lat": centre[1] if centre else None, "map_url": _map_url(*centre) if centre else None}
+                row.update(attrs)
+                records.append(row)
+        layer = {k: node[k] for k in ("id", "name", "name_en", "path", "source_type", "dataset", "dataset_id",
+                                      "table")}
+        if not records:
+            note = ("the Tbilisi Architecture layer is an external WFS layer — the object lookup returns nothing; "
+                    "use layer_features(261644, bbox=...) and search()/point_info for AR numbers"
+                    if node.get("source_type") == "TBILISI_ARCHITECTURE" else
+                    "no record with this object pk in this layer — check obj_pk (WFS property id / msmap object id)")
+            return {**self._base("ms.gov.ge/msmap", MAP_SITE), "found": False, "layer": layer,
+                    "records": [], "note": note, "warning": self.WARNING}
+        return {**self._base("ms.gov.ge/msmap", MAP_SITE), "found": True, "layer": layer, "records": records,
+                "note": ("records are public layer attributes; geometry was reduced to lon/lat and attachments / "
+                         "images are not returned"), "warning": self.WARNING}
 
     def permits_search(self, municipality_id: int = 0, kind: str = "", cadastral_code: str = "",
                        bbox: str = "", date_from: str = "", date_to: str = "", document_no: str = "",

@@ -1,0 +1,112 @@
+{
+  "result": {
+    "dataType": "COLLECTION",
+    "data": [
+      {
+        "id": "DOCFLOW_41a9f9a8-32fc-4fc3-97a2-d2bde1c60979",
+        "keyword": "DOCFLOW_41a9f9a8-32fc-4fc3-97a2-d2bde1c60979",
+        "translations": {
+          "ge": "მიწათსარგებლობის გენერალურ გეგმაში ცვლილება"
+        }
+      },
+      {
+        "id": "DOCFLOW_e9e39a24-7267-4417-a688-eeb729f18674",
+        "keyword": "DOCFLOW_e9e39a24-7267-4417-a688-eeb729f18674",
+        "translations": {
+          "ge": "ფუნქციური ზონის ცვლილება"
+        }
+      },
+      {
+        "id": "DOCFLOW_09f09ed8-9ad9-41a0-a441-88f78cb2632e",
+        "keyword": "DOCFLOW_09f09ed8-9ad9-41a0-a441-88f78cb2632e",
+        "translations": {
+          "ge": "თავისუფალი განცხადება/წერილი"
+        }
+      },
+      {
+        "id": "DOCFLOW_12be7659-5870-43bd-b374-11d6ad21a2e8",
+        "keyword": "DOCFLOW_12be7659-5870-43bd-b374-11d6ad21a2e8",
+        "translations": {
+          "ge": "თავისუფალი განცხადება/წერილი"
+        }
+      },
+      {
+        "id": "DOCFLOW_6985e24f-c3b3-4f8e-8e4a-deb67943d08a",
+        "keyword": "DOCFLOW_6985e24f-c3b3-4f8e-8e4a-deb67943d08a",
+        "translations": {
+          "ge": "მიწის ნაკვეთის საზღვრების მომზადება"
+        }
+      },
+      {
+        "id": "DOCFLOW_45181f3b-5cab-4e19-954f-347e970bc5dc",
+        "keyword": "DOCFLOW_45181f3b-5cab-4e19-954f-347e970bc5dc",
+        "translations": {
+          "ge": "მოთხოვნის შინაარსი"
+        }
+      },
+      {
+        "id": "DOCFLOW_eecb0338-b75a-4a17-9549-e9c7ff5e4409",
+        "keyword": "DOCFLOW_eecb0338-b75a-4a17-9549-e9c7ff5e4409",
+        "translations": {
+          "ge": "მოთხოვნის ტექსტი"
+        }
+      },
+      {
+        "id": "DOCFLOW_cd019bad-3482-4bf2-89b6-844d86f2d75e",
+        "keyword": "DOCFLOW_cd019bad-3482-4bf2-89b6-844d86f2d75e",
+        "translations": {
+          "ge": "დამკვეთის ინფორმაცია"
+        }
+      },
+      {
+        "id": "DOCFLOW_dbbee487-efc5-4883-94f5-d438a156e00e",
+        "keyword": "DOCFLOW_dbbee487-efc5-4883-94f5-d438a156e00e",
+        "translations": {
+          "ge": "დამკვეთ(ებ)ის სახელი და გვარი"
+        }
+      },
+      {
+        "id": "DOCFLOW_e04cc21a-9d79-4b44-b632-69e8b1bae15b",
+        "keyword": "DOCFLOW_e04cc21a-9d79-4b44-b632-69e8b1bae15b",
+        "translations": {
+          "ge": "დამკვეთ(ებ)ის პირადი ნომერი"
+        }
+      },
+      {
+        "id": "DOCFLOW_220ff545-f158-443a-9e5d-943f26ba5820",
+        "keyword": "DOCFLOW_220ff545-f158-443a-9e5d-943f26ba5820",
+        "translations": {
+          "ge": "ელექტრონული     ფოსტა"
+        }
+      },
+      {
+        "id": "DOCFLOW_f7edc406-5d05-4842-b6c4-64e9068cbe99",
+        "keyword": "DOCFLOW_f7edc406-5d05-4842-b6c4-64e9068cbe99",
+        "translations": {
+          "ge": "ტელეფონის ნომერი"
+        }
+      },
+      {
+        "id": "DOCFLOW_2b622164-5ac2-4a17-aa8b-d1b9fc5bafe4",
+        "keyword": "DOCFLOW_2b622164-5ac2-4a17-aa8b-d1b9fc5bafe4",
+        "translations": {
+          "ge": "საინფორმაციო დაფა - ბანერი"
+        }
+      },
+      {
+        "id": "DOCFLOW_0fcc90d6-79c7-4739-a65e-da2b80304dba",
+        "keyword": "DOCFLOW_0fcc90d6-79c7-4739-a65e-da2b80304dba",
+        "translations": {
+          "ge": "საინფორმაციო დაფა - ბანერის pdf ფაილი"
+        }
+      },
+      {
+        "id": "DOCFLOW_4642d2af-dea8-4a9c-8a01-980cf818e729",
+        "keyword": "DOCFLOW_4642d2af-dea8-4a9c-8a01-980cf818e729",
+        "translations": {
+          "ge": "მინდობილობის/რწმუნებულების pdf ფაილი"
+        }
+      }
+    ]
+  }
+}

@@ -90,6 +90,10 @@ def _cql(req) -> str:
     return urllib.parse.parse_qs(urllib.parse.urlsplit(req["url"]).query)["CQL_FILTER"][0]
 
 
+def _qs(req) -> dict:
+    return urllib.parse.parse_qs(urllib.parse.urlsplit(req["url"]).query)
+
+
 # ── fixtures ────────────────────────────────────────────────────
 
 def test_fixtures_are_sanitized():
@@ -361,6 +365,311 @@ def test_wfs_exception_report_is_an_error(monkeypatch):
                         b'Could not parse CQL filter</ows:ExceptionText></ows:Exception></ows:ExceptionReport>'])
     res = _maps().permits_search(bbox="41.60,41.62,41.66,41.66")
     assert res["error_code"] == "site_error" and "CQL" in res["error"]
+
+
+# ── layer metadata / datasource / features ─────────────────────
+
+def test_layer_info(monkeypatch):
+    seen = _stub(monkeypatch, [fx("layers_tree.json"), fx("layer_meta_261644.json"),
+                               fx("layer_meta_423446.json"), fx("layer_meta_264235.json")])
+    api = _maps()
+    res = api.layer_info(261644)
+    assert "error" not in res and res["layer"]["id"] == 261644
+    assert res["layer"]["source_type"] == "TBILISI_ARCHITECTURE"
+    assert res["layer"]["filter"] == "ARCH_LR_ID = 1007" and res["layer"]["ext_detail_id"] == 1007
+    assert res["meta"]["name"] == "tas.ge არქიტექტურის სამსახურის სერვისი"
+    assert res["meta"]["owner_department"] is None and res["meta"]["wms_url"] is None
+    assert seen[1]["url"] == "https://ms.gov.ge/core-api/v1/layers/layer-meta-info/261644"
+    res2 = api.layer_info(423446)
+    assert res2["meta"]["cql_filter"].strip().startswith("( universal_integration_group_id = 12505")
+    res3 = api.layer_info(264235)
+    assert res3["meta"]["wms_url"].endswith("/msm_z__gis_data_00013/wms")
+    assert res3["meta"]["owner_client"] == "ქალაქ თბილისის მუნიციპალიტეტის მერია"
+    n = len(seen)
+    assert api.layer_info(0)["error_code"] == "bad_input" and api.layer_info("x")["error_code"] == "bad_input"
+    assert api.layer_info(999999)["error_code"] == "not_found" and len(seen) == n
+
+
+def test_layer_info_errors(monkeypatch):
+    seen = _stub(monkeypatch, [fx("layers_tree.json"), (404, b'{"errors":[]}'),
+                               fx("layer_meta_423446.json"), (500, fx("error_ms_maps_500.json")), b"[]"])
+    api = _maps()
+    r1 = api.layer_info(261644)
+    assert r1["error_code"] == "not_found" and r1["warning"]
+    r2 = api.layer_info(423446)
+    assert "error" not in r2 and r2["layer"]["id"] == 423446
+    r3 = api.layer_info(261644)
+    assert r3["error_code"] == "http_error" and r3["http_status"] == 500 and r3["warning"]
+    r4 = api.layer_info(264235)
+    assert r4["error_code"] == "layout_changed" and r4["warning"]
+    assert len(seen) == 5
+
+
+def test_layer_datasource_and_distinct_values(monkeypatch):
+    seen = _stub(monkeypatch, [fx("lrds_312741.json"), fx("lrds_fields_312741.json"),
+                               fx("lrds_geometry_types_312741.json"), fx("lrds_distinct_12505.json"),
+                               fx("lrds_distinct_12505.json")])
+    api = _maps()
+    res = api.layer_datasource(312741)
+    assert "error" not in res and not res.get("partial")
+    assert res["datasource"]["table_name"] == "MSM_Z__UNI_INTEGRATION_ITEM_LETTERS"
+    assert res["datasource"]["geometry_column"] == "geometry"
+    names = {f["name"] for f in res["fields"]}
+    assert len(res["fields"]) == 27 and "client_document_no" in names and "universal_integration_group_id" in names
+    assert res["geometry_types"][0] == "LineString" and "Polygon" in res["geometry_types"]
+    assert len(seen) == 3
+    assert api.layer_datasource(312741)["datasource"]["id"] == 312741 and len(seen) == 3   # cached
+    vals = api.distinct_values(312741, "universal_integration_group_id")
+    assert vals["total"] == 40 and 12505 in vals["values"] and vals["returned"] == 40 and not vals["truncated"]
+    q = _qs(seen[3])
+    assert q["fieldName"] == ["universal_integration_group_id"] and seen[3]["method"] == "GET"
+    small = api.distinct_values(312741, "universal_integration_group_id", limit=10)
+    assert small["returned"] == 10 and small["truncated"] is True and len(small["values"]) == 10
+    n = len(seen)
+    assert api.distinct_values(0, "k1")["error_code"] == "bad_input"
+    assert api.distinct_values(312741, "bad field")["error_code"] == "bad_input"
+    assert api.distinct_values(312741, "x;drop")["error_code"] == "bad_input"
+    assert api.distinct_values(312741, "k1", limit=0)["error_code"] == "bad_input"
+    assert api.layer_datasource("x")["error_code"] == "bad_input"
+    assert len(seen) == n
+
+
+def test_layer_datasource_and_distinct_values_errors(monkeypatch):
+    seen = _stub(monkeypatch, [fx("lrds_312741.json"), (500, fx("error_ms_maps_500.json")),
+                               (500, fx("error_ms_maps_500.json"))])
+    res = _maps().layer_datasource(312741)
+    assert "error" not in res and res["partial"] is True
+    assert res["fields"] == [] and res["fields_error"]["error_code"] == "http_error"
+    assert res["geometry_types"] == [] and res["geometry_types_error"]["error_code"] == "http_error"
+    assert "NOT" in res["note"] and len(seen) == 3
+    _stub(monkeypatch, [b"[]"])
+    assert _maps().layer_datasource(312741)["error_code"] == "layout_changed"
+    _stub(monkeypatch, [fx("lrds_312741.json"), b"{}", b"{}"])
+    partial = _maps().layer_datasource(312741)
+    assert partial["fields_error"]["error_code"] == "layout_changed"
+    assert partial["geometry_types_error"]["error_code"] == "layout_changed"
+    _stub(monkeypatch, [(400, b'{"errors":[]}')])
+    assert _maps().distinct_values(312741, "k1")["error_code"] == "bad_input"
+    _stub(monkeypatch, [b"{}"])
+    assert _maps().distinct_values(312741, "k1")["error_code"] == "layout_changed"
+
+
+def test_distinct_values_scrubs_contacts(monkeypatch):
+    body = json.dumps(["599 12 34 56", "person@example.invalid", "01001012345", 12505,
+                       "სახელი გვარი"], ensure_ascii=False).encode("utf-8")
+    _stub(monkeypatch, [body])
+    res = _maps().distinct_values(312741, "x")
+    assert res["values"] == ["[omitted]", "[omitted]", "[omitted]", 12505, "სახელი გვარი"]
+
+
+def test_layer_features_tbilisi(monkeypatch):
+    seen = _stub(monkeypatch, [fx("layers_tree.json"), fx("wfs_tbilisi_architecture.json"),
+                               fx("wfs_tbilisi_architecture.json"), fx("wfs_tbilisi_architecture.json")])
+    api = _maps()
+    box = "44.7825967,41.7115881,44.7830177,41.7118997"
+    res = api.layer_features(261644, bbox=box)
+    assert "error" not in res and len(res["items"]) == 3
+    it = res["items"][0]
+    assert it["feature_id"] == "ARCHITECTURE_LR.62406"
+    assert it["attributes"]["OBJ_ID"] == 62406 and it["attributes"]["DOCUMENT_STATUS_ID"] == 7
+    assert it["attributes"]["DOCUMENT_STATUS_NAME"] == "შუალედური"
+    assert 44.78 < it["lon"] < 44.79 and 41.71 < it["lat"] < 41.72
+    assert it["bbox"][0] < it["lon"] < it["bbox"][2] and it["geometry_type"] == "Polygon"
+    assert res["total"] is None and res["has_more"] is False and res["page"] == 1
+    req = seen[1]
+    assert req["url"].startswith("https://geosrv1.tbilisi.gov.ge/geoserv/cite/wfs?")
+    q = _qs(req)
+    assert q["typeNames"] == ["cite:ARCHITECTURE_LR"]
+    assert q["CQL_FILTER"] == ["(ARCH_LR_ID = 1007) AND "
+                               "BBOX(SHAPE,41.7115881,44.7825967,41.7118997,44.7830177)"]
+    assert "document numbers" in res["note"]
+    api.layer_features(261644, bbox=box, field="DOCUMENT_STATUS_ID", value=1)
+    q2 = _qs(seen[2])
+    assert q2["CQL_FILTER"] == ["(ARCH_LR_ID = 1007) AND "
+                                "BBOX(SHAPE,41.7115881,44.7825967,41.7118997,44.7830177) AND "
+                                "DOCUMENT_STATUS_ID = 1"]
+    poly = "POLYGON ((44.7825967 41.7117397, 44.7826319 41.7117162, 44.7827166 41.7116611, 44.7825967 41.7117397))"
+    pr = api.layer_features(261644, polygon=poly)
+    assert len(pr["items"]) == 3
+    assert _cql(seen[3]) == ("(ARCH_LR_ID = 1007) AND INTERSECTS(SHAPE, POLYGON((41.7117397 44.7825967, "
+                             "41.7117162 44.7826319, 41.7116611 44.7827166, 41.7117397 44.7825967)))")
+    assert pr["filters"]["polygon"].startswith("POLYGON((44.7825967 41.7117397")
+    n = len(seen)
+    for kw in ({}, {"bbox": "1,2,3"}, {"field": "ARCH_LR_ID"}, {"field": "bad field", "value": "1"},
+               {"field": "DOCUMENT_STATUS_ID", "value": ""},
+               {"field": "DOCUMENT_STATUS_ID", "value": "a\x01b"},
+               {"field": "DOCUMENT_STATUS_ID", "value": True}, {"limit": 101}, {"page": 0},
+               {"polygon": "POLYGON ((44.78 41.71))"},
+               {"polygon": "POLYGON ((1 2, 3 4, 5 6))"},
+               {"polygon": "LINESTRING (44.78 41.71, 44.79 41.72)"}):
+        assert api.layer_features(261644, **kw)["error_code"] == "bad_input", kw
+    assert api.layer_features(261415, bbox=box)["error_code"] == "not_supported"
+    assert api.layer_features(999999, bbox=box)["error_code"] == "not_found"
+    assert len(seen) == n
+
+
+def test_layer_features_letters_and_ms_maps(monkeypatch):
+    seen = _stub(monkeypatch, [fx("layers_tree.json"), fx("lrds_312741.json"), fx("wfs_permits.json"),
+                               fx("lrds_256435.json"), fx("wfs_ms_layer.json"), fx("wfs_empty.json"),
+                               fx("wfs_empty.json"), fx("wfs_empty.json")])
+    api = _maps()
+    res = api.layer_features(423446, bbox="41.60, 41.62, 41.66, 41.66", limit=2)
+    assert "error" not in res and len(res["items"]) == 2
+    assert res["items"][0]["attributes"]["client_document_no"] == "14263353-91"
+    assert res["items"][0]["geometry_type"] == "Polygon" and res["items"][0]["lon"]
+    assert res["total"] == 1888 and res["page_size"] == 2 and res["has_more"]
+    assert seen[1]["url"].endswith("/lr-ds/312741")
+    q = _qs(seen[2])
+    assert q["typeNames"] == ["ms_maps_main:msm_z__uni_integration_item_letters"]
+    assert q["CQL_FILTER"] == ["( universal_integration_group_id = 12505 and status = 'ACTIVE' ) AND "
+                               "BBOX(geometry,41.62,41.6,41.66,41.66)"]
+    _no_personal(res)
+    ms = api.layer_features(264235, bbox="44.77,41.70,44.80,41.72")
+    assert "error" not in ms and len(ms["items"]) == 2 and ms["total"] == 688
+    r = ms["items"][0]
+    assert r["attributes"]["zona"] == "საცხოვრებელი ზონა" and r["raw"]["zona"] == "sacxovrebeli zona"
+    assert r["attributes"]["k1"] == 0.5 and r["geometry_type"] == "MultiPolygon"
+    assert 44.78 < r["lon"] < 44.79 and 41.70 < r["lat"] < 41.71
+    assert seen[3]["url"].endswith("/lr-ds/256435")
+    q3 = _qs(seen[4])
+    assert q3["typeNames"] == ["ms_maps_main:msm_z__gis_data_00013"]
+    assert q3["CQL_FILTER"] == ["BBOX(geometry,41.7,44.77,41.72,44.8)"]
+    _no_personal(ms)
+    one = api.layer_features(264235, bbox="44.77,41.70,44.80,41.72", field="k1", value=0.5)
+    assert one["total"] == 0 and one["items"] == []
+    assert _cql(seen[5]) == "BBOX(geometry,41.7,44.77,41.72,44.8) AND k1 = 0.5"
+    two = api.layer_features(264235, field="zona", value="sacxovrebeli zona")
+    assert two["filters"] == {"layer_id": 264235, "field": "zona", "value": "sacxovrebeli zona"}
+    assert _cql(seen[6]) == "zona = 'sacxovrebeli zona'"
+    poly = "POLYGON ((44.78 41.71, 44.79 41.71, 44.79 41.72, 44.78 41.71))"
+    api.layer_features(423446, polygon=poly)
+    assert _cql(seen[7]) == ("( universal_integration_group_id = 12505 and status = 'ACTIVE' ) AND "
+                             "INTERSECTS(geometry, POLYGON((44.78 41.71, 44.79 41.71, 44.79 41.72, 44.78 41.71)))")
+
+
+def test_layer_features_errors(monkeypatch):
+    _stub(monkeypatch, [fx("layers_tree.json"), b"[]"])
+    assert _maps().layer_features(423446, bbox="41.60,41.62,41.66,41.66")["error_code"] == "layout_changed"
+    _stub(monkeypatch, [fx("layers_tree.json"), fx("lrds_312741.json"),
+                        (500, fx("error_ms_maps_500.json"))])
+    res = _maps().layer_features(423446, bbox="41.60,41.62,41.66,41.66")
+    assert res["error_code"] == "http_error" and res["warning"]
+    _stub(monkeypatch, [fx("layers_tree.json"), fx("lrds_312741.json"),
+                        (400, b"<ows:ExceptionReport><ows:ExceptionText>unknown</ows:ExceptionText></ows:ExceptionReport>")])
+    bad = _maps().layer_features(423446, bbox="41.60,41.62,41.66,41.66")
+    assert bad["error_code"] == "site_error" and bad["http_status"] == 400 and bad["warning"]
+    _stub(monkeypatch, [fx("layers_tree.json"), fx("lrds_312741.json"), b'{"type":"FeatureCollection"}'])
+    assert _maps().layer_features(423446, bbox="41.60,41.62,41.66,41.66")["error_code"] == "layout_changed"
+
+
+# ── parcel geometry / object details / unified geometry ────────
+
+def test_parcel_geometry(monkeypatch):
+    seen = _stub(monkeypatch, [fx("search_cad.json")])
+    api = _maps()
+    res = api.parcel_geometry("05.24.04.010.001")
+    assert "error" not in res and res["found"]
+    assert res["cadastral_code"] == "05.24.04.010" and res["registration_no"] == "882019018758"
+    assert res["geometry"].startswith("POLYGON") and res["geometry_type"] == "POLYGON"
+    assert 41.60 < res["lon"] < 41.62 and 41.63 < res["lat"] < 41.64
+    assert res["bbox"][0] < res["lon"] < res["bbox"][2] and res["map_url"].startswith("https://ms.gov.ge/msmap/#C=")
+    assert seen[0]["body"] == {"searchText": "05.24.04.010.001"} and seen[0]["url"].endswith("/search/unified-search")
+    _stub(monkeypatch, [fx("parcel_tbilisi.json")])
+    t = api.parcel_geometry("01.15.03.005.003")
+    assert t["found"] and t["geometry_type"] == "POLYGON"
+    assert 44.782 < t["bbox"][0] < 44.783 and 41.711 < t["bbox"][1] < 41.712
+    _stub(monkeypatch, [fx("search_none.json")])
+    none = api.parcel_geometry("05.99.99.999")
+    assert none["found"] is False and "error" not in none and "no registered parcel" in none["note"]
+    seen2 = _stub(monkeypatch, [])
+    for code in ("abc", "", None):
+        assert api.parcel_geometry(code)["error_code"] == "bad_input", code
+    assert seen2 == []
+    _stub(monkeypatch, [b"{}"])
+    assert api.parcel_geometry("05.24.04.010")["error_code"] == "layout_changed"
+    _stub(monkeypatch, [b'{"naprSearchResult":{"cadCode":"05.24.04.010","wktShape":"POLYGON EMPTY"}}'])
+    assert api.parcel_geometry("05.24.04.010")["error_code"] == "layout_changed"
+    _stub(monkeypatch, [(500, fx("error_ms_maps_500.json"))])
+    err = api.parcel_geometry("05.24.04.010")
+    assert err["error_code"] == "http_error" and err["warning"]
+
+
+def test_object_details(monkeypatch):
+    seen = _stub(monkeypatch, [fx("layers_tree.json"), fx("object_423446_1008544.json"),
+                               fx("object_264235_63440.json")])
+    api = _maps()
+    res = api.object_details(423446, 1008544)
+    assert "error" not in res and res["found"] and len(res["records"]) == 1
+    rec = res["records"][0]
+    assert rec["document_no"] == "102626836-03" and rec["case_id"] == 34532742
+    assert rec["url"] == "https://letters.ms.gov.ge/public/document-details/34532742"
+    assert rec["kind"] == "მშენებლობის ნებართვა" and rec["kind_group_id"] == 12505
+    assert rec["address"] == "აბაშის მუნიციპალიტეტი, სოფელი სამიქაო"
+    assert 44.78 < rec["lon"] < 44.79 and 41.71 < rec["lat"] < 41.72
+    assert rec["geometry_type"] == "MultiLineString" and rec["record_id"] == 1008544
+    assert "attachments" not in rec and "images" not in rec and "geometry" not in rec
+    assert seen[1]["method"] == "POST" and seen[1]["url"].endswith("/search/search-object-by-lr-id-and-obj-pk")
+    assert seen[1]["body"] == {"lrId": 423446, "objPk": 1008544}
+    _no_personal(res)
+    ms = api.object_details(264235, 63440)
+    r = ms["records"][0]
+    assert ms["found"] and r["attributes"]["zona"] == "საცხოვრებელი ზონა"
+    assert r["raw"]["zona"] == "sacxovrebeli zona" and r["attributes"]["k1"] == 0.5
+    assert r["geometry_type"] == "MultiPolygon" and 44.78 < r["lon"] < 44.79 and r["map_url"]
+    assert "geometry" not in r and "MULTIPOLYGON" not in json.dumps(ms)
+    seen2 = _stub(monkeypatch, [fx("layers_tree.json"), fx("object_missing.json"), fx("object_missing.json")])
+    arch = api.object_details(261644, 62406)
+    assert arch["found"] is False and arch["records"] == [] and "Tbilisi" in arch["note"]
+    none = api.object_details(423446, 999)
+    assert none["found"] is False and "no record" in none["note"] and len(seen2) == 3
+    _stub(monkeypatch, [fx("layers_tree.json"), b"{}"])
+    assert api.object_details(423446, 1)["error_code"] == "layout_changed"
+    _stub(monkeypatch, [fx("layers_tree.json"), b'{"msMapsSearchResult":[]}'])
+    assert api.object_details(264235, 1)["error_code"] == "layout_changed"
+    _stub(monkeypatch, [fx("layers_tree.json"), (500, fx("error_ms_maps_500.json"))])
+    err = api.object_details(423446, 1)
+    assert err["error_code"] == "http_error" and err["warning"]
+    _stub(monkeypatch, [fx("layers_tree.json")])
+    assert api.object_details(999999, 1)["error_code"] == "not_found"
+    s3 = _stub(monkeypatch, [])
+    assert api.object_details(0, 1)["error_code"] == "bad_input"
+    assert api.object_details(423446, 0)["error_code"] == "bad_input"
+    assert s3 == []
+
+
+def test_search_result_geometry(monkeypatch):
+    item = {"sourceOrigin": "LR_DS", "sourceOriginId": "260952", "sourceOriginFieldId": "260992",
+            "sourceOriginObjectId": "4", "indexedData": "rustaveli",
+            "resultText": "მეტრო სადგური რუსთაველი", "sourceOriginGroupText": "მეტრო სადგურები",
+            "sourceOriginGroupIconUid": None, "sourceOriginResultFieldId": "260991"}
+    seen = _stub(monkeypatch, [fx("unified_result_geometry.json")])
+    api = _maps()
+    res = api.search_result_geometry(item)
+    assert "error" not in res and res["found"] and res["total"] == 1
+    g = res["geometries"][0]
+    assert g["geometry_type"] == "POINT" and g["wkt"].startswith("POINT(")
+    assert 44.78 < g["lon"] < 44.80 and 41.70 < g["lat"] < 41.71 and res["map_url"]
+    assert seen[0]["method"] == "POST" and seen[0]["url"].endswith("/search/unified-search-result-geometry")
+    assert seen[0]["body"]["sourceOrigin"] == "LR_DS" and seen[0]["body"]["sourceOriginObjectId"] == "4"
+    nested = msmaps_api._attrs(item)
+    seen2 = _stub(monkeypatch, [fx("unified_result_geometry.json")])
+    res2 = api.search_result_geometry(nested)
+    assert res2["found"] and seen2[0]["body"]["sourceOrigin"] == "LR_DS"
+    assert seen2[0]["body"]["sourceOriginObjectId"] == "4"
+    s3 = _stub(monkeypatch, [])
+    assert api.search_result_geometry({})["error_code"] == "bad_input"
+    assert api.search_result_geometry({"sourceOrigin": "LR_DS"})["error_code"] == "bad_input"
+    assert s3 == []
+    _stub(monkeypatch, [b"{}"])
+    assert api.search_result_geometry(item)["error_code"] == "layout_changed"
+    _stub(monkeypatch, [b"[]"])
+    empty = api.search_result_geometry(item)
+    assert empty["found"] is False and empty["total"] == 0 and "error" not in empty
+    _stub(monkeypatch, [b'["not-wkt"]'])
+    assert api.search_result_geometry(item)["error_code"] == "layout_changed"
+    _stub(monkeypatch, [(500, fx("error_ms_maps_500.json"))])
+    err = api.search_result_geometry(item)
+    assert err["error_code"] == "http_error" and err["warning"]
 
 
 # ── letters.ms.gov.ge ───────────────────────────────────────────

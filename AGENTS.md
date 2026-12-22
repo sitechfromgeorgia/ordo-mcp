@@ -94,11 +94,14 @@ Modules:
 - **`municipal_api.py`** — MSDA platforms on api.municipal.gov.ge: `TbilisiComplaintDecisionsAPI`
   (decisions.tbilisi.gov.ge), `MsdaSiteAPI` (msda.ge CMS + service centres), `MunicipalCalendarAPI`
   (calendar.ms.gov.ge events), `MunicipalInfrastructureAPI` (build.municipal.gov.ge works, tenders,
-  contractors), `MunicipalPetitionsAPI` (idea.municipal.gov.ge petitions)
+  contractors, **advanced search, work types/classificators, category tree, regions/districts,
+  municipality JSON selector, public file URLs**), `MunicipalPetitionsAPI` (idea.municipal.gov.ge petitions)
 - **`msmaps_api.py`** — `MsMapsAPI` (ms.gov.ge/msmap, the national municipal map: what is at a point /
-  cadastral code, text search, layer catalogue, permits and other applications of any municipality) and
-  `MsApplicationsAPI` (letters.ms.gov.ge public register of online applications: one case with the
-  municipality's answer and the attached drawings)
+  cadastral code, text search, layer catalogue + metadata, public WFS layer features incl. Tbilisi
+  Architecture construction permits, object details, parcel geometry, result geometry, permits/application
+  layer) and `MsApplicationsAPI` (letters.ms.gov.ge public register of applications: multi-municipality /
+  all municipalities + exact number + sort, category catalogue, one case with the municipality's answers,
+  decoded status/result labels and attached drawings)
 - **`tbilisi_api.py`** — `TbilisiArchitectureAPI` (docs.tbilisi.gov.ge/architect: permits, approvals,
   GAP, decision PDFs), `TbilisiCouncilAPI` (tbsakrebulo.gov.ge ordinances, resolutions, drafts,
   sessions), `TbilisiPropertyAuctionAPI` (auction.tbilisi.gov.ge finished auctions, lots, agency orders)
@@ -156,7 +159,7 @@ Modules:
   dependency is fine when a feature needs it; prefer permissive licenses (the project is MIT —
   AGPL libraries such as pymupdf are out).
 - **MCP:** `mcp>=1.0.0,<2.0.0` — the `<2.0.0` pin is required: mcp 2.x removed `mcp.server.fastmcp`.
-- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 1061 tests in 39 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
+- **Tests:** an offline suite (no network, fixtures under `tests/fixtures/`) — 1096 tests in 40 files (+ `tests/conftest.py`, which points `ORDO_STATE_DIR` at a temp dir per test and sets `ORDO_CREDENTIAL_STORE=off`) —
   plus `smoke_offline.py` (7 checks). There is no CI/CD. Live behaviour is checked by each wrapper's
   `__main__` test (hits the real internet; HUDOC and supremecourt.ge rate-limit if run repeatedly).
   Run the offline suite before and after every change.
@@ -774,11 +777,23 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   `{"data":{"flowStatus":"PUBLISHED","municipalities":[ids],"eventDateRange":{start,end}}}` —
   `municipalities` is REQUIRED (total 0 without it); `GET /guest/calendar/event/{id}` (unknown → HTTP
   500 → `not_found`); NEVER POST that path (it increments the view counter); pins are EPSG:3857 → lat/lon
-- `MunicipalInfrastructureAPI` (build.municipal.gov.ge): `POST /build/guest/projects/?size&page&clientId`
-  `{"data":{clientId, status (required: PLANNED | IN_PROGRESS | FINISHED), categoryId, regionIds, address,
-  startDate/endDate (filter the END date), startPrice/endPrice (finished only)}}`; `GET
-  /build/guest/project/{id}?clientId` (tender, contractor, CPV; unknown → 400 `PROJECT_NOT_FOUND`);
-  filters `/project/categories/statistic`, `/regions`, `/customers`. Tender numbers can carry a leading tab
+- `MunicipalInfrastructureAPI` (build.municipal.gov.ge): **verified live 2026-12-23**:
+  `POST /build/guest/projects/?size&page&clientId` (status PLANNED | IN_PROGRESS | FINISHED + legacy
+  PLANNING; filters categoryId, subCategoryId, regionIds, districtIds, classificatorId, address,
+  startDate/endDate = active-stage end date, startPrice/endPrice — backend accepts for all but wrapper
+  keeps finished-only per UI), `GET /build/guest/project/{id}?clientId` (tender, contractor/executorCompany,
+  CPV, mapObjectId/mapCategoryId, shapeFileId/Name, wktGeometriesList; unknown → 400
+  `PROJECT_NOT_FOUND`), `POST /build/guest/project/categories/statistic` (site’s 3 statuses),
+  `POST /build/guest/projects/advanced-search?clientId` (`{data,paging,sort}`, optional status incl.
+  PLANNING, classificatorId/address/withoutTender; only id/status sorts; ignores category/region/date/price),
+  `POST /build/guest/project/categories?clientId` (tree, 100/page, max 4 pages; parentIds/includeSubCategories),
+  `POST /build/guest/classificators?clientId` (onlyUsed=true 263 work types; `{}` 1,614 CPV; clientId query
+  required), `POST /build/guest/regions?clientId` (parentIds=[] top regions; parentIds=[id] districts),
+  `POST /build/guest/customers?clientId`, and static `GET /assets/data/municipalities/municipalities.json`
+  (65 entries). Files are public at `API/storage/download/promise/main/{24-hex}` (shapefile ZIP/images/PDF;
+  `/fs/file/{id}` is 403 anonymously). Excluded/not wrapped: `/build/member/*` (auth), address suggestions
+  (`/api/addresses` 404 on API, SPA fallback on site), `/build/categories/projects/count` (404),
+  `/v3/session/public` (403). Tender numbers can carry a leading tab
 - `MunicipalPetitionsAPI` (idea.municipal.gov.ge): `POST /ideas?clientId` `{"data":{statusIds, categoryId,
   keyword, id, startDate/endDate (epoch ms, end exclusive)}, "paging", "sort":[{property:
   id|signerQuantity, direction}]}`; status tabs / labels copied from the bundle (`IDEA_TABS`,
@@ -800,8 +815,10 @@ disciplinary decisions as a separate corpus (none — they are inside the counci
   never returned
 - Not wrappable (login / CAPTCHA / personal identifier): parking.tbilisi.gov.ge (fines by plate),
   taxi.tbilisi.gov.ge, consultant.tbilisi.gov.ge (403; the anonymous fee calculator depends on the
-  login-only map), chargers.tbilisi.gov.ge, letters.ms.gov.ge, ms.gov.ge (SSO landing), msda.ge contact /
-  vacancy forms (reCAPTCHA); maps.municipal.gov.ge is a GIS viewer, not a search. Not researched:
+  login-only map), chargers.tbilisi.gov.ge, **letters.ms.gov.ge PRIVATE routes** (public
+  `/public/document-list`, `/public/document-details/:id` and `/ms/public/*` ARE wrapped), **ms.gov.ge
+  SSO/admin/3D/oblique routes** (public `/msmap`, core-api search/layers/WFS ARE wrapped), msda.ge
+  contact / vacancy forms (reCAPTCHA); maps.municipal.gov.ge is a GIS viewer, not a search. Not researched:
   culture.tbilisi.gov.ge, my.tbilisi.gov.ge, goriparking.ge
 
 ### Construction, maps and municipal property (`msmaps_api.py`, `tbilisi_api.py`, `property_permits_api.py`)
@@ -817,25 +834,69 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   personal data. Ordo calls ONLY `__System.generateId`, `DocumentManager.getDocsForPublicInfo` and
   `Administration.getNomenklatureCases`; a test checks the source for it. Never add another DWR method
 - `MsMapsAPI` (ms.gov.ge `core-api/v1`, GeoServer `geoserver1.ms.gov.ge/geoserver/ms_maps_main`): ONE
-  national layer tree (`/layers-tree/`, ~700 layers, body decoded as UTF-8, cached 6 h);
+  national layer tree (`/layers-tree/`, **709 live layers 2026-12-23**: 647 MS_MAPS, 38
+  UNIVERSAL_INTEGRATION, 17 TBILISI_ARCHITECTURE, 6 EXTERNAL_SYSTEM_WMS, 1 NAPR; body UTF-8, cached 6 h);
   `POST /search/search-by-xy {lrIds, x, y, zoom}` (EPSG:4326; chunks of ~170 ids PER data-source type —
   mixed types or too many ids answer HTTP 500; WFS `INTERSECTS` fallback); `POST /search/unified-search
   {searchText}` (cadastral code, letters document number, Tbilisi AR number, street); application groups
-  are parsed from `filterGeneratedSql` (32 kinds: 12505 construction permit, 12509 GAP, 12526
-  legalisation, 12908 outdoor advertising, 12525 commissioning, 12527 fine …). `permits_search` = WFS
-  GetFeature on `msm_z__uni_integration_item_letters` (not in GetCapabilities, but the public map draws
-  it; owner approved): CQL axis order is lat,lon while GeoJSON is lon,lat; `resultType=hits` = total;
-  `client_object_parent_id` = the letters case id; old rows lack cadastral code / date. The map's own
-  client id differs from the platform id (Batumi 2715 ↔ 296639, Tbilisi 41 ↔ 264054) and is resolved from
-  data. Tbilisi's own permits are NOT in that layer (TBILISI_ARCHITECTURE layers → `tbilisi_api`).
-  Batumi has no zoning layer. MS_MAPS attribute text is Latin-keyboard Georgian (`to_georgian`).
-  401 / login, not wrapped: object attachments, file-manager, NAPR controller, 3D / oblique views
-- `MsApplicationsAPI` (api.municipal.gov.ge `/ms/public`): `POST /case/applications?page&size`
-  `{"data":{"clientIds":[id],"documentNo"}}` (the only filter; Batumi ~27,400, Tbilisi ~150,800),
-  `POST /case/{id}/documents`, `POST /case/{id}/document/{docId}` (form fields, `mapInfos`, files),
-  labels from `POST /translations/load-all` (`translations.ge`), files
-  `/storage/download/promise/main/{fileId}`. A case registered today can be on the map before its
-  public page exists (`found: false`). `documentStatus` / `resultTypeId` meanings are unknown (raw ids)
+  parsed from `filterGeneratedSql` (32 kinds: 12505 construction permit, 12509 GAP, 12526 legalisation,
+  12908 outdoor advertising, 12525 commissioning, 12527 fine …). **New public methods (2026-12-23):**
+  `parcel_geometry(cadastral_code)` (WKT/bbox/centre from public unified-search — NAPR geometry controller
+  is 401), `layer_info(layer_id)` (`GET /layers/layer-meta-info/{id}`), `layer_datasource(lr_ds_id)`
+  (`GET /lr-ds/{id}`, `/fields`, `/geometry-types`; external Tbilisi/NAPR fields → 500 → partial),
+  `distinct_values(lr_ds_id, field)` (`/field-distinct-values?fieldName=`, scrubbed), `layer_features(
+  layer_id, bbox, polygon, field, value, page/limit)` (WFS query on `msm_z__gis_data_*` / letters table
+  for MS_MAPS+UNIVERSAL_INTEGRATION, and city WFS `https://geosrv1.tbilisi.gov.ge/geoserv/cite/wfs`
+  `cite:ARCHITECTURE_LR` with layer filter `ARCH_LR_ID=1007` for TBILISI_ARCHITECTURE; city GeoJSON is
+  lat,lon order, wrapper normalises; NAPR/external WMS → `not_supported`), `object_details(layer_id,
+  obj_pk)` (`POST /search/search-object-by-lr-id-and-obj-pk`, scrubbed, geometry/attachments dropped; TAS
+  layer returns null), `search_result_geometry(result)` (`/search/unified-search-result-geometry`;
+  MS_MAPS shapes only). Construction-permit layers: **261644** `მშენებლობის ნებართვები` /
+  Construction Permits (TBILISI_ARCHITECTURE, `ARCH_LR_ID=1007`, city WFS statuses DOCUMENT_STATUS_ID 1
+  თანხმობა/approved, 2 უარყოფა/refused, 7 შუალედური; TAS WFS has geometry+status but no AR numbers) and
+  **423446** `მშენებლობის ნებართვა` / Construction Permit (UNIVERSAL_INTEGRATION, group 12505, letters
+  table; open with `object_details` → `ms_application_get`). `permits_search` = WFS GetFeature on
+  `msm_z__uni_integration_item_letters` (not in GetCapabilities but public map draws it; owner approved):
+  CQL axis order lat,lon while GeoJSON lon,lat; `resultType=hits` = total; `client_object_parent_id` =
+  letters case id; old rows lack cadastral code/date. Map client id differs from platform id (Batumi 2715
+  ↔ 296639, Tbilisi 41 ↔ 264054), resolved from data. Batumi has no zoning layer. MS_MAPS attribute text
+  is Latin-keyboard Georgian (`to_georgian`). **401/auth-gated, never wrapped:** `/thematic-maps/`,
+  `/layer-groups/`, `/layers-tree-nodes/lr/`, `/layers/`, `/fields-config/*`, `/objects-config/*`,
+  `/lr45degree/*`, `/msda-apps-clients/`, `/apps/`, `/data-lib/`, `/uni-integration-group/`, `/napr-controller/*`,
+  `/search/search-letters-by-polygon`, `/search/search-architecture-by-polygon`,
+  `/search/tbilisi-roads-maintenance`, `/zonal-parking/*`, `/private-parking-lots/`, object attachments,
+  file-manager, 3D/oblique views
+- **Construction-permit retrieval recipe (researcher request 2026-12-23):** for a parcel (e.g.
+  `01.15.03.005.003` at the example `#C=44.7828073-41.7117439@Z=19`) call `parcel_geometry` →
+  `layer_features(261644, polygon=<parcel WKT>)` (optionally `field="DOCUMENT_STATUS_ID", value=1` for
+  approved; live 3 intersecting TAS permit features, approved OBJ_ID 196472; the point itself missed all
+  permit polygons because it lies outside them) → `tbilisi_architecture_search(cadastral_code=...)` /
+  `tbilisi_architecture_decision` for AR number/address/decision text. For non-Tbilisi municipal permits
+  use `layer_features(423446, polygon/bbox=...)` or `permits_search(kind="მშენებლობის ნებართვა", ...)` →
+  `object_details(423446, obj_pk)` → `ms_application_get(case_id)`. Broader Tbilisi area:
+  `layer_features(261644, bbox="lon_min,lat_min,lon_max,lat_max", page=...)` paged/capped (no bulk
+  all-pages helper); cross-check with `tbilisi_architecture_search` for decisions. Reference map/status
+  only — the official permit/decision prevails.
+- `MsApplicationsAPI` (api.municipal.gov.ge `/ms/public`, public `/public/document-list` and
+  `/public/document-details/:caseId`): `POST /case/applications?page&size` body `{"data":{}, "sort":[...]}`
+  — verified live 2026-12-23: `clientIds` single/union/omitted (= all municipalities 308,208),
+  exact `documentNo`, `page/size`, sort registrationDate ASC/DESC; undocumented filters
+  (status/date/category/fullTextQuery) are IGNORED by the public endpoint → not offered. New methods:
+  `list(municipality_ids='all'|list, sort='asc'|'desc')`, `categories(municipality_id, parent_id=0,
+  is_docflow=1)` (`GET /ms/categories/flat?clientId&isDocflow&parentId`; 52 Tbilisi top-level; children
+  via `categoryTemplateId`), `get(..., document_no=...)` to pick a chain document by number. Decoded label
+  maps (from SPA lazy chunk + live cases): `DOCUMENT_STATUS_LABELS/CODES` (0 draft, 1 in_progress, 3
+  rejected, 5 cancelled, 7 completed, 8 awaiting_signature, 10 deleted), `RESULT_TYPE_LABELS/CODES`
+  (1 approval … 23 invalidated), `CASE_STATUS_LABELS/CODES`, `INCOMING_TYPES` (2 application, 4/12
+  municipal answer, 13 municipal decision, 16 applicant letter, 20 bundle-only). `get` returns
+  incoming_type/direction_group/status+result labels and parent ids; old `direction` preserved.
+  `/case/{id}/documents`, `/case/{id}/document/{docId}` (form fields, `mapInfos`, files; unknown case 400
+  `INVALID_CASE_Id`; wrong doc 400 `INVALID documentId`), labels from `POST /translations/load-all`
+  (20,041 `DOCFLOW_…` keys), files `/storage/download/promise/main/{fileId}`. Private names/PIDs only
+  with include_personal=True; orgCode only 9-digit exposed; answerDocumentValues HTML never returned;
+  `/ms/applications`, `/ms/case/applications`, `/ms/fieldset/search`, `/v3/session/public` are 403
+  anonymous (excluded). A case registered today can be on the map before its public page exists
+  (`found: false`)
 - `TbilisiArchitectureAPI`: DWR 3 plaincall (text/plain body with `httpSessionId=`; the session id comes
   from the `handleNewScriptSession("…")` in the `generateId` reply; the answer is JavaScript parsed by
   `parse_dwr_reply`, never executed). `applicationId:2`; "all" sends the 14 public statuses (without
@@ -1039,7 +1100,7 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
 ### MCP Server (`mcp_server.py`)
 
 - Imports every module above — wrappers untouched, MCP is a pure transport layer
-- **311 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
+- **326 tools**, by prefix: 21 `matsne_*` (incl. `matsne_login_window`, `matsne_reconstruct_article`); 8 `court_*` (decisions, article, get, classifiers,
   verify_act, notices_search, notice_types, hearings_search) + 3 `insolvency_*`; 10 `supreme_*`
   (6 court tools: search, get_case, classifiers, case_categories, grand_chamber, hearing_schedule +
   4 `supreme_practice_*`); 3 `constitutional_*`; 3 `echr_*`; 4 `parliament_*`; 2 `verify_*`
@@ -1055,8 +1116,11 @@ single lookups like tenders / Sakpatenti. Each module's docstrings hold the full
   national_expenditure, ministries, municipal_expenditure), 4 `mof_*` (municipal/functional list+get);
   public money: 2 `nasp_*` (SOE list/sources), 1 `rda_cooperatives`, 2 `innovation_status_*`, 1
   `sao_annual_reports`; municipal: 2 `tbilisi_complaint_*`, 4 `msda_*`, 5
-  `ms_calendar_*`, 4 `ms_infrastructure_*`, 3 `ms_idea_*`; construction / property: 4 `ms_map_*`,
-  `ms_permits_search`, 3 `ms_application_*` (kinds, list, get), 3 `tbilisi_architecture_*`, 2
+  `ms_calendar_*`, 11 `ms_infrastructure_*` (projects/project/statistics/filters + work_types,
+  category_tree, regions, districts, projects_advanced, municipalities, file_url), 3 `ms_idea_*`;
+  construction / property: 11 `ms_map_*` (point_info, search, layers, views + parcel_geometry,
+  layer_info, layer_datasource, distinct_values, layer_features, object_details, result_geometry),
+  `ms_permits_search`, 4 `ms_application_*` (kinds, list, categories, get), 3 `tbilisi_architecture_*`, 2
   `tbilisi_council_*`, 4 `tbilisi_property_*`, 3 `eauction_*`, 5 `tcsa_*`, 4 `kutaisi_*` (documents +
   council sessions/session), `poti_documents`; 7 `companyinfo_*` (search, company, people_search,
   person, lookup, graph, meta); 5 `geostat_*`; 4 `ip_*`;
@@ -1114,7 +1178,8 @@ Ordo is built for *other people's* agents. Route by what the question needs, cit
 | Regulated financial institutions | `nbg_commercial_banks`, `nbg_microbanks`, `nbg_payment_providers`, `nbg_securities_participants`, `nbg_nonbank_register_files` / `nbg_register_xlsx_rows` | `nbg_legal_acts_search`, `nbg_sanctions_search` (AML + supervisory measures), `nbg_sanction_get`; `sanctions_screen` for OFAC/UK/EU/UN named entities |
 | Business discovery, contacts, OSINT | `business_search` | `business_company` → `business_contacts` → `business_dossier`; `business_web_profile`; `business_sources`; `business_health`; `business_dedupe_plan` |
 | A specific person | `person_find` name mode (`first_name` + `last_name`) | read `candidate_identities`, ask/decide who is meant, re-run in number mode (11-digit personal number or 9-digit code); only `id_confirmed` hits may be attributed |
-| Maps, permits, municipal property | `ms_map_point_info`, `ms_permits_search`, `ms_application_*`, `tbilisi_architecture_*`, `tbilisi_council_*`, `eauction_*`, `tcsa_*`, `kutaisi_*`, `poti_documents` | cross-check with `registry_property_*` and the company dossier |
+| Maps, permits, municipal property | `ms_map_point_info`, `ms_map_parcel_geometry`, `ms_map_layer_features` (Tbilisi construction permits 261644; municipal 423446), `ms_permits_search`, `ms_map_object_details`, `ms_application_*`, `tbilisi_architecture_*`, `tbilisi_council_*`, `eauction_*`, `tcsa_*`, `kutaisi_*`, `poti_documents` | cross-check with `registry_property_*` and the company dossier; `ms_map_layer_info`/`layer_datasource`/`distinct_values` to discover layers/fields; `ms_map_result_geometry` for search-object shapes; `ms_application_categories` for document categories |
+| Infrastructure works / municipal projects | `ms_infrastructure_municipalities` → `ms_infrastructure_projects` or `ms_infrastructure_projects_advanced` | `ms_infrastructure_project` (contractor/CPV/docs/geometry); filters `work_types`, `category_tree`, `regions`/`districts`; `ms_infrastructure_file_url` for files; confirm tender on `procurement_*` |
 | Deadlines / state fees | `deadline_calculate` / `deadline_get_rule`; `fee_calculate` / `fee_get_rule` | never from memory; relay the warning and quoted norm |
 | PDF text | `pdf_get_text` / `pdf_search` | an `unreadable` PDF is reported, never quoted |
 

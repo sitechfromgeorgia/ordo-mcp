@@ -452,6 +452,10 @@ def _build():
     return municipal_api.MunicipalInfrastructureAPI(rate_limit=0)
 
 
+def fx_extra(name: str) -> bytes:
+    return (FIX / "build_extra" / name).read_bytes()
+
+
 def test_build_projects_list(monkeypatch):
     seen = _stub(monkeypatch, [fx("build_projects_in_progress_s2.json")])
     res = _build().projects("in_progress", region_ids=[3], address="ღოღობერიძის",
@@ -470,6 +474,16 @@ def test_build_projects_list(monkeypatch):
                                     "address": "ღოღობერიძის", "startDate": "2018-01-01T00:00:00.000Z",
                                     "endDate": "2018-12-31T00:00:00.000Z"}}
     assert req["headers"].get("Origin") == "https://build.municipal.gov.ge"
+
+
+def test_build_projects_legacy_planning_status(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("projects_planning_s2.json")])
+    res = _build().projects("planning", limit=2)
+    assert "error" not in res, res
+    assert res["status"] == "planning" and res["total"] == 13
+    assert res["items"][0]["id"] == 107 and res["items"][0]["status"] == "PLANNING"
+    assert res["items"][0]["status_label"] is None
+    assert seen[0]["body"] == {"data": {"clientId": 41, "status": "PLANNING"}}
 
 
 def test_build_project_detail_keeps_contractor_name_and_code_only(monkeypatch):
@@ -547,6 +561,20 @@ def test_build_price_filter_only_for_finished(monkeypatch):
     assert d["startPrice"] == 100000 and d["endPrice"] == 200000.5 and d["categoryId"] == 3
 
 
+def test_build_projects_subcategory_district_and_work_type_filters(monkeypatch):
+    seen = _stub(monkeypatch, [fx("build_projects_in_progress_s2.json")])
+    _build().projects("in_progress", subcategory_id=10, district_ids=[26, 27],
+                      classificator_id=2, limit=2)
+    d = seen[0]["body"]["data"]
+    assert d["subCategoryId"] == 10 and d["districtIds"] == [26, 27] and d["classificatorId"] == 2
+    seen = _stub(monkeypatch, [])
+    api = _build()
+    for kw in ({"subcategory_id": "x"}, {"district_ids": [0]},
+               {"district_ids": list(range(1, 32))}, {"classificator_id": -1}):
+        assert api.projects(status="finished", **kw)["error_code"] == "bad_input", kw
+    assert seen == []
+
+
 def test_build_filters(monkeypatch):
     seen = _stub(monkeypatch, [fx("build_category_statistic.json"), fx("build_regions.json"),
                                fx("build_customers.json")])
@@ -557,6 +585,274 @@ def test_build_filters(monkeypatch):
     assert seen[0]["body"] == {"data": {"statuses": ["PLANNED", "IN_PROGRESS", "FINISHED"]}}
     assert all(s["url"].endswith("?clientId=41") for s in seen)
     assert api.filters() is res and len(seen) == 3
+
+
+def test_build_work_types_classificators(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("classificators_used.json")])
+    api = _build()
+    res = api.work_types()
+    assert res["total"] == 263 and len(res["items"]) == 263
+    assert res["items"][0] == {
+        "id": 2, "code": "45110000",
+        "name": "შენობის დაშლისა და ნგრევის სამუშაოები და მიწის სამუშაოები",
+        "parent_id": 1, "active": True}
+    req = seen[0]
+    assert req["method"] == "POST"
+    assert req["url"] == "https://api.municipal.gov.ge/build/guest/classificators?clientId=41"
+    assert req["body"] == {"data": {"onlyUsed": True}}
+    assert req["headers"].get("Origin") == "https://build.municipal.gov.ge"
+    assert api.work_types() is res and len(seen) == 1
+
+
+def test_build_work_types_validation_and_errors(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("classificators_used.json")])
+    res = _build().work_types(only_used=False)
+    assert res["only_used"] is False and seen[0]["body"] == {"data": {}}
+
+    _stub(monkeypatch, [b'{"result":{"data":null}}'])
+    assert _build().work_types()["error_code"] == "layout_changed"
+    _stub(monkeypatch, [fx("build_error_status_required.json")])
+    res = _build().work_types()
+    assert res["error_code"] == "api_error" and "warning" in res
+    _stub(monkeypatch, [(500, fx("error_internal_500.json"))])
+    res = _build().work_types()
+    assert res["error_code"] == "http_error" and "warning" in res
+
+    seen = _stub(monkeypatch, [])
+    api = _build()
+    for kw in ({"only_used": "yes"}, {"municipality_id": 0}, {"municipality_id": "x"}):
+        assert api.work_types(**kw)["error_code"] == "bad_input", kw
+    assert seen == []
+
+
+def test_build_category_tree(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("categories_tree.json")])
+    api = _build()
+    res = api.category_tree()
+    assert res["total"] == 13 and res["complete"] is True
+    roots = res["items"]
+    assert len(roots) == 8
+    by_id = {n["id"]: n for n in roots}
+    assert by_id[5] == {"id": 5, "name": "გარე განათება", "description": None, "parent_id": None,
+                        "active": True, "icon": "GG", "map_category_id": 5, "children": []}
+    assert {c["id"] for c in by_id[8]["children"]} == {10, 9, 11, 12, 13}
+    assert all(c["parent_id"] == 8 and c["children"] == [] for c in by_id[8]["children"])
+    assert by_id[3]["name"] == "ხაზობრივი ობიექტები"
+    req = seen[0]
+    assert req["method"] == "POST"
+    assert req["url"] == "https://api.municipal.gov.ge/build/guest/project/categories?clientId=41"
+    assert req["body"] == {"data": {"parentIds": [], "includeSubCategories": True,
+                                    "includeInactive": False},
+                           "paging": {"page": 0, "size": 100}}
+    assert req["headers"].get("Origin") == "https://build.municipal.gov.ge"
+    assert api.category_tree() is res and len(seen) == 1
+
+
+def test_build_category_tree_paging_and_errors(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("categories_tree.json")])
+    _build().category_tree(include_inactive=True)
+    assert seen[0]["body"]["data"]["includeInactive"] is True
+
+    def page(ids, number, total):
+        data = [{"id": i, "name": f"c{i}", "parentId": None, "active": True} for i in ids]
+        return json.dumps({"result": {"data": data,
+                                      "page": {"total": total, "number": number, "size": 100}}}).encode()
+
+    seen = _stub(monkeypatch, [page(range(1, 101), 0, 101), page([101], 1, 101)])
+    res = _build().category_tree()
+    assert res["total"] == 101 and len(res["items"]) == 101 and res["complete"] and len(seen) == 2
+    assert seen[0]["body"]["paging"] == {"page": 0, "size": 100}
+    assert seen[1]["body"]["paging"] == {"page": 1, "size": 100}
+
+    seen = _stub(monkeypatch, [page([1], 0, 3)])
+    res = _build().category_tree()
+    assert res["complete"] is False and "first 1" in res["note"] and len(seen) == 1
+
+    _stub(monkeypatch, [b'{"result":{"data":null}}'])
+    assert _build().category_tree()["error_code"] == "layout_changed"
+    seen = _stub(monkeypatch, [])
+    api = _build()
+    for kw in ({"include_inactive": "yes"}, {"municipality_id": 0}):
+        assert api.category_tree(**kw)["error_code"] == "bad_input", kw
+    assert seen == []
+
+
+def test_build_regions_and_districts(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("regions_roots.json"), fx_extra("regions_districts.json")])
+    api = _build()
+    res = api.regions()
+    assert res["total"] == 10 and len(res["items"]) == 10 and res["parent_ids"] == []
+    assert res["items"][0] == {"id": 4, "name": "ჩუღურეთი", "keyword": "CHUGURETI",
+                               "parent_id": None, "parent_name": None, "is_district": False,
+                               "active": True}
+    assert seen[0]["method"] == "POST"
+    assert seen[0]["url"] == "https://api.municipal.gov.ge/build/guest/regions?clientId=41"
+    assert seen[0]["body"] == {"data": {"parentIds": []}, "paging": {"page": 0, "size": 100}}
+    assert seen[0]["headers"].get("Origin") == "https://build.municipal.gov.ge"
+    dist = api.districts(region_ids=4)
+    assert dist["kind"] == "districts" and dist["parent_ids"] == [4] and dist["total"] == 2
+    assert dist["items"][0] == {"id": 26, "name": "ქვემო ჩუღურეთი", "keyword": "QCHU",
+                                "parent_id": 4, "parent_name": "ჩუღურეთი", "is_district": True,
+                                "active": True}
+    assert seen[1]["body"]["data"] == {"parentIds": [4]}
+    assert api.regions() is res and len(seen) == 2
+
+
+def test_build_regions_validation_and_errors(monkeypatch):
+    seen = _stub(monkeypatch, [])
+    api = _build()
+    for kw in ({"parent_ids": "x"}, {"parent_ids": [0]}, {"parent_ids": list(range(1, 32))},
+               {"page": 0}, {"limit": 101}, {"municipality_id": 0}):
+        assert api.regions(**kw)["error_code"] == "bad_input", kw
+    for kw in ({}, {"region_ids": []}, {"region_ids": ""}, {"region_ids": [0]}):
+        assert api.districts(**kw)["error_code"] == "bad_input", kw
+    assert seen == []
+
+    _stub(monkeypatch, [b'{"result":{"data":{}}}'])
+    assert _build().regions()["error_code"] == "layout_changed"
+    _stub(monkeypatch, [json.dumps({"result": {"data": [],
+                                               "page": {"total": 5, "number": 5, "size": 1}}}).encode()])
+    res = _build().regions(page=6, limit=1)
+    assert res["items"] == [] and res["has_more"] is False and "past the end" in res["note"]
+    _stub(monkeypatch, [(500, fx("error_internal_500.json"))])
+    res = _build().regions()
+    assert res["error_code"] == "http_error" and "warning" in res
+
+
+def test_build_projects_advanced(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("advanced_search_finished.json")])
+    res = _build().projects_advanced(status="finished", classificator_id=2, address="  აგლაძის  ",
+                                     without_tender=True, sort="oldest", limit=2)
+    assert "error" not in res, res
+    assert res["status"] == "finished" and res["sort"] == "oldest"
+    assert res["total"] == 2918 and res["total_pages"] == 1459 and res["has_more"]
+    it = res["items"][0]
+    assert it["id"] == 12021 and it["status"] == "FINISHED" and it["status_label"] == "დასრულებული"
+    assert it["category"] == "სარეკრეაციო და გამწვანებული ტერიტორიები" and it["category_id"] == 4
+    assert it["subcategory"] is None and it["subcategory_id"] is None
+    assert it["executor_company"] == {"name": "შპს კვადრელი", "id_code": "204555793"}
+    assert it["tender"]["number"] == "NAT230000219"
+    assert it["tender"]["contractor"] == {"name": "შპს კვადრელი", "id_code": "204555793"}
+    assert it["work_start"] == "2023-04-15" and it["finished_on"] == "2023-07-15"
+    assert it["regions"] == [] and it["districts"] == []
+    assert it["url"] == "https://build.municipal.gov.ge/project-details/12021?clientId=41"
+    req = seen[0]
+    assert req["method"] == "POST"
+    assert req["url"] == "https://api.municipal.gov.ge/build/guest/projects/advanced-search?clientId=41"
+    assert req["body"] == {"data": {"clientId": 41, "status": "FINISHED", "classificatorId": 2,
+                                    "address": "აგლაძის", "withoutTender": True},
+                           "paging": {"page": 0, "size": 2},
+                           "sort": [{"property": "id", "direction": "ASC"}]}
+    assert req["headers"].get("Origin") == "https://build.municipal.gov.ge"
+    _no_personal(res)
+    assert "synthetic" not in json.dumps(res, ensure_ascii=False)
+
+
+def test_build_projects_advanced_filters_and_errors(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("advanced_search_no_tender.json")])
+    res = _build().projects_advanced(without_tender=True, limit=2)
+    assert res["status"] == "all" and res["total"] == 65
+    assert res["items"][0]["id"] == 2393 and res["items"][0]["tender"] is None
+    assert res["items"][1]["executor_company"] == {"name": "შპს დაგი", "id_code": "205022134"}
+    assert seen[0]["body"]["data"] == {"clientId": 41, "withoutTender": True}
+    assert seen[0]["body"]["sort"] == [{"property": "id", "direction": "DESC"}]
+
+    seen = _stub(monkeypatch, [fx_extra("advanced_search_in_progress.json")])
+    res = _build().projects_advanced(status="in_progress", sort="status_desc", limit=2)
+    assert res["status"] == "in_progress" and res["items"][0]["id"] == 99
+    assert res["items"][0]["status_label"] == "მიმდინარე"
+    assert seen[0]["body"]["data"] == {"clientId": 41, "status": "IN_PROGRESS"}
+    assert seen[0]["body"]["sort"] == [{"property": "status", "direction": "DESC"}]
+
+    seen = _stub(monkeypatch, [fx_extra("advanced_search_planning.json")])
+    res = _build().projects_advanced(status="planning", limit=8)
+    assert res["status"] == "planning" and res["total"] == 8
+    assert res["items"][0]["id"] == 4327 and res["items"][0]["status"] == "PLANNING"
+    assert res["items"][0]["status_label"] is None
+    assert seen[0]["body"]["data"] == {"clientId": 41, "status": "PLANNING"}
+
+    seen = _stub(monkeypatch, [])
+    api = _build()
+    for kw in ({"status": "done"}, {"municipality_id": 0}, {"classificator_id": 0},
+               {"address": "x"}, {"without_tender": "yes"}, {"sort": "address"},
+               {"page": 0}, {"limit": 51}):
+        assert api.projects_advanced(**kw)["error_code"] == "bad_input", kw
+    assert seen == []
+
+    _stub(monkeypatch, [b'{"result":{"data":null}}'])
+    assert _build().projects_advanced()["error_code"] == "layout_changed"
+    _stub(monkeypatch, [(400, fx("build_error_status_required.json"))])
+    res = _build().projects_advanced()
+    assert res["error_code"] == "bad_input" and "warning" in res
+
+
+def test_build_municipalities(monkeypatch):
+    seen = _stub(monkeypatch, [fx_extra("municipalities_static.json")])
+    api = _build()
+    res = api.municipalities()
+    assert res["total"] == 65 and len(res["items"]) == 65
+    ids = [i["client_id"] for i in res["items"]]
+    assert ids == sorted(ids) and 41 in ids
+    assert next(i for i in res["items"] if i["client_id"] == 41) == {
+        "client_id": 41, "name": "თბილისის",
+        "full_name": "ქალაქ თბილისის მუნიციპალიტეტის მერია"}
+    assert all(set(i) == {"client_id", "name", "full_name"} for i in res["items"])
+    req = seen[0]
+    assert req["method"] == "GET"
+    assert req["url"] == "https://build.municipal.gov.ge/assets/data/municipalities/municipalities.json"
+    assert req["headers"].get("Origin") == "https://build.municipal.gov.ge"
+    assert api.municipalities() is res and len(seen) == 1
+
+
+def test_build_municipalities_errors(monkeypatch):
+    _stub(monkeypatch, [b'{"foo":{"name":"x"}}'])
+    assert _build().municipalities()["error_code"] == "layout_changed"
+    _stub(monkeypatch, [b'[]'])
+    assert _build().municipalities()["error_code"] == "layout_changed"
+    _stub(monkeypatch, [(500, fx("error_internal_500.json"))])
+    res = _build().municipalities()
+    assert res["error_code"] == "http_error" and "warning" in res
+
+
+def test_build_project_extended_map_and_file_fields(monkeypatch):
+    _stub(monkeypatch, [fx("build_project_29.json")])
+    it = _build().project(29)["item"]
+    shape = "6687cca1bb37d20bc5237267"
+    assert it["map_object_id"] == "1681" and it["map_category_id"] == 3
+    assert it["shape_file_url"] == f"https://api.municipal.gov.ge/storage/download/promise/main/{shape}"
+    assert it["shape_file_name"] == "029-Build.zip"
+    doc = next(d for d in it["documents"] if d["kind"] == "shape")
+    assert doc["url"] == it["shape_file_url"] and doc["name"] == "029-Build.zip"
+    assert it["subcategory_id"] is None and it["executor_company"] is None
+
+
+def test_build_executor_company_and_file_url(monkeypatch):
+    api = _build()
+    assert api._executor("204555793, შპს X") == {"name": "შპს X", "id_code": "204555793"}
+    p = api._executor("01001012345, ი/მ X")
+    assert p["id_code"] is None and "id_code_withheld" in p
+    assert "01001012345" not in json.dumps(p)
+    assert api._executor(None) is None and api._executor("no id, name") is None
+    seen = _stub(monkeypatch, [])
+    fid = "64B7D8352B577221E74F6F2F"
+    res = api.file_url(fid)
+    assert res["file_id"] == fid.lower()
+    assert res["url"] == f"https://api.municipal.gov.ge/storage/download/promise/main/{fid.lower()}"
+    for bad in ("", "abc", "0" * 23, 123):
+        assert api.file_url(bad)["error_code"] == "bad_input"
+    assert seen == []
+
+
+def test_build_extra_fixtures_are_sanitized():
+    import re
+    for f in sorted((FIX / "build_extra").glob("*.json")):
+        text = f.read_text(encoding="utf-8")
+        for num in re.findall(r'"(\d{11})"', text):
+            assert num == "00000000000", (f.name, num)
+        for mail in re.findall(r'[\w.+-]+@[\w-]+\.[\w.]+', text):
+            assert mail.endswith("example.invalid"), (f.name, mail)
+        for phone in re.findall(r'"(?:phone|phoneNumber)":"([^"]*)"', text):
+            assert phone in ("", "500000000"), (f.name, phone)
 
 
 # ── idea.municipal.gov.ge (MS IDEA) ─────────────────────────────

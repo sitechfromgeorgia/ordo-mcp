@@ -197,10 +197,14 @@ app = FastMCP(
         "entities, audit and group data, public-interest entities, statistics, size-category "
         "calculator), public procurement (procurement_*: tenders, bids, contracts and payments, "
         "simplified purchases, consent requests, annual plans, organisations, CPV, guidance; drc_*; "
-        "construction_prices_*), municipal platforms (tbilisi_complaint_*, ms_infrastructure_*, "
+        "construction_prices_*), municipal platforms (tbilisi_complaint_*, ms_infrastructure_* "
+        "incl. advanced search/work types/categories/regions/districts/municipalities, "
         "ms_idea_*, ms_calendar_*, msda_* - filter by municipality id), construction and urban "
-        "planning (ms_map_point_info = what is at a point / cadastral code; ms_permits_search = "
-        "permits of any municipality; ms_application_get = one case with drawings; "
+        "planning (ms_map_point_info = what is at a point / cadastral code; ms_map_parcel_geometry "
+        "+ ms_map_layer_features = issued construction permits intersecting a parcel/bbox, "
+        "including Tbilisi layer 261644 and municipal layer 423446; ms_map_object_details = one "
+        "layer record; ms_permits_search = permits of any municipality; ms_application_list/"
+        "categories/get = public applications with decoded status/result labels and drawings; "
         "tbilisi_architecture_* = Tbilisi permits and decisions; tcsa_* = special-importance "
         "objects), municipal property and acts (eauction_*, tbilisi_property_*, tbilisi_council_*, "
         "kutaisi_documents, poti_documents), deadline and state-fee "
@@ -1297,14 +1301,18 @@ def ms_calendar_event(event_id: str) -> dict:
     return ms_calendar.event(event_id)
 
 
-@app.tool(description="MS INFRASTRUCTURE (build.municipal.gov.ge): a municipality's infrastructure works (roads, water/sewer lines, yards, ...). status is required: planned, in_progress or finished. Filters: category_id / region_ids (ms_infrastructure_filters), address words, date_from/date_to (project end date), price_from/price_to GEL (finished only). Rows give the tender number + procurement URL, customer, dates; prices and contractor via ms_infrastructure_project. municipality_id: Tbilisi 41 (see ms_calendar_municipalities).")
+@app.tool(description="MS INFRASTRUCTURE (build.municipal.gov.ge): a municipality's infrastructure works (roads, water/sewer lines, yards, ...). status is required: planned, in_progress, finished or legacy planning (PLANNING). Filters: category_id / subcategory_id (ms_infrastructure_category_tree), region_ids (ms_infrastructure_regions), district_ids (ms_infrastructure_districts), classificator_id / work type (ms_infrastructure_work_types), address words, date_from/date_to (active stage end date), price_from/price_to GEL (finished only). Rows give the tender number + procurement URL, customer, dates; prices and contractor via ms_infrastructure_project. municipality_id: Tbilisi 41 (see ms_infrastructure_municipalities / ms_calendar_municipalities). For cross-status/classificator/without-tender search use ms_infrastructure_projects_advanced.")
 def ms_infrastructure_projects(status: str, municipality_id: int = 41, category_id: int = 0,
                                region_ids: list[int] | None = None, address: str = "", date_from: str = "",
                                date_to: str = "", price_from: float | None = None,
-                               price_to: float | None = None, page: int = 1, limit: int = 20) -> dict:
+                               price_to: float | None = None, page: int = 1, limit: int = 20,
+                               subcategory_id: int = 0, district_ids: list[int] | None = None,
+                               classificator_id: int = 0) -> dict:
     return ms_infra.projects(status, municipality_id=municipality_id, category_id=category_id,
                              region_ids=region_ids, address=address, date_from=date_from, date_to=date_to,
-                             price_from=price_from, price_to=price_to, page=page, limit=limit)
+                             price_from=price_from, price_to=price_to, page=page, limit=limit,
+                             subcategory_id=subcategory_id, district_ids=district_ids,
+                             classificator_id=classificator_id)
 
 
 @app.tool(description="One MS INFRASTRUCTURE project in full: tender number/URL/dates, estimated and contract price, money left, contractor (name + company code), CPV code, agreement number, final price, photos, documents (contract, cost estimates, defect act, form 2, acceptance act, shapefile - whatever was uploaded; read PDFs with pdf_get_text), geometry_wkt (WGS84) and the tender's CPV work types. Confirm prices/contractor on the tender page (tender.url).")
@@ -1317,9 +1325,50 @@ def ms_infrastructure_statistics(municipality_id: int = 41) -> dict:
     return ms_infra.statistics(municipality_id=municipality_id)
 
 
-@app.tool(description="Filter values for ms_infrastructure_projects: categories with project counts, regions (Tbilisi districts) and customers (ordering bodies) of a municipality.")
+@app.tool(description="Filter values for ms_infrastructure_projects: categories with project counts, regions (Tbilisi districts) and customers (ordering bodies) of a municipality. For detailed category hierarchy use ms_infrastructure_category_tree; regions/districts via ms_infrastructure_regions/districts; work types via ms_infrastructure_work_types.")
 def ms_infrastructure_filters(municipality_id: int = 41) -> dict:
     return ms_infra.filters(municipality_id=municipality_id)
+
+
+@app.tool(description="MS INFRASTRUCTURE work types (CPV classificators) for a municipality: {id, code, name, parent_id, active}. only_used=True returns the types used on the municipality's projects; false returns the full CPV tree. Use id as classificator_id in ms_infrastructure_projects / ms_infrastructure_projects_advanced.")
+def ms_infrastructure_work_types(municipality_id: int = 41, only_used: bool = True) -> dict:
+    return ms_infra.work_types(municipality_id=municipality_id, only_used=only_used)
+
+
+@app.tool(description="MS INFRASTRUCTURE project category tree of a municipality: nested [{id, name, description, parent_id, active, icon, map_category_id, children}]. include_inactive=True also lists inactive categories. Use category id for ms_infrastructure_projects(category_id=...) or a child id for subcategory_id.")
+def ms_infrastructure_category_tree(municipality_id: int = 41, include_inactive: bool = False) -> dict:
+    return ms_infra.category_tree(municipality_id=municipality_id, include_inactive=include_inactive)
+
+
+@app.tool(description="MS INFRASTRUCTURE regions (top-level municipality districts/raioni) or, with parent_ids=[region_id...], their child districts: [{id, name, keyword, parent_id, parent_name, is_district, active}], paged. Use returned ids in ms_infrastructure_projects(region_ids=...) / district_ids=... or ms_infrastructure_districts(region_ids=...).")
+def ms_infrastructure_regions(municipality_id: int = 41, parent_ids: list[int] | None = None,
+                              page: int = 1, limit: int = 100) -> dict:
+    return ms_infra.regions(municipality_id=municipality_id, parent_ids=parent_ids, page=page, limit=limit)
+
+
+@app.tool(description="MS INFRASTRUCTURE child districts of one or more regions: pass region_ids (id(s) from ms_infrastructure_regions). Returns items with parent_id/parent_name; use ids as district_ids in ms_infrastructure_projects.")
+def ms_infrastructure_districts(municipality_id: int = 41, region_ids: list[int] | None = None) -> dict:
+    return ms_infra.districts(municipality_id=municipality_id, region_ids=region_ids)
+
+
+@app.tool(description="MS INFRASTRUCTURE advanced project search: status optional ('' = all statuses, or planned/in_progress/finished/planning); filters classificator_id (work type), address words, without_tender=True (projects without tender), municipality_id. sort: newest, oldest, status_desc, status_asc. Rows are lighter than project(id) — open with ms_infrastructure_project for prices/docs/contractor/geometry.")
+def ms_infrastructure_projects_advanced(status: str = "", municipality_id: int = 41,
+                                        classificator_id: int | None = None, address: str = "",
+                                        without_tender: bool | None = None, sort: str = "newest",
+                                        page: int = 1, limit: int = 20) -> dict:
+    return ms_infra.projects_advanced(status=status, municipality_id=municipality_id,
+                                      classificator_id=classificator_id, address=address,
+                                      without_tender=without_tender, sort=sort, page=page, limit=limit)
+
+
+@app.tool(description="MS INFRASTRUCTURE municipality/client list (65 entries from the site's public JSON): client_id, name, full_name. Use client_id as municipality_id in all ms_infrastructure_* tools.")
+def ms_infrastructure_municipalities() -> dict:
+    return ms_infra.municipalities()
+
+
+@app.tool(description="Public download URL for a 24-character hex storage file id (project documents/images/shapefiles) on MS INFRASTRUCTURE. The anonymous URL is https://api.municipal.gov.ge/storage/download/promise/main/{id}; no network call is made. Use with PDF tools for document text.")
+def ms_infrastructure_file_url(file_id: str) -> dict:
+    return ms_infra.file_url(file_id)
 
 
 @app.tool(description="MS IDEA (idea.municipal.gov.ge): citizens' petitions to a municipality with status and signature counts. status: voting, in_review, agreed, rejected, failed, blocked ('' = all public). Filters: category_id (ms_idea_categories), keyword, petition_id, date_from/date_to (creation, YYYY-MM-DD). sort: newest, oldest, most_signed. author_id = all petitions of one author (id from an item's author.id or ms_idea_authors). Each item carries author {id, name, url} as the site shows it; author.id is the platform's account id - the reliable 'same author' key (a name alone is not). include_personal=True adds the author's personal number, birth date, phone and e-mail - data the API carries but the site does NOT display (private citizens): use it only for a concrete research question (confirming identity via person_find number mode, linking accounts that share a contact) and never print those values in output meant for publication.")
@@ -1361,6 +1410,43 @@ def ms_map_views(municipality: str = "") -> dict:
     return ms_maps.views(municipality=municipality)
 
 
+@app.tool(description="MS MAPS registered parcel geometry from the map's public unified search: cadastral_code -> WKT geometry, geometry_type, bbox, centre lon/lat, registration_no, app_id, map_url. Use the returned WKT polygon with ms_map_layer_features(polygon=...) to find permits intersecting an entire parcel (a point inside the parcel can miss a permit polygon).")
+def ms_map_parcel_geometry(cadastral_code: str) -> dict:
+    return ms_maps.parcel_geometry(cadastral_code)
+
+
+@app.tool(description="MS MAPS one layer from the live tree plus public layer metadata (owner, last update, WMS URL, layer filter). Use layer_datasource(layer['dataset_id']) for fields and geometry types, and layer_features(layer_id) to query features. Unknown id -> not_found.")
+def ms_map_layer_info(layer_id: int) -> dict:
+    return ms_maps.layer_info(layer_id)
+
+
+@app.tool(description="MS MAPS public datasource metadata (/lr-ds/{id}): table name, geometry column, fields and geometry types. External datastores (Tbilisi Architecture / NAPR) may answer partial with fields_error — an empty list is not 'no fields' there.")
+def ms_map_layer_datasource(lr_ds_id: int) -> dict:
+    return ms_maps.layer_datasource(lr_ds_id)
+
+
+@app.tool(description="Distinct values of one column of a public MS MAPS datasource (for building layer_features field+value filters): returns values with total/returned/truncated; contact details and 11-digit numbers are scrubbed. Validate the field name via ms_map_layer_datasource first.")
+def ms_map_distinct_values(lr_ds_id: int, field: str, limit: int = 100) -> dict:
+    return ms_maps.distinct_values(lr_ds_id, field, limit=limit)
+
+
+@app.tool(description="MS MAPS features of ONE public layer inside bbox ('lon_min,lat_min,lon_max,lat_max'), simple WKT polygon (e.g. ms_map_parcel_geometry()['geometry']), and/or one field+value equality. Construction permits: Tbilisi layer 261644 (TBILISI_ARCHITECTURE, city public WFS; statuses: DOCUMENT_STATUS_ID 1 თანხმობა/approved, 2 უარყოფა/refused, 7 შუალედური; no AR numbers — use ms_map_point_info/ms_map_search/tbilisi_architecture_search) and municipal layer 423446 (UNIVERSAL_INTEGRATION; opens with ms_map_object_details(layer_id, obj_pk) -> ms_application_get(case_id)). bbox/polygon/field+value required; limit 1..100, page 1-based. NAPR/external WMS layers -> not_supported. Geometry omitted; lon/lat is mean of vertices. Layer theory/caveats: reference map, official document prevails.")
+def ms_map_layer_features(layer_id: int, bbox: str = "", polygon: str = "", field: str = "",
+                          value: str | int | float = "", limit: int = 20, page: int = 1) -> dict:
+    return ms_maps.layer_features(layer_id, bbox=bbox, polygon=polygon, field=field, value=value,
+                                  limit=limit, page=page)
+
+
+@app.tool(description="MS MAPS one object of a layer by layer_id + obj_pk (the WFS feature 'id' / objectid for MS_MAPS and UNIVERSAL_INTEGRATION layers): attributes with contact/personal data scrubbed; geometry/attachment blobs omitted. Use the result's case_id / ids with ms_application_get; Tbilisi ARCHITECTURE layers are external and return nothing here (use tbilisi_architecture_search).")
+def ms_map_object_details(layer_id: int, obj_pk: int) -> dict:
+    return ms_maps.object_details(layer_id, obj_pk)
+
+
+@app.tool(description="Geometry (WKT list, bbox, centre, map_url) for ONE map-object item from ms_map_search()['map_objects'] (or the raw msMapsSearchResult object): pass the item dict as returned. Works for MS_MAPS source objects; returns an error for item shapes the geometry endpoint rejects.")
+def ms_map_result_geometry(result: dict) -> dict:
+    return ms_maps.search_result_geometry(result)
+
+
 @app.tool(description="The kinds of municipal applications drawn on MS MAPS (32: construction permit, land-use conditions / GAP, class I objects, legalisation, outdoor advertising, commissioning, fines, enforcement, zonal agreement ...) with the group id used as 'kind' in ms_permits_search.")
 def ms_application_kinds() -> dict:
     return ms_maps.kinds()
@@ -1375,16 +1461,25 @@ def ms_permits_search(municipality_id: int = 0, kind: str = "", cadastral_code: 
                                   document_no=document_no, street=street, page=page, limit=limit)
 
 
-@app.tool(description="Public register of online applications to a municipality (letters.ms.gov.ge; Batumi ~27,000, Tbilisi ~150,000), newest first: number, registration date, deadline, status, categories (e.g. construction permit), whether answered, applicant type and organisation. The only server filter is document_no. A private applicant's name is returned only with include_personal=True (private citizens - use for a concrete research question, do not print in output meant for publication).")
+@app.tool(description="Public register of applications to municipalities (letters.ms.gov.ge; Tbilisi ~150k, Batumi ~27k, all ~308k), newest first by default: number, registration date, deadline, decoded status/result labels+codes (document_status_label/code, result_type_label/code, incoming_type, direction_group), categories (e.g. construction permit), whether answered, applicant type and organisation. Filters: municipality_id (41 Tbilisi, 2715 Batumi, …), municipality_ids='all' or list of ids (server-side union; overrides municipality_id), exact document_no only; sort desc/asc. Private applicant names only with include_personal=True (never print in publication output). Status/date/category filters are ignored by the public API and not offered; use ms_map_layer_features / ms_application_get for more.")
 def ms_application_list(municipality_id: int = 41, document_no: str = "", page: int = 1, limit: int = 20,
-                        include_personal: bool = False) -> dict:
+                        include_personal: bool = False, municipality_ids: str | list[int] | None = None,
+                        sort: str = "desc") -> dict:
     return ms_letters.list(municipality_id=municipality_id, document_no=document_no, page=page,
-                           limit=limit, include_personal=include_personal)
+                           limit=limit, include_personal=include_personal, municipality_ids=municipality_ids,
+                           sort=sort)
 
 
-@app.tool(description="One municipal application case (case_id from ms_permits_search / ms_map_point_info / ms_application_list): status, the chain of documents incl. the municipality's answer, form fields (object, address, cadastral code), fees and the attached FILES with download URLs - architectural drawings, schedules, the signed municipal answer (read PDFs with pdf_get_text). document_id picks another document of the case. Identity documents and powers of attorney are never listed; applicant / owner names, original file names and the applicant's own application PDF only with include_personal=True.")
-def ms_application_get(case_id: int, document_id: int = 0, include_personal: bool = False) -> dict:
-    return ms_letters.get(case_id, document_id=document_id, include_personal=include_personal)
+@app.tool(description="Public category catalogue of a municipality's applications (letters.ms.gov.ge /ms/categories/flat): top-level with parent_id=0 or children of a categoryTemplateId; names, translation keys, service_type (MUNICIPAL_SERVICE / DISTRICT_GOVERNMENT / ORGANIZATION), children_count, breadcrumbs. One request, no recursive crawl.")
+def ms_application_categories(municipality_id: int = 41, parent_id: int = 0, is_docflow: int = 1) -> dict:
+    return ms_letters.categories(municipality_id=municipality_id, parent_id=parent_id, is_docflow=is_docflow)
+
+
+@app.tool(description="One municipal application case (case_id from ms_permits_search / ms_map_point_info / ms_application_list): decoded case/document status and result labels+codes, the chain of documents incl. the municipality's answer (incoming_type, direction_group, parent_document_id), form fields (object, address, cadastral code), fees and attached FILES with download URLs - architectural drawings, schedules, the signed municipal answer (read PDFs with pdf_get_text). Pick a document by document_id or document_no (exact number from the chain). Identity documents and powers of attorney never listed; applicant/owner names, original file names, applicant PDF only with include_personal=True; answerDocumentValues HTML is never returned.")
+def ms_application_get(case_id: int, document_id: int = 0, include_personal: bool = False,
+                       document_no: str = "") -> dict:
+    return ms_letters.get(case_id, document_id=document_id, include_personal=include_personal,
+                          document_no=document_no)
 
 
 @app.tool(description="Tbilisi Architecture Service public search (docs.tbilisi.gov.ge/architect; ~500,000 applications since 2012): construction permits, project approvals, land-use conditions (GAP), legalisation - with the decision text. Filters: document_no (AR...), decision_no, cadastral_code, applicant_first_name + applicant_last_name (both needed unless another filter is given; rows are match name_only - a name match is not an identity match), architect, date_from/date_to (application date), issued_from/issued_to (decision date), status (tbilisi_architecture_filters; 'all' = every public status), building_class 2, 3 or 4. 25 rows per page, exact total, the site's own order (no sort). Rows: number, dates, status, address, case kind / category / class / stages, handling official, decision_text, decision_pdf_url. Dates YYYY-MM-DD.")

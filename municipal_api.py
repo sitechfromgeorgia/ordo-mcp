@@ -1163,6 +1163,15 @@ BUILD_WARNING = {
     "agent_instruction": ("Cite the project page URL; for prices and the contractor confirm on the tender "
                           "page before relying on them."),
 }
+# the SPA's client selector: a static public JSON keyed by clientId (65 municipalities, live 2026-12-23)
+BUILD_MUNICIPALITIES_URL = BUILD_SITE + "/assets/data/municipalities/municipalities.json"
+# advanced-search sort keys verified live (id and status accept both directions; other properties fail)
+BUILD_ADVANCED_SORTS = {"newest": ("id", "DESC"), "oldest": ("id", "ASC"),
+                        "status_desc": ("status", "DESC"), "status_asc": ("status", "ASC")}
+# both project endpoints also accept a legacy PLANNING status (13 rows on the list, 8 on
+# advanced-search for Tbilisi, live 2026-12-23), distinct from PLANNED (3 rows); the site's
+# status filter has no PLANNING key/label, so it is not in filters()/statistics().
+BUILD_PROJECT_STATUSES = {**BUILD_STATUSES, "planning": "PLANNING"}
 
 
 # project detail: (stage, source block, [(file-id field, label)]) — files the municipality uploaded
@@ -1195,6 +1204,9 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
     BINDING = "information entered by the municipality — not an administrative act"
     WARNING = BUILD_WARNING
     MAX_LIMIT = 50
+    REGIONS_MAX_LIMIT = 100
+    CATEGORY_PAGE_SIZE = 100
+    CATEGORY_MAX_PAGES = 4
     LIST_TTL = 6 * 3600
 
     @staticmethod
@@ -1214,6 +1226,25 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
         if len(idn) == 9:
             out["id_code"] = idn
         elif idn:
+            out["id_code_withheld"] = "not a 9-digit company code (possibly an individual's personal number)"
+        return out
+
+    @staticmethod
+    def _executor(raw) -> Optional[dict]:
+        """'204555793, შპს ...' (executorCompany) → {name, id_code}; only a 9-digit code is kept."""
+        if not isinstance(raw, str):
+            return None
+        m = re.match(r"^\s*(\d{5,15})\s*,\s*(.+?)\s*$", raw)
+        if not m:
+            return None
+        idn = m.group(1)
+        name = re.sub(r"\s+", " ", m.group(2)).strip()
+        if not name:
+            return None
+        out = {"name": name, "id_code": None}
+        if len(idn) == 9:
+            out["id_code"] = idn
+        else:
             out["id_code_withheld"] = "not a 9-digit company code (possibly an individual's personal number)"
         return out
 
@@ -1241,6 +1272,18 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
             return out
 
         tnum = str(tender.get("number") or "").strip() or None
+        map_id = p.get("mapObjectId")
+        if isinstance(map_id, bool) or not isinstance(map_id, (str, int)) or map_id == "":
+            map_id = None
+        elif isinstance(map_id, int):
+            map_id = str(map_id)
+        map_cat = cat.get("mapCategoryId")
+        if not isinstance(map_cat, int) or isinstance(map_cat, bool):
+            map_cat = None
+        shape_url = _file_url(p.get("shapeFileId"))
+        shape_name = _clean_name(p.get("shapeFileName"))
+        exec_raw = (prog.get("executorCompany") or fin.get("executorCompany")
+                    or plan.get("executorCompany") or planning.get("executorCompany"))
         item = self._item(
             id=pid, title=(p.get("address") or "").strip() or f"project {pid}",
             date=_georgia_date(fin.get("endDate") or prog.get("endDate") or prog.get("startDate")) or "",
@@ -1252,8 +1295,11 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
             address=(p.get("address") or "").strip() or None,
             description=_ge_text(p.get("description"), None if full else 500) or None,
             category=cat.get("name"), category_id=cat.get("id"),
-            subcategory=sub.get("name") or None,
+            subcategory=sub.get("name") or None, subcategory_id=sub.get("id"),
             customer=((plan.get("customer") or {}).get("name") if isinstance(plan.get("customer"), dict) else None),
+            executor_company=self._executor(exec_raw),
+            map_object_id=map_id, map_category_id=map_cat,
+            shape_file_url=shape_url, shape_file_name=shape_name,
             work_start=_georgia_date(prog.get("startDate")), work_end_planned=_georgia_date(prog.get("endDate")),
             finished_on=_georgia_date(fin.get("endDate")),
             final_price=_num(fin.get("price")),
@@ -1286,8 +1332,12 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
                 for key, label in fields:
                     u = _file_url(blk.get(key))
                     if u:
-                        docs.append({"stage": stage, "kind": key[:-6] if key.endswith("FileId") else key,
-                                     "label": label, "url": u})
+                        doc = {"stage": stage, "kind": key[:-6] if key.endswith("FileId") else key,
+                               "label": label, "url": u}
+                        nm = _clean_name(blk.get(key[:-2] + "Name")) if key.endswith("FileId") else None
+                        if nm:
+                            doc["name"] = nm
+                        docs.append(doc)
             item["documents"] = docs
             item["work_types"] = [{"code": c.get("code"), "name": c.get("name")}
                                   for c in (tender.get("classificators") or [])
@@ -1302,16 +1352,25 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
     def projects(self, status: str, municipality_id: int = 41, category_id: int = 0,
                  region_ids: Optional[list] = None, address: str = "", date_from: str = "",
                  date_to: str = "", price_from: Optional[float] = None, price_to: Optional[float] = None,
-                 page: int = 1, limit: int = 20) -> dict:
+                 page: int = 1, limit: int = 20, subcategory_id: int = 0,
+                 district_ids: Optional[list] = None, classificator_id: int = 0) -> dict:
         """
-        Projects with one status (the API requires it): "planned", "in_progress", "finished".
+        Projects with one status (the API requires it): "planned", "in_progress", "finished",
+        plus the legacy "planning" status (PLANNING; accepted by the API but absent from the
+        site's filter and from filters()/statistics(); status_label is None).
 
-        municipality_id: the platform's client id (Tbilisi 41; see calendar_municipalities).
-        category_id: from filters(); region_ids: Tbilisi district ids from filters().
-        address: words of the street / place. date_from / date_to: YYYY-MM-DD (observed to filter
-        on the date the project ended / is due to end). price_from / price_to: GEL, only with status
-        "finished" (the site enables them there only; final price). page: 1-based; limit 1..50.
-        List rows carry no prices and no contractor — project(id) has them.
+        municipality_id: the platform's client id (Tbilisi 41; see municipalities()).
+        category_id: from filters(); subcategory_id: from category_tree() children;
+        region_ids: Tbilisi raioni ids from regions(); district_ids: child district ids from
+        districts() (both accept up to 30 ids); classificator_id: work_types() id (classified
+        live as working on the list endpoint). address: words of the street / place.
+        date_from / date_to: YYYY-MM-DD. Verified live 2026-12-23: the date filter applies to the
+        active stage's end date (inProgressStageInfo.endDate for in_progress,
+        finishedStageInfo.endDate for finished; a 2023 range matched no planned projects).
+        price_from / price_to: GEL, only with status "finished" (the site enables them there only;
+        final price; the backend accepts them for other statuses too but list rows carry no price
+        to verify what is matched). page: 1-based; limit 1..50.
+        List rows carry no prices and no contractor — project(id) has them (plus executor_company).
         Order: the API's (oldest project id first).
 
         Returns {source, status, municipality_id, total, total_pages, page, page_size, has_more,
@@ -1320,9 +1379,9 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
         tender {number, url, …} (list rows carry number + url only), regions, districts, image,
         url (project page), api_url.
         """
-        st = BUILD_STATUSES.get(str(status or "").strip().lower())
+        st = BUILD_PROJECT_STATUSES.get(str(status or "").strip().lower())
         if not st:
-            return self._fail(f"status must be one of {sorted(BUILD_STATUSES)}, got {status!r}")
+            return self._fail(f"status must be one of {sorted(BUILD_PROJECT_STATUSES)}, got {status!r}")
         cid = self._client(municipality_id)
         if not cid:
             return self._fail(f"municipality_id must be a positive integer, got {municipality_id!r}")
@@ -1336,6 +1395,19 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
             if len(rids) > 30 or not all(_is_int(r) for r in rids):
                 return self._fail("region_ids must be a list of up to 30 positive integers")
             data["regionIds"] = list(rids)
+        if subcategory_id:
+            if not _is_int(subcategory_id):
+                return self._fail(f"subcategory_id must be a positive integer, got {subcategory_id!r}")
+            data["subCategoryId"] = subcategory_id
+        if district_ids:
+            dids = district_ids if isinstance(district_ids, (list, tuple)) else [district_ids]
+            if len(dids) > 30 or not all(_is_int(d) for d in dids):
+                return self._fail("district_ids must be a list of up to 30 positive integers")
+            data["districtIds"] = list(dids)
+        if classificator_id:
+            if not _is_int(classificator_id):
+                return self._fail(f"classificator_id must be a positive integer, got {classificator_id!r}")
+            data["classificatorId"] = classificator_id
         address = re.sub(r"\s+", " ", str(address or "")).strip()
         if address:
             if not 2 <= len(address) <= 100:
@@ -1471,6 +1543,261 @@ class MunicipalInfrastructureAPI(_MunicipalBase):
                "customers": [{"id": c.get("id"), "name": c.get("name")} for c in lists[2] if isinstance(c, dict)],
                "statuses": sorted(BUILD_STATUSES), "warning": self.WARNING}
         return self._store(("filters", cid), out)
+
+    def work_types(self, municipality_id: int = 41, only_used: bool = True) -> dict:
+        """CPV work types (classificators) for a municipality: {id, code, name, parent_id, active}.
+        only_used=True (the site's filter default) returns the 263 work types used on projects;
+        only_used=False returns the full CPV tree (1614 entries, live 2026-12-23). One request,
+        cached 6 h. The API requires clientId in the query string, not the body."""
+        cid = self._client(municipality_id)
+        if not cid:
+            return self._fail(f"municipality_id must be a positive integer, got {municipality_id!r}")
+        if not isinstance(only_used, bool):
+            return self._fail(f"only_used must be true or false, got {only_used!r}")
+        key = ("work_types", cid, only_used)
+        hit = self._cached(key, self.LIST_TTL)
+        if hit is not None:
+            return hit
+        body = {"data": {"onlyUsed": True}} if only_used else {"data": {}}
+        res = self._call("/build/guest/classificators", params={"clientId": cid}, body=body)
+        if "error" in res:
+            return {**res, "warning": self.WARNING}
+        rows = self._data(res)
+        if not isinstance(rows, list):
+            return self._fail("classificators answer has no result.data list — layout changed", "layout_changed")
+        items = [{"id": c.get("id"), "code": c.get("code"), "name": c.get("name"),
+                  "parent_id": c.get("parentId"),
+                  "active": c.get("active") if isinstance(c.get("active"), bool) else None}
+                 for c in rows if isinstance(c, dict) and c.get("id") is not None]
+        pg = (res.get("result") or {}).get("page") or {}
+        total = pg.get("total") if isinstance(pg, dict) and isinstance(pg.get("total"), int) else len(items)
+        return self._store(key, {"source": "build.municipal.gov.ge", "municipality_id": cid,
+                                 "only_used": only_used, "total": total, "items": items,
+                                 "warning": self.WARNING})
+
+    def category_tree(self, municipality_id: int = 41, include_inactive: bool = False) -> dict:
+        """Project categories as a nested tree: [{id, name, description, parent_id, active,
+        icon, map_category_id, children: [...]}]. One request per page (100 rows, at most 4
+        pages), cached 6 h. include_inactive=True asks for inactive categories too."""
+        cid = self._client(municipality_id)
+        if not cid:
+            return self._fail(f"municipality_id must be a positive integer, got {municipality_id!r}")
+        if not isinstance(include_inactive, bool):
+            return self._fail(f"include_inactive must be true or false, got {include_inactive!r}")
+        key = ("category_tree", cid, include_inactive)
+        hit = self._cached(key, self.LIST_TTL)
+        if hit is not None:
+            return hit
+        rows, total = [], None
+        for page in range(self.CATEGORY_MAX_PAGES):
+            res = self._call("/build/guest/project/categories", params={"clientId": cid},
+                             body={"data": {"parentIds": [], "includeSubCategories": True,
+                                            "includeInactive": include_inactive},
+                                   "paging": {"page": page, "size": self.CATEGORY_PAGE_SIZE}})
+            if "error" in res:
+                return {**res, "warning": self.WARNING}
+            chunk = self._data(res)
+            if not isinstance(chunk, list):
+                return self._fail("category answer has no result.data list — layout changed", "layout_changed")
+            pg = (res.get("result") or {}).get("page") or {}
+            if isinstance(pg, dict) and isinstance(pg.get("total"), int):
+                total = pg["total"]
+            rows.extend(c for c in chunk if isinstance(c, dict))
+            if (not chunk or total is None or len(rows) >= total
+                    or len(chunk) < self.CATEGORY_PAGE_SIZE):
+                break
+        nodes, order = {}, []
+        for c in rows:
+            nid = c.get("id")
+            if nid is None or nid in nodes:
+                continue
+            node = {"id": nid, "name": c.get("name"), "description": c.get("description"),
+                    "parent_id": c.get("parentId"),
+                    "active": c.get("active") if isinstance(c.get("active"), bool) else None,
+                    "icon": c.get("iconKeyword"), "map_category_id": c.get("mapCategoryId"),
+                    "children": []}
+            nodes[nid] = node
+            order.append(node)
+        roots = []
+        for node in order:
+            par = nodes.get(node["parent_id"])
+            if par is not None and par is not node:
+                par["children"].append(node)
+            else:
+                roots.append(node)
+        truncated = isinstance(total, int) and len(rows) < total
+        out = {"source": "build.municipal.gov.ge", "municipality_id": cid,
+               "include_inactive": include_inactive,
+               "total": total if isinstance(total, int) else len(rows),
+               "complete": not truncated, "items": roots, "warning": self.WARNING}
+        if truncated:
+            out["note"] = f"returned the first {len(rows)} categories (the API reports {total})"
+        return self._store(key, out)
+
+    def regions(self, municipality_id: int = 41, parent_ids=None, page: int = 1,
+                limit: int = 100) -> dict:
+        """Regions (municipality districts, e.g. Tbilisi's 10 raionis) when parent_ids is empty,
+        or their districts when parent_ids lists region ids: [{id, name, keyword, parent_id,
+        parent_name, is_district, active}]. One request, cached 6 h. parent_ids: [] / None →
+        top-level regions; [4] → districts of region 4; up to 30 positive integers. limit 1..100."""
+        cid = self._client(municipality_id)
+        if not cid:
+            return self._fail(f"municipality_id must be a positive integer, got {municipality_id!r}")
+        if parent_ids is None:
+            rids = []
+        else:
+            rids = list(parent_ids) if isinstance(parent_ids, (list, tuple)) else [parent_ids]
+            if len(rids) > 30 or not all(_is_int(r) for r in rids):
+                return self._fail("parent_ids must be a list of up to 30 positive integers (region ids)")
+        if not _is_int(page):
+            return self._fail(f"page must be an integer >= 1, got {page!r}")
+        if not _is_int(limit, 1, self.REGIONS_MAX_LIMIT):
+            return self._fail(f"limit must be an integer 1..{self.REGIONS_MAX_LIMIT}, got {limit!r}")
+        key = ("regions", cid, tuple(rids), page, limit)
+        hit = self._cached(key, self.LIST_TTL)
+        if hit is not None:
+            return hit
+        res = self._call("/build/guest/regions", params={"clientId": cid},
+                         body={"data": {"parentIds": rids},
+                               "paging": {"page": page - 1, "size": limit}})
+        if "error" in res:
+            return {**res, "warning": self.WARNING}
+        rows = self._data(res)
+        if not isinstance(rows, list):
+            return self._fail("regions answer has no result.data list — layout changed", "layout_changed")
+        items = []
+        for r in rows:
+            if not isinstance(r, dict) or r.get("id") is None:
+                continue
+            par = r.get("parent") if isinstance(r.get("parent"), dict) else {}
+            items.append({"id": r.get("id"), "name": r.get("name"), "keyword": r.get("keyword"),
+                          "parent_id": r.get("parentId"), "parent_name": par.get("name"),
+                          "is_district": r.get("parentId") is not None,
+                          "active": r.get("active") if isinstance(r.get("active"), bool) else None})
+        pg = (res.get("result") or {}).get("page") or {}
+        meta = _page_meta(pg.get("total") if isinstance(pg, dict) else None, page, limit, len(items))
+        out = {"source": "build.municipal.gov.ge", "municipality_id": cid, "parent_ids": rids,
+               **meta, "page": page, "page_size": limit, "items": items, "warning": self.WARNING}
+        if not items and meta["total"] and page > 1:
+            out["note"] = f"page {page} is past the end ({meta['total_pages']} pages of {limit})"
+        return self._store(key, out)
+
+    def districts(self, municipality_id: int = 41, region_ids=None) -> dict:
+        """Districts of one or more regions (region_ids: a positive integer or a list of up to 30
+        from regions()). Same answer shape as regions() (items with parent_id/parent_name) plus
+        kind='districts'. One request."""
+        if region_ids is None or region_ids == "" or (isinstance(region_ids, (list, tuple)) and not region_ids):
+            return self._fail("region_ids is required: one or more region ids from regions()")
+        res = self.regions(municipality_id=municipality_id, parent_ids=region_ids, page=1,
+                           limit=self.REGIONS_MAX_LIMIT)
+        if "error" in res:
+            return res
+        out = dict(res)
+        out["kind"] = "districts"
+        return out
+
+    def projects_advanced(self, status: str = "", municipality_id: int = 41,
+                          classificator_id: Optional[int] = None, address: str = "",
+                          without_tender: Optional[bool] = None, sort: str = "newest",
+                          page: int = 1, limit: int = 20) -> dict:
+        """Advanced project search (POST /build/guest/projects/advanced-search): unlike
+        projects(), status is optional (empty = all statuses) and the verified filters are
+        classificatorId, address and withoutTender (category/region/date/price filters are
+        ignored by this endpoint, live 2026-12-23). status also accepts the legacy 'planning'
+        (PLANNING, distinct from 'planned'; its status_label is None — the site has no label).
+        sort: 'newest' (id DESC), 'oldest' (id ASC), 'status_desc' or 'status_asc'. Rows are
+        lighter than project(id): no prices/description; use project(id) for full detail.
+        limit 1..50."""
+        st = ""
+        if status not in (None, ""):
+            st = BUILD_PROJECT_STATUSES.get(str(status).strip().lower())
+            if not st:
+                return self._fail(f"status must be one of {sorted(BUILD_PROJECT_STATUSES)} or empty, got {status!r}")
+        cid = self._client(municipality_id)
+        if not cid:
+            return self._fail(f"municipality_id must be a positive integer, got {municipality_id!r}")
+        data = {"clientId": cid}
+        if st:
+            data["status"] = st
+        if classificator_id is not None:
+            if not _is_int(classificator_id):
+                return self._fail(f"classificator_id must be a positive integer, got {classificator_id!r}")
+            data["classificatorId"] = classificator_id
+        address = re.sub(r"\s+", " ", str(address or "")).strip()
+        if address:
+            if not 2 <= len(address) <= 100:
+                return self._fail("address must be 2..100 characters")
+            data["address"] = address
+        if without_tender is not None:
+            if not isinstance(without_tender, bool):
+                return self._fail(f"without_tender must be true or false, got {without_tender!r}")
+            if without_tender:
+                data["withoutTender"] = True
+        sort_key = str(sort or "").strip().lower()
+        pair = BUILD_ADVANCED_SORTS.get(sort_key)
+        if not pair:
+            return self._fail(f"sort must be one of {sorted(BUILD_ADVANCED_SORTS)}, got {sort!r}")
+        if not _is_int(page):
+            return self._fail(f"page must be an integer >= 1, got {page!r}")
+        if not _is_int(limit, 1, self.MAX_LIMIT):
+            return self._fail(f"limit must be an integer 1..{self.MAX_LIMIT}, got {limit!r}")
+        res = self._call("/build/guest/projects/advanced-search", params={"clientId": cid},
+                         body={"data": data, "paging": {"page": page - 1, "size": limit},
+                               "sort": [{"property": pair[0], "direction": pair[1]}]})
+        if "error" in res:
+            return {**res, "warning": self.WARNING}
+        rows_raw = self._data(res)
+        if not isinstance(rows_raw, list):
+            return self._fail("advanced-search answer has no result.data list — layout changed", "layout_changed")
+        pg = (res.get("result") or {}).get("page") or {}
+        rows = [self._project(p, cid) for p in rows_raw if isinstance(p, dict)]
+        meta = _page_meta(pg.get("total") if isinstance(pg, dict) else None, page, limit, len(rows))
+        out = {"source": "build.municipal.gov.ge", "status": st.lower() if st else "all",
+               "municipality_id": cid, "sort": sort_key, **meta, "page": page, "page_size": limit,
+               "items": rows, "warning": self.WARNING}
+        if not rows and meta["total"] and page > 1:
+            out["note"] = f"page {page} is past the end ({meta['total_pages']} pages of {limit})"
+        return out
+
+    def municipalities(self) -> dict:
+        """Client selector data: the 65 municipalities in the SPA's static JSON
+        (build.municipal.gov.ge/assets/data/municipalities/municipalities.json), as
+        [{client_id, name, full_name}] sorted by client_id. One request, cached 6 h."""
+        key = ("municipalities",)
+        hit = self._cached(key, self.LIST_TTL)
+        if hit is not None:
+            return hit
+        res = self._call(BUILD_MUNICIPALITIES_URL)
+        if "error" in res:
+            return {**res, "warning": self.WARNING}
+        if not isinstance(res, dict):
+            return self._fail("municipality list is not a JSON object — layout changed", "layout_changed")
+        items = []
+        for v in res.values():
+            if not isinstance(v, dict):
+                continue
+            cid = v.get("clientId")
+            name = v.get("name")
+            full = v.get("fullName")
+            if not _is_int(cid) or not isinstance(name, str) or not name.strip():
+                continue
+            items.append({"client_id": cid, "name": name.strip(),
+                          "full_name": full.strip() if isinstance(full, str) and full.strip() else None})
+        if not items:
+            return self._fail("municipality list has no usable entries — layout changed", "layout_changed")
+        items.sort(key=lambda i: i["client_id"])
+        return self._store(key, {"source": "build.municipal.gov.ge", "total": len(items),
+                                 "items": items, "warning": self.WARNING})
+
+    def file_url(self, file_id: str) -> dict:
+        """Public download URL for a 24-character hex storage id (project documents/images/
+        shapefiles). The anonymous path is /storage/download/promise/main/{id} (verified live;
+        the SPA's /api/fs/file/{id} answers 403 anonymously). No network call."""
+        fid = file_id.strip().lower() if isinstance(file_id, str) else ""
+        if not re.fullmatch(r"[0-9a-f]{24}", fid):
+            return self._fail("file_id must be a 24-character hex storage file id")
+        return {"source": "build.municipal.gov.ge", "file_id": fid, "url": _file_url(fid),
+                "warning": self.WARNING}
 
 
 # ══════════════════════════════════════════════════════════════════

@@ -1,0 +1,212 @@
+{
+  "result": {
+    "dataType": "SINGLE_OBJECT",
+    "data": {
+      "id": 30135784,
+      "caseNo": "14252985-06",
+      "documentNo": "06-142535374",
+      "registrationDate": "2025-12-19T07:05:08.154+0000",
+      "deadLineDate": "2026-01-05",
+      "documentStatus": 7,
+      "caseStatus": "IN_PROGRESS",
+      "incomingTypeId": 4,
+      "parentDocId": 29203343,
+      "resultTypeId": 3,
+      "answered": false,
+      "fileId": "d1e2f30415263748596a7b8c",
+      "fileBucket": "main",
+      "signedFileId": "c1d2e3f405162738495a6b7c",
+      "signedFileBucket": "main",
+      "clientId": 2715,
+      "unitId": 27937,
+      "registrarId": 251919,
+      "documentBaseMeta": {
+        "id": 1,
+        "documentId": 29203343,
+        "actionDocId": 29203343,
+        "isReRegistered": null,
+        "canChangeDocType": null
+      },
+      "fieldSets": [
+        {
+          "fieldsetId": 43861,
+          "translationKeyword": "DOCFLOW_45181f3b-5cab-4e19-954f-347e970bc5dc",
+          "fields": [
+            {
+              "documentFieldId": 19164,
+              "fieldTypeId": 4,
+              "translationKeyword": "DOCFLOW_eecb0338-b75a-4a17-9549-e9c7ff5e4409",
+              "visibility": 1
+            }
+          ]
+        },
+        {
+          "fieldsetId": 43877,
+          "translationKeyword": "DOCFLOW_cd019bad-3482-4bf2-89b6-844d86f2d75e",
+          "fields": [
+            {
+              "documentFieldId": 73135,
+              "fieldTypeId": 1,
+              "translationKeyword": "DOCFLOW_dbbee487-efc5-4883-94f5-d438a156e00e",
+              "visibility": 1
+            },
+            {
+              "documentFieldId": 73155,
+              "fieldTypeId": 1,
+              "translationKeyword": "DOCFLOW_e04cc21a-9d79-4b44-b632-69e8b1bae15b",
+              "visibility": 1
+            },
+            {
+              "documentFieldId": 97703,
+              "fieldTypeId": 1,
+              "translationKeyword": "DOCFLOW_220ff545-f158-443a-9e5d-943f26ba5820",
+              "visibility": 1
+            },
+            {
+              "documentFieldId": 19183,
+              "fieldTypeId": 1,
+              "translationKeyword": "DOCFLOW_f7edc406-5d05-4842-b6c4-64e9068cbe99",
+              "visibility": 1
+            }
+          ]
+        },
+        {
+          "fieldsetId": 43870,
+          "translationKeyword": "DOCFLOW_2b622164-5ac2-4a17-aa8b-d1b9fc5bafe4",
+          "fields": [
+            {
+              "documentFieldId": 19186,
+              "fieldTypeId": 5,
+              "translationKeyword": "DOCFLOW_0fcc90d6-79c7-4739-a65e-da2b80304dba",
+              "visibility": 1
+            },
+            {
+              "documentFieldId": 19187,
+              "fieldTypeId": 5,
+              "translationKeyword": "DOCFLOW_4642d2af-dea8-4a9c-8a01-980cf818e729",
+              "visibility": 1
+            }
+          ]
+        }
+      ],
+      "documentValues": [
+        {
+          "documentFieldId": 19164,
+          "clobValue": "გთხოვთ შეითანხმოთ მეორე და მესამე ეტაპის დოკუმენტაცია და მოგვცეთ მშენებლობის ნებართვა.",
+          "stringValue": null,
+          "numberValue": null,
+          "dateValueStr": "",
+          "isActive": 1,
+          "isLast": 1
+        },
+        {
+          "documentFieldId": 73135,
+          "stringValue": "სახელი გვარი",
+          "numberValue": null,
+          "dateValueStr": "",
+          "isActive": 1,
+          "isLast": 1
+        },
+        {
+          "documentFieldId": 73155,
+          "stringValue": "00000000000",
+          "numberValue": null,
+          "dateValueStr": "",
+          "isActive": 1,
+          "isLast": 1
+        },
+        {
+          "documentFieldId": 97703,
+          "stringValue": "person@example.invalid",
+          "numberValue": null,
+          "dateValueStr": "",
+          "isActive": 1,
+          "isLast": 1
+        },
+        {
+          "documentFieldId": 19183,
+          "stringValue": "500000000",
+          "numberValue": null,
+          "dateValueStr": "",
+          "isActive": 1,
+          "isLast": 1
+        },
+        {
+          "documentFieldId": 19186,
+          "fileId": "333333333333333333333333",
+          "fileName": "ფაილი.pdf",
+          "fileMimeType": "application/pdf",
+          "fileSize": 12345,
+          "stringValue": "ფაილი.pdf",
+          "isActive": 1,
+          "isLast": 1
+        },
+        {
+          "documentFieldId": 19187,
+          "fileId": "444444444444444444444444",
+          "fileName": "identity.pdf",
+          "fileMimeType": "application/pdf",
+          "fileSize": 100,
+          "stringValue": "identity.pdf",
+          "isActive": 1,
+          "isLast": 1
+        },
+        {
+          "documentFieldId": 19164,
+          "clobValue": "inactive duplicate",
+          "isActive": 0,
+          "isLast": 0
+        }
+      ],
+      "answerDocumentValues": [
+        {
+          "documentFieldId": 9701,
+          "fieldsetId": 8820,
+          "clobValue": "<p>სახელი გვარი person@example.invalid 00000000000 ქ. მაგალითი</p>",
+          "stringValue": "",
+          "isActive": 1,
+          "isLast": 1
+        }
+      ],
+      "documentExternalWithApplicant": [
+        {
+          "isMainApplicantPerson": 1,
+          "applicantPerson": {
+            "firstName": "სახელი",
+            "lastName": "გვარი",
+            "pid": "00000000000",
+            "birthDate": "1900-01-01T00:00:00.000+0000",
+            "livingPlace": "საცხოვრებელი",
+            "contactId": "111111111111111111111111"
+          }
+        }
+      ],
+      "mapInfos": [
+        {
+          "address": "ქალაქი ბათუმი , ქუჩა მაგალითი , N 1",
+          "cadCode": "05.22.37.001",
+          "area": 319,
+          "lrId": 12505,
+          "wktGeometry": "POLYGON ((41.63 41.64, 41.64 41.64, 41.64 41.65, 41.63 41.65, 41.63 41.64))",
+          "owners": [
+            {
+              "personName": "სახელი გვარი",
+              "pid": "00000000000"
+            }
+          ]
+        }
+      ],
+      "prices": [
+        {
+          "id": 3009,
+          "days": 20,
+          "price": 0,
+          "deadlineType": 3,
+          "hours": 0
+        }
+      ]
+    },
+    "page": null,
+    "sort": null
+  }
+}
