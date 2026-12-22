@@ -1,18 +1,65 @@
+<h1 align="center">Ordo</h1>
+
 <p align="center">
-  <h1 align="center">Ordo</h1>
-  <p align="center">
-    <strong><em>Ordo ab chao</em> — order out of legal chaos</strong><br>
-    <em>წესრიგი სამართლის ქაოსიდან: კანონმდებლობა, სასამართლოები, ECHR, რეესტრები და სახელმწიფო ორგანოები — ნებისმიერი AI ასისტენტიდან</em><br>
-    Georgian public-data research MCP server: legislation, courts, ECHR, parliament, administrative bodies and regulators, registries, public procurement, audit supervision, municipal platforms, deadlines and fees
-  </p>
-  <p align="center">
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
-    <img src="https://img.shields.io/badge/Python-3.10+-brightgreen" alt="Python 3.10+">
-    <img src="https://img.shields.io/badge/MCP-1.x-purple" alt="MCP 1.x">
-  </p>
+  <strong><em>Ordo ab chao</em> — order out of legal chaos</strong><br>
+  <em>წესრიგი სამართლის ქაოსიდან: კანონმდებლობა, სასამართლოები, ECHR, რეესტრები და სახელმწიფო ორგანოები — ნებისმიერი AI ასისტენტიდან</em><br>
+  <sub>Georgian public-data research MCP server · legislation · courts · ECHR · parliament · regulators · registries · procurement · anti-corruption · budgets · municipal platforms · deadlines & fees</sub>
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/MCP-326%20tools-6E56CF?style=for-the-badge" alt="326 MCP tools">
+  <img src="https://img.shields.io/badge/tests-1096%20passing-2F855A?style=for-the-badge" alt="1096 offline tests">
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/MCP-1.x-6E56CF?style=for-the-badge" alt="MCP 1.x">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-007EC6?style=for-the-badge" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <a href="#one-click-setup--copy-this-to-claude">Quick start</a> ·
+  <a href="#ქართულად">ქართულად</a> ·
+  <a href="#english">English</a> ·
+  <a href="#platforms--sources-at-a-glance">Platforms &amp; sources</a> ·
+  <a href="#tools-326">Tools (326)</a> ·
+  <a href="#quick-install">Install</a> ·
+  <a href="#development-and-tests">Tests</a>
 </p>
 
 <p align="center"><strong><code>შექმნილია სიყვარულით ბათუმიდან, საქართველო — Made with love from Batumi, Georgia</code></strong></p>
+
+> **Research aid, not legal advice.** Every result carries its `source_url`; an `error` means “not checked” — never “nothing exists”. Verify against the official document before relying on it.
+
+---
+
+## როგორ მუშაობს — How it works
+
+```text
+AI assistant / agent ── MCP (stdio) ──▶ Ordo · 326 tools · 5 prompts · 6 resources
+                                          ├─ live public official sources (polite pacing + cache)
+                                          ├─ no CAPTCHA / login / WAF bypass
+                                          └─ structured JSON: source_url · warning · authority_level
+```
+
+**ბათუმიდან — მთელ საქართველოზე.** Ordo აერთიანებს საჯარო სამართლებრივ და სახელმწიფო მონაცემებს ერთ MCP სერვერში და აძლევს AI ასისტენტს წყაროს მითითებით მუშაობის, შეცდომის გამჭვირვალედ წარმოჩენისა და პირადი მონაცემების დაცვის წესებს.
+
+### Platforms & sources at a glance
+
+| Direction | What you can research | Representative tools |
+|---|---|---|
+| **Legislation & Parliament** | matsne.gov.ge laws with historical versions, article-level changes, draft bills, Parliament packages | `matsne_*`, `parliament_*` |
+| **Courts & ECHR** | common courts, Supreme Court (cassation + Grand Chamber), Constitutional Court, ECHR / HUDOC, insolvency, court notices, hearings | `court_*`, `insolvency_*`, `supreme_*`, `constitutional_*`, `echr_*` |
+| **Public procurement & anti-corruption** | tenders, bids, contracts, payments, simplified purchases, plans, CPV, risk analytics, sanctions/debarment, asset declarations, party finance, foreign-influence registry | `procurement_*`, `tendermonitor_*`, `tenders_ge_*`, `sanctions_*`, `asset_declaration_*`, `political_finance_*`, `fitr_*` |
+| **Public money & regulators** | state/SOE budgets, municipal budgets, subsidies, State Audit Office, NBG, SARAS/reportal, GNERC, ComCom, Public Defender | `fiscal_*`, `mof_*`, `nasp_soe_*`, `rda_cooperatives`, `sao_*`, `reportal_*`, `nbg_*`, `saras_*` |
+| **Registries, companies & business** | company registry, companyinfo.ge graph, Geostat, liens, pledges, property, auditors, notaries, business directories (29 sources) | `registry_*`, `companyinfo_*`, `geostat_*`, `business_*`, `person_find` |
+| **Municipal & construction** | MS MAPS layers, parcel geometry, issued construction permits (Tbilisi + municipalities), letters.ms.gov.ge applications, MS Infrastructure works, Tbilisi Architecture Service, auctions | `ms_map_*`, `ms_permits_search`, `ms_application_*`, `ms_infrastructure_*`, `tbilisi_architecture_*`, `eauction_*` |
+| **Research tools** | citation verification, PDF text search, deadline/state-fee calculators, multi-source investigation prompts | `verify_citation`, `pdf_*`, `deadline_*`, `fee_*` |
+
+### Highlights
+
+- **326 tools · 5 prompts · 6 resources** across dozens of official Georgian public sources.
+- **Construction permits:** parcel geometry → permit polygons intersecting the parcel (Tbilisi Architecture Service + municipal LETTERS layers), not just a point lookup.
+- **Anti-corruption stack:** procurement red flags, sanctions/debarment screening, budgets, SOEs/subsidies, party finance, foreign influence and media licences in one place.
+- **Evidence-first by design:** every result cites its URL, distinguishes `error` from “no results”, and marks personal-data matches `name_only` vs `id_confirmed`.
+- **1096 offline tests** run without network; live smoke checks scripted per wrapper.
 
 ---
 
